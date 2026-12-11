@@ -18,6 +18,7 @@ struct SMBDirectoryView: View {
     @State private var previewError = ""
     @State private var selectedImageItem: SMBItem?
     @State private var detailsItem: SMBItem?
+    @State private var isGallery = false
 
     private let columns = Array(
         repeating: GridItem(.flexible(minimum: 90, maximum: 120), spacing: 12, alignment: .top),
@@ -29,14 +30,27 @@ struct SMBDirectoryView: View {
             Color.black.ignoresSafeArea()
 
             if isContentReady {
-                browserContent
+                if isGallery {
+                    MediaGalleryGrid(items: directoryItems, onSelect: handleTap)
+                } else {
+                    browserContent
+                }
             }
         }
+            .overlay(alignment: .bottomTrailing) {
+                if showsGalleryButton {
+                    GalleryToggleButton(isGallery: $isGallery)
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 12)
+                }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(id: "viewMode", placement: .topBarTrailing) {
-                    ViewModeToolbarButton(showGrid: $showGrid)
+                if !isGallery {
+                    ToolbarItem(id: "viewMode", placement: .topBarTrailing) {
+                        ViewModeToolbarButton(showGrid: $showGrid)
+                    }
                 }
             }
             .fullScreenCover(item: $selectedImageItem) { tappedItem in
@@ -298,6 +312,14 @@ struct SMBDirectoryView: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .animation(.easeInOut(duration: 0.15), value: isFull)
+    }
+
+    /// The gallery button shows in subfolders (not the share's top level) that have photos or videos.
+    private var showsGalleryButton: Bool {
+        guard isContentReady, path != "/", !path.isEmpty else { return false }
+        return directoryItems.contains { item in
+            !item.isDirectory && (smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name))
+        }
     }
 
     private func handleTap(on item: SMBItem) {

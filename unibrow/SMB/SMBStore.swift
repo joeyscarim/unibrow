@@ -24,16 +24,12 @@ final class SMBStore: ObservableObject {
     private var loadingFolderCountPaths = Set<String>()
     private let thumbnailLimiter = ThumbnailLoadLimiter()
 
-    private static let thumbnailMaxPixelSize = 200
-    private static let gifFullReadMaxBytes: Int64 = 5 * 1024 * 1024
+    /// Longest side of a cached thumbnail, in pixels. Big enough to stay sharp in the
+    /// 3-across gallery on a 3x screen (tiles are ~400px and center-cropped).
+    /// Changing this should also change the version in `thumbnailCacheKey`.
+    private static let thumbnailMaxPixelSize = 480
     private static let imageFullReadMaxBytes: Int64 = 50 * 1024 * 1024
 
-    private static let imageThumbnailChunkSizes: [Int64] = [
-        256 * 1024,
-        512 * 1024,
-        1024 * 1024,
-        2 * 1024 * 1024
-    ]
 
     private static let videoThumbnailChunkSizes: [Int64] = [
         5 * 1024 * 1024,
@@ -471,39 +467,10 @@ final class SMBStore: ObservableObject {
         return try await client.contents(atPath: item.path, range: 0..<byteCount)
     }
 
+    /// Thumbnails are made from the whole file. Decoding only the first part of a
+    /// JPEG "succeeds" with the missing rows left gray, so partial reads aren't used.
     private func loadImageThumbnail(for item: SMBItem, cacheURL: URL) async throws -> UIImage {
-        if Self.imageRequiresFullFile(item.name) {
-            return try await loadFullFileImageThumbnail(for: item, cacheURL: cacheURL)
-        }
-
-        let chunkSizes = Self.imageThumbnailChunkSizes(for: item)
-        var lastError: Error?
-
-        for chunkSize in chunkSizes {
-            guard client != nil else {
-                throw SMBStoreError.notConnected
-            }
-
-            do {
-                let data = try await partialFileData(for: item, maxBytes: chunkSize)
-
-                if let image = await Self.downsampleAndCacheImageThumbnail(from: data, cacheURL: cacheURL) {
-                    return image
-                }
-            } catch {
-                lastError = error
-            }
-
-            if let fileSize = item.size, fileSize > 0, chunkSize >= fileSize {
-                break
-            }
-        }
-
-        do {
-            return try await loadFullFileImageThumbnail(for: item, cacheURL: cacheURL)
-        } catch {
-            throw lastError ?? error
-        }
+        try await loadFullFileImageThumbnail(for: item, cacheURL: cacheURL)
     }
 
     private func loadFullFileImageThumbnail(for item: SMBItem, cacheURL: URL) async throws -> UIImage {
@@ -532,11 +499,6 @@ final class SMBStore: ObservableObject {
         return try await partialFileData(for: item, maxBytes: Self.imageFullReadMaxBytes)
     }
 
-    private static func imageRequiresFullFile(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        return lower.hasSuffix(".png") || lower.hasSuffix(".webp")
-    }
-
     private static func isPNGFile(_ name: String) -> Bool {
         name.lowercased().hasSuffix(".png")
     }
@@ -549,23 +511,6 @@ final class SMBStore: ObservableObject {
 
         let iendTrailer = Data([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82])
         return data.suffix(12) == iendTrailer
-    }
-
-    private static func imageThumbnailChunkSizes(for item: SMBItem) -> [Int64] {
-        let lower = item.name.lowercased()
-
-        if lower.hasSuffix(".gif"),
-           let fileSize = item.size,
-           fileSize > 0,
-           fileSize <= gifFullReadMaxBytes {
-            return [fileSize]
-        }
-
-        if imageRequiresFullFile(item.name) {
-            return []
-        }
-
-        return imageThumbnailChunkSizes
     }
 
     private func loadVideoThumbnail(for item: SMBItem, cacheURL: URL) async throws -> UIImage {
@@ -632,7 +577,9 @@ final class SMBStore: ObservableObject {
             }
 
             let thumbnailOptions = [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+                // Always render from the full image: the preview many photos embed
+                // is ~160px, too small for the gallery.
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxPixelSize
             ] as CFDictionary
@@ -643,12 +590,26 @@ final class SMBStore: ObservableObject {
 
             let image = UIImage(cgImage: cgImage)
 
-            if let jpegData = image.jpegData(compressionQuality: 0.8) {
-                try? ProtectedFileStorage.writeEncryptedThumbnail(jpegData, to: cacheURL)
+            // Keep transparency (e.g. the shadow around macOS window screenshots):
+            // JPEG has no alpha channel and would flatten it to a solid color.
+            let encoded = hasAlpha(cgImage)
+                ? image.pngData()
+                : image.jpegData(compressionQuality: 0.8)
+            if let encoded {
+                try? ProtectedFileStorage.writeEncryptedThumbnail(encoded, to: cacheURL)
             }
 
             return image
         }.value
+    }
+
+    private nonisolated static func hasAlpha(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
+            true
+        default:
+            false
+        }
     }
 
     private static func generateVideoThumbnail(
@@ -685,7 +646,10 @@ final class SMBStore: ObservableObject {
         let namespace = activeThumbnailCacheNamespace.isEmpty
             ? connectionSummary.lowercased()
             : activeThumbnailCacheNamespace
-        let raw = "\(namespace)|\(item.path.lowercased())|\(item.size ?? 0)"
+        // Bump to regenerate cached thumbnails: "480" is the current size (was 200),
+        // and "b" marks image thumbnails made from the whole file with transparency kept.
+        let version = isImageFile(item.name) ? "|480b" : "|480"
+        let raw = "\(namespace)|\(item.path.lowercased())|\(item.size ?? 0)\(version)"
         return Data(raw.utf8).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-"

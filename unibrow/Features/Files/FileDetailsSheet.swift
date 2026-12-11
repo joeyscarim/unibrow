@@ -32,12 +32,15 @@ struct FileDetailsSheet: View {
                         LabeledContent("Server", value: server)
                     }
                     LabeledContent("Folder", value: folderPath)
-                    LabeledContent("Path") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Path")
                         Text(displayPath)
-                            .font(.callout.monospaced())
-                            .multilineTextAlignment(.trailing)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
+                    .accessibilityElement(children: .combine)
                 }
 
                 Section {
