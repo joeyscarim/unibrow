@@ -13,6 +13,7 @@ struct unibrowApp: App {
     @StateObject private var smbStore = SMBStore()
      @StateObject private var savedConnectionsStore = SavedConnectionsStore()
      @StateObject private var sshConnectionsStore = SavedSSHConnectionsStore()
+     @StateObject private var sshSnippetsStore = SSHSnippetsStore()
 
      var body: some Scene {
          WindowGroup {
@@ -20,6 +21,7 @@ struct unibrowApp: App {
                  .environmentObject(smbStore)
                  .environmentObject(savedConnectionsStore)
                  .environmentObject(sshConnectionsStore)
+                 .environmentObject(sshSnippetsStore)
          }
      }
     

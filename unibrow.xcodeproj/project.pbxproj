@@ -9,6 +9,10 @@
 /* Begin PBXBuildFile section */
 		F03AE77A30181BC9004CD263 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = F03AE77930181BC9004CD263 /* AMSMB2 */; };
 		F03AE784301822EA004CD263 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = F03AE77930181BC9004CD263 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		A1C17A0330200001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0230200001004CD263 /* Citadel */; };
+		A1C17A0630200001004CD263 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0530200001004CD263 /* SwiftTerm */; };
+		A1C17A0930200001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0830200001004CD263 /* NIOCore */; };
+		A1C17A0C30200001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0B30200001004CD263 /* NIOSSH */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -43,6 +47,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				F03AE77A30181BC9004CD263 /* AMSMB2 in Frameworks */,
+				A1C17A0330200001004CD263 /* Citadel in Frameworks */,
+				A1C17A0630200001004CD263 /* SwiftTerm in Frameworks */,
+				A1C17A0930200001004CD263 /* NIOCore in Frameworks */,
+				A1C17A0C30200001004CD263 /* NIOSSH in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -87,6 +95,10 @@
 			name = unibrow;
 			packageProductDependencies = (
 				F03AE77930181BC9004CD263 /* AMSMB2 */,
+				A1C17A0230200001004CD263 /* Citadel */,
+				A1C17A0530200001004CD263 /* SwiftTerm */,
+				A1C17A0830200001004CD263 /* NIOCore */,
+				A1C17A0B30200001004CD263 /* NIOSSH */,
 			);
 			productName = unibrow;
 			productReference = F03AE767301815AA004CD263 /* unibrow.app */;
@@ -118,6 +130,10 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				F03AE77830181BC9004CD263 /* XCRemoteSwiftPackageReference "AMSMB2" */,
+				A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */,
+				A1C17A0430200001004CD263 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+				A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */,
+				A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F03AE768301815AA004CD263 /* Products */;
@@ -282,7 +298,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file server.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file servers and SSH hosts.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -316,7 +332,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file server.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file servers and SSH hosts.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -371,6 +387,38 @@
 				minimumVersion = 4.0.3;
 			};
 		};
+		A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/orlandos-nl/Citadel";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.12.1;
+			};
+		};
+		A1C17A0430200001004CD263 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 1.99.6;
+			};
+		};
+		A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.106.0;
+			};
+		};
+		A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Wellz26/swift-nio-ssh.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.3.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -378,6 +426,26 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F03AE77830181BC9004CD263 /* XCRemoteSwiftPackageReference "AMSMB2" */;
 			productName = AMSMB2;
+		};
+		A1C17A0230200001004CD263 /* Citadel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */;
+			productName = Citadel;
+		};
+		A1C17A0530200001004CD263 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0430200001004CD263 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
+		A1C17A0830200001004CD263 /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		A1C17A0B30200001004CD263 /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

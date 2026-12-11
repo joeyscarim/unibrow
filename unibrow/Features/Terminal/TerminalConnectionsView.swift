@@ -2,10 +2,12 @@ import SwiftUI
 
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @StateObject private var sessionRegistry = SSHSessionRegistry()
+    @State private var navigationPath: [SavedSSHConnection] = []
     @State private var connectionToEdit: SavedSSHConnection?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             List {
                 Section("Saved Connections") {
                     if sshConnectionsStore.connections.isEmpty {
@@ -54,13 +56,17 @@ struct TerminalConnectionsView: View {
                 }
             }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
-                SSHSessionView(connection: connection)
+                SSHSessionView(session: sessionRegistry.session(for: connection))
             }
             .sheet(item: $connectionToEdit) { connection in
                 NavigationStack {
                     AddSSHConnectionView(connectionToEdit: connection)
                 }
             }
+        }
+        .onChange(of: navigationPath) { _, path in
+            // Popping back to the list ends the session; switching tabs does not.
+            sessionRegistry.closeSessions(keeping: Set(path.map(\.id)))
         }
     }
 }

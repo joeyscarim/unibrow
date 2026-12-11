@@ -1,0 +1,249 @@
+import Foundation
+import Combine
+import Citadel
+import NIOCore
+import NIOSSH
+
+/// One interactive shell (PTY) on an SSH server. The terminal view feeds keystrokes in via `send`
+/// and receives server output through `onOutput`.
+@MainActor
+final class SSHSession: ObservableObject {
+    enum State: Equatable {
+        case idle
+        case connecting
+        case connected
+        /// `message` is nil for a normal exit (e.g. the user typed `exit`).
+        case closed(message: String?)
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var pendingHostKey: SSHHostKeyChallenge?
+
+    let connection: SavedSSHConnection
+    private let password: String
+
+    /// Set by the terminal view. Output that arrives before it's attached is buffered.
+    var onOutput: ((ArraySlice<UInt8>) -> Void)? {
+        didSet { flushPendingOutput() }
+    }
+
+    private var pendingOutput: [UInt8] = []
+    private var columns = 80
+    private var rows = 24
+
+    private var client: SSHClient?
+    private var stdin: TTYStdinWriter?
+    private var inputContinuation: AsyncStream<[UInt8]>.Continuation?
+    private var sessionTask: Task<Void, Never>?
+    private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
+    /// Identifies the current connection attempt so a stale one (e.g. after a quick
+    /// disconnect → reconnect) can't clobber the new session's state when it winds down.
+    private var currentRunID: UUID?
+
+    init(connection: SavedSSHConnection, password: String) {
+        self.connection = connection
+        self.password = password
+    }
+
+    // MARK: - Lifecycle
+
+    func connect() {
+        switch state {
+        case .connecting, .connected:
+            return
+        case .idle, .closed:
+            break
+        }
+
+        state = .connecting
+        pendingOutput.removeAll()
+
+        // Keystrokes go through one stream so they're written to the channel strictly in order.
+        let (input, continuation) = AsyncStream<[UInt8]>.makeStream()
+        inputContinuation = continuation
+
+        let runID = UUID()
+        currentRunID = runID
+        sessionTask = Task { [weak self] in
+            await self?.run(input: input, runID: runID)
+        }
+    }
+
+    func disconnect() {
+        currentRunID = nil
+        resolveHostKey(trusted: false)
+        inputContinuation?.finish()
+        inputContinuation = nil
+        sessionTask?.cancel()
+        sessionTask = nil
+        stdin = nil
+
+        if let client {
+            self.client = nil
+            Task { try? await client.close() }
+        }
+
+        if state == .connecting || state == .connected {
+            state = .closed(message: nil)
+        }
+    }
+
+    // MARK: - Terminal I/O
+
+    func send(_ bytes: [UInt8]) {
+        inputContinuation?.yield(bytes)
+    }
+
+    func resize(columns: Int, rows: Int) {
+        guard columns > 0, rows > 0, columns != self.columns || rows != self.rows else { return }
+        self.columns = columns
+        self.rows = rows
+
+        if let stdin {
+            Task { try? await stdin.changeSize(cols: columns, rows: rows, pixelWidth: 0, pixelHeight: 0) }
+        }
+    }
+
+    // MARK: - Host key approval
+
+    func resolveHostKey(trusted: Bool) {
+        pendingHostKey = nil
+        hostKeyContinuation?.resume(returning: trusted)
+        hostKeyContinuation = nil
+    }
+
+    private func askToTrust(_ challenge: SSHHostKeyChallenge) async -> Bool {
+        // Only one outstanding prompt; a stale one is treated as rejected.
+        resolveHostKey(trusted: false)
+        return await withCheckedContinuation { continuation in
+            hostKeyContinuation = continuation
+            pendingHostKey = challenge
+        }
+    }
+
+    // MARK: - Session
+
+    private func run(input: AsyncStream<[UInt8]>, runID: UUID) async {
+        let validator = TOFUHostKeyValidator(
+            host: connection.host,
+            port: connection.port
+        ) { [weak self] challenge in
+            await self?.askToTrust(challenge) ?? false
+        }
+
+        do {
+            let client = try await SSHClient.connect(
+                host: connection.host,
+                port: connection.port,
+                authenticationMethod: .passwordBased(username: connection.username, password: password),
+                hostKeyValidator: .custom(validator),
+                reconnect: .never,
+                connectTimeout: .seconds(15)
+            )
+
+            guard !Task.isCancelled, runID == currentRunID else {
+                try? await client.close()
+                return
+            }
+
+            self.client = client
+            state = .connected
+
+            let request = SSHChannelRequestEvent.PseudoTerminalRequest(
+                wantReply: true,
+                term: "xterm-256color",
+                terminalCharacterWidth: columns,
+                terminalRowHeight: rows,
+                terminalPixelWidth: 0,
+                terminalPixelHeight: 0,
+                terminalModes: SSHTerminalModes([:])
+            )
+            let requestedSize = (columns, rows)
+
+            try await client.withPTY(request) { inbound, outbound in
+                guard runID == self.currentRunID else { return }
+                self.attach(stdin: outbound, requestedSize: requestedSize)
+
+                let writer = Task {
+                    for await bytes in input {
+                        try await outbound.write(ByteBuffer(bytes: bytes))
+                    }
+                }
+                defer { writer.cancel() }
+
+                for try await chunk in inbound {
+                    switch chunk {
+                    case .stdout(let buffer), .stderr(let buffer):
+                        self.receive(Array(buffer.readableBytesView))
+                    }
+                }
+            }
+
+            finish(message: nil, runID: runID)
+        } catch {
+            finish(message: Task.isCancelled ? nil : Self.describe(error), runID: runID)
+        }
+    }
+
+    private func attach(stdin: TTYStdinWriter, requestedSize: (Int, Int)) {
+        self.stdin = stdin
+        // The view may have laid out (and resized) while we were authenticating.
+        if requestedSize != (columns, rows) {
+            let (columns, rows) = (columns, rows)
+            Task { try? await stdin.changeSize(cols: columns, rows: rows, pixelWidth: 0, pixelHeight: 0) }
+        }
+    }
+
+    private func receive(_ bytes: [UInt8]) {
+        if let onOutput {
+            onOutput(bytes[...])
+        } else {
+            pendingOutput.append(contentsOf: bytes)
+        }
+    }
+
+    private func flushPendingOutput() {
+        guard let onOutput, !pendingOutput.isEmpty else { return }
+        onOutput(pendingOutput[...])
+        pendingOutput.removeAll()
+    }
+
+    private func finish(message: String?, runID: UUID) {
+        guard runID == currentRunID else { return }
+        currentRunID = nil
+        stdin = nil
+        inputContinuation?.finish()
+        inputContinuation = nil
+        sessionTask = nil
+        resolveHostKey(trusted: false)
+
+        if let client {
+            self.client = nil
+            Task { try? await client.close() }
+        }
+
+        if state != .idle {
+            state = .closed(message: message)
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        switch error {
+        case SSHClientError.allAuthenticationOptionsFailed:
+            return "Authentication failed. Check the username and password."
+        case SSHClientError.unsupportedPasswordAuthentication:
+            return "This server doesn't accept password authentication."
+        case is SSHHostKeyRejectedError:
+            return "Connection cancelled: the server's host key was not trusted."
+        case is InvalidHostKey:
+            return "The server's host key was rejected."
+        case ChannelError.connectTimeout:
+            return "Timed out connecting to the server."
+        default:
+            if let localized = (error as? LocalizedError)?.errorDescription {
+                return localized
+            }
+            return "Couldn't connect to the server. Check the host, port, and that SSH is enabled.\n\n\(String(describing: error))"
+        }
+    }
+}
