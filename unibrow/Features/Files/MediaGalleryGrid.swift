@@ -12,8 +12,13 @@ struct MediaGalleryGrid: View {
     @State private var columnCount = 3
 
     private var mediaItems: [SMBItem] {
+        Self.orderedMedia(in: items, store: smbStore)
+    }
+
+    /// The folder's photos and videos in gallery order: oldest modified first, then by name.
+    static func orderedMedia(in items: [SMBItem], store: SMBStore) -> [SMBItem] {
         items
-            .filter { !$0.isDirectory && (smbStore.isImageFile($0.name) || smbStore.isVideoFile($0.name)) }
+            .filter { !$0.isDirectory && (store.isImageFile($0.name) || store.isVideoFile($0.name)) }
             .sorted { lhs, rhs in
                 switch (lhs.modificationDate, rhs.modificationDate) {
                 case let (l?, r?) where l != r: l < r
@@ -40,8 +45,6 @@ struct MediaGalleryGrid: View {
 
             summary(for: media)
                 .padding(.vertical, 20)
-                // Leave room so the last row isn't hidden under the floating button.
-                .padding(.bottom, 60)
         }
         .animation(.snappy, value: columnCount)
         .gesture(
@@ -107,26 +110,5 @@ private struct GalleryTile: View {
             .task(id: item.id) {
                 await smbStore.loadThumbnail(for: item)
             }
-    }
-}
-
-/// The floating bottom-right button that flips a folder between its normal view and the gallery.
-struct GalleryToggleButton: View {
-    @Binding var isGallery: Bool
-
-    var body: some View {
-        Button {
-            withAnimation(.snappy) {
-                isGallery.toggle()
-            }
-        } label: {
-            Image(systemName: isGallery ? "folder" : "photo.on.rectangle")
-                .font(.title3.weight(.medium))
-                .frame(width: 52, height: 52)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(isGallery ? "Show Files" : "Show Gallery")
     }
 }

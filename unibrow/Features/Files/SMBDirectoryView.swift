@@ -7,6 +7,7 @@ struct SMBDirectoryDestination: Hashable {
 
 struct SMBDirectoryView: View {
     @EnvironmentObject private var smbStore: SMBStore
+    @Environment(\.appTheme) private var theme
 
     let path: String
     let title: String
@@ -37,11 +38,26 @@ struct SMBDirectoryView: View {
                 }
             }
         }
-            .overlay(alignment: .bottomTrailing) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsGalleryButton {
-                    GalleryToggleButton(isGallery: $isGallery)
-                        .padding(.trailing, 20)
-                        .padding(.bottom, 12)
+                    BottomButtonBar(
+                        items: [
+                            // Left: flips between the gallery and the normal file view.
+                            isGallery
+                                ? .init(title: "Files", systemImage: "folder") {
+                                    withAnimation(.snappy) { isGallery = false }
+                                }
+                                : .init(title: "Gallery", systemImage: "photo.on.rectangle") {
+                                    withAnimation(.snappy) { isGallery = true }
+                                },
+                            // Right: jump into the gallery and open the first photo.
+                            .init(title: "Start", systemImage: "play.fill") {
+                                startGallery()
+                            },
+                        ],
+                        background: theme.terminalBarBackground,
+                        foreground: theme.terminalForeground
+                    )
                 }
             }
             .navigationTitle(title)
@@ -56,7 +72,8 @@ struct SMBDirectoryView: View {
             .fullScreenCover(item: $selectedImageItem) { tappedItem in
                 ImageGalleryView(
                     smbStore: smbStore,
-                    allItems: directoryItems,
+                    // In the gallery, swipe through photos in the same order as the grid.
+                    allItems: isGallery ? galleryItems : directoryItems,
                     selectedItem: tappedItem
                 )
             }
@@ -320,6 +337,19 @@ struct SMBDirectoryView: View {
         return directoryItems.contains { item in
             !item.isDirectory && (smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name))
         }
+    }
+
+    private var galleryItems: [SMBItem] {
+        MediaGalleryGrid.orderedMedia(in: directoryItems, store: smbStore)
+    }
+
+    /// Switches to the gallery and opens its first photo (or its first video if
+    /// the folder has no photos).
+    private func startGallery() {
+        let media = galleryItems
+        guard let first = media.first(where: { smbStore.isImageFile($0.name) }) ?? media.first else { return }
+        withAnimation(.snappy) { isGallery = true }
+        handleTap(on: first)
     }
 
     private func handleTap(on item: SMBItem) {
