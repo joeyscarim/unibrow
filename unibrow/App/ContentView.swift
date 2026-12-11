@@ -8,6 +8,11 @@ struct ContentView: View {
                     Label("Files", systemImage: "folder")
                 }
 
+            TerminalConnectionsView()
+                .tabItem {
+                    Label("Terminal", systemImage: "apple.terminal")
+                }
+
             NavigationStack {
                 SettingsView()
             }

@@ -1,0 +1,38 @@
+import Foundation
+
+struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
+    static let defaultPort = 22
+
+    let id: UUID
+    var name: String
+    var host: String
+    var port: Int
+    var username: String
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        host: String,
+        port: Int = SavedSSHConnection.defaultPort,
+        username: String
+    ) {
+        self.id = id
+        self.name = name
+        self.host = host
+        self.port = port
+        self.username = username
+    }
+
+    /// Passwords never live in UserDefaults; they are stored in the Keychain under this account,
+    /// keyed by the stable connection ID so edits to host/username don't orphan the entry.
+    var keychainAccount: String {
+        "ssh|\(id.uuidString)"
+    }
+
+    /// e.g. `joey@192.168.1.10` or `joey@nas.local:2222`
+    var displayAddress: String {
+        let userPrefix = username.isEmpty ? "" : "\(username)@"
+        let portSuffix = port == Self.defaultPort ? "" : ":\(port)"
+        return "\(userPrefix)\(host)\(portSuffix)"
+    }
+}
