@@ -17,6 +17,10 @@ struct SSHTerminalSurface: UIViewRepresentable {
         let terminalView = keyboard.makeTerminalView()
         terminalView.terminalDelegate = context.coordinator
         terminalView.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        // UIViews default to stretching their last drawing to fit a new size until
+        // they redraw, which made the text visibly stretch as the keyboard opened or
+        // closed. Pin it to the top-left so a resize never scales the text.
+        terminalView.contentMode = .topLeft
         apply(theme, to: terminalView)
         context.coordinator.appliedTheme = theme
 
@@ -79,8 +83,18 @@ struct SSHTerminalSurface: UIViewRepresentable {
             session.send(Array(data))
         }
 
+        private var pendingResize: DispatchWorkItem?
+
+        /// Tell the server about the new size once it settles, so a burst of layout
+        /// changes becomes one resize (each one makes the shell redraw its prompt).
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-            session.resize(columns: newCols, rows: newRows)
+            pendingResize?.cancel()
+            let session = session
+            let work = DispatchWorkItem {
+                session.resize(columns: newCols, rows: newRows)
+            }
+            pendingResize = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
         }
 
         func setTerminalTitle(source: TerminalView, title: String) {}

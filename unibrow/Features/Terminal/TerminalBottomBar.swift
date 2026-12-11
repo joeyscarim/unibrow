@@ -10,8 +10,8 @@ struct TerminalBottomBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            barButton("Snippets", systemImage: "curlybraces", action: onShowSnippets)
             barButton("Keyboard", systemImage: "keyboard", action: onShowKeyboard)
+            barButton("Snippets", systemImage: "curlybraces", action: onShowSnippets)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

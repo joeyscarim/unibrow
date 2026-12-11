@@ -3,8 +3,8 @@ import SwiftTerm
 
 /// Replaces SwiftTerm's built-in keyboard accessory row with a cleaner one:
 /// borderless text keys (esc, tab, ctrl, alt), triangle arrow keys that
-/// auto-repeat while held, and tiles on the right that switch to the snippets
-/// panel and hide the keyboard. Sits on a theme-colored panel with rounded top corners.
+/// auto-repeat while held, a tile on the left that hides the keyboard, and a
+/// tile on the right that switches to the snippets panel. Sits on a theme-colored panel with rounded top corners.
 final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
     private weak var terminalView: TerminalView?
 
@@ -109,7 +109,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
             action: #selector(dismissKeyboard)
         )
 
-        let row = UIStackView(arrangedSubviews: [keyStack, snippetsButton, dismissButton])
+        let row = UIStackView(arrangedSubviews: [dismissButton, keyStack, snippetsButton])
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 8
@@ -117,7 +117,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
         addSubview(row)
 
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             row.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),

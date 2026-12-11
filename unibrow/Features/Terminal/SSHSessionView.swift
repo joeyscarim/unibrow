@@ -50,12 +50,17 @@ struct SSHSessionView: View {
 
     private var terminal: some View {
         SSHTerminalSurface(session: session, keyboard: keyboard, theme: theme)
+            // Breathing room around the text; the backdrop fills it with the terminal color.
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
             .background { keyboardBackdrop }
             .overlay {
                 statusOverlay
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if session.state == .connected && !keyboard.isKeyboardVisible {
+                // Keyed off the keyboard frame (not focus) so the bar and the space the
+                // keyboard frees up change in the same layout pass.
+                if session.state == .connected && keyboard.keyboardOverlap == 0 {
                     TerminalBottomBar(
                         onShowSnippets: { keyboard.showSnippets() },
                         onShowKeyboard: { keyboard.showKeyboard() }
@@ -70,7 +75,7 @@ struct SSHSessionView: View {
     private var keyboardBackdrop: some View {
         ZStack(alignment: .bottom) {
             theme.terminalBackground
-            if keyboard.isKeyboardVisible && keyboard.keyboardOverlap > 0 {
+            if keyboard.keyboardOverlap > 0 {
                 theme.terminalBarBackground
                     .frame(height: max(0, keyboard.keyboardOverlap - 20))
             }
