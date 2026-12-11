@@ -19,12 +19,16 @@ struct TerminalConnectionsView: View {
                     } else {
                         ForEach(sshConnectionsStore.connections) { connection in
                             NavigationLink(value: connection) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(connection.name)
+                                HStack(spacing: 12) {
+                                    ConnectionIconView(icon: connection.displayIcon, size: 34)
 
-                                    Text(connection.displayAddress)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(connection.name)
+
+                                        Text(connection.displayAddress)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {

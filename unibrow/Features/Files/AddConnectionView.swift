@@ -14,6 +14,7 @@ struct AddConnectionView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var useEncryption = false
+    @State private var icon = ConnectionIcon.filesDefault
 
     @State private var resultMessage = ""
     @State private var resultIsError = false
@@ -32,6 +33,7 @@ struct AddConnectionView: View {
             _username = State(initialValue: connection.username)
             _password = State(initialValue: KeychainService.loadPassword(account: account))
             _useEncryption = State(initialValue: connection.useEncryption)
+            _icon = State(initialValue: connection.displayIcon)
         } else {
             originalKeychainAccount = nil
         }
@@ -52,12 +54,22 @@ struct AddConnectionView: View {
     var body: some View {
         Form {
             Section("Connection") {
-                TextField("Connection Name", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .name)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .host }
+                HStack(spacing: 12) {
+                    ConnectionIconView(icon: icon, size: 34)
+
+                    TextField("Connection Name", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .focused($focusedField, equals: .name)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .host }
+                }
+
+                NavigationLink {
+                    OSLogoIconPicker(icon: $icon, choices: OSLogo.filesChoices)
+                } label: {
+                    Text("Choose Icon")
+                }
             }
 
             Section("SMB Server") {
@@ -132,7 +144,7 @@ struct AddConnectionView: View {
                 }
             }
         }
-        .navigationTitle(isEditing ? "Edit Connection" : "Add Connection")
+        .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "folder")
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -196,7 +208,8 @@ struct AddConnectionView: View {
             share: trimmedShare,
             username: trimmedUsername,
             password: "",
-            useEncryption: useEncryption
+            useEncryption: useEncryption,
+            icon: icon
         )
 
         if let originalKeychainAccount, originalKeychainAccount != keychainAccount {

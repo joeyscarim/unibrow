@@ -227,7 +227,7 @@ final class SSHSession: ObservableObject {
         }
     }
 
-    private static func describe(_ error: Error) -> String {
+    static func describe(_ error: Error) -> String {
         switch error {
         case SSHClientError.allAuthenticationOptionsFailed:
             return "Authentication failed. Check the username and password."

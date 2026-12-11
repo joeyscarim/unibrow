@@ -14,9 +14,13 @@ struct SSHSessionView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if session.state == .connected {
-                        Button("Disconnect", role: .destructive) {
+                        Button(role: .destructive) {
                             session.disconnect()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .foregroundStyle(.red)
                         }
+                        .accessibilityLabel("Disconnect")
                     }
                 }
             }
@@ -31,25 +35,8 @@ struct SSHSessionView: View {
                 snippetToEdit: $snippetToEdit,
                 onRun: runAction
             ))
-            .alert(
-                hostKeyAlertTitle,
-                isPresented: hostKeyAlertBinding,
-                presenting: session.pendingHostKey
-            ) { challenge in
-                if challenge.isChangedKey {
-                    Button("Trust New Key", role: .destructive) {
-                        session.resolveHostKey(trusted: true)
-                    }
-                } else {
-                    Button("Trust") {
-                        session.resolveHostKey(trusted: true)
-                    }
-                }
-                Button("Cancel", role: .cancel) {
-                    session.resolveHostKey(trusted: false)
-                }
-            } message: { challenge in
-                Text(hostKeyAlertMessage(challenge))
+            .hostKeyTrustAlert(challenge: session.pendingHostKey) { trusted in
+                session.resolveHostKey(trusted: trusted)
             }
     }
 
@@ -83,16 +70,6 @@ struct SSHSessionView: View {
         return { snippet in session.send(snippet.terminalBytes) }
     }
 
-    private var hostKeyAlertBinding: Binding<Bool> {
-        Binding(
-            get: { session.pendingHostKey != nil },
-            set: { isPresented in
-                if !isPresented, session.pendingHostKey != nil {
-                    session.resolveHostKey(trusted: false)
-                }
-            }
-        )
-    }
 
     @ViewBuilder
     private var statusOverlay: some View {
@@ -131,33 +108,6 @@ struct SSHSessionView: View {
             .background(.regularMaterial)
             .environment(\.colorScheme, .dark)
         }
-    }
-
-    private var hostKeyAlertTitle: String {
-        session.pendingHostKey?.isChangedKey == true ? "Host Key Changed!" : "Unknown Host"
-    }
-
-    private func hostKeyAlertMessage(_ challenge: SSHHostKeyChallenge) -> String {
-        let address = challenge.port == SavedSSHConnection.defaultPort
-            ? challenge.host
-            : "\(challenge.host):\(challenge.port)"
-
-        if let previous = challenge.previousFingerprint {
-            return """
-            The host key for \(address) is different from the one you trusted before. \
-            This could mean someone is intercepting the connection, or the server was reinstalled.
-
-            Previous: \(previous)
-            New (\(challenge.keyType)): \(challenge.fingerprint)
-            """
-        }
-
-        return """
-        This is the first time connecting to \(address). Verify the fingerprint matches the server before trusting it.
-
-        \(challenge.keyType)
-        \(challenge.fingerprint)
-        """
     }
 }
 

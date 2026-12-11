@@ -3,6 +3,7 @@ import SwiftUI
 struct AddSSHConnectionView: View {
     @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var tester = SSHConnectionTester()
 
     private let connectionToEdit: SavedSSHConnection?
 
@@ -11,6 +12,7 @@ struct AddSSHConnectionView: View {
     @State private var port = String(SavedSSHConnection.defaultPort)
     @State private var username = ""
     @State private var password = ""
+    @State private var icon = ConnectionIcon.terminalDefault
 
     @State private var errorMessage = ""
 
@@ -33,6 +35,7 @@ struct AddSSHConnectionView: View {
             _port = State(initialValue: String(connection.port))
             _username = State(initialValue: connection.username)
             _password = State(initialValue: KeychainService.loadPassword(account: connection.keychainAccount))
+            _icon = State(initialValue: connection.displayIcon)
         }
     }
 
@@ -43,12 +46,22 @@ struct AddSSHConnectionView: View {
     var body: some View {
         Form {
             Section("Connection") {
-                TextField("Label", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .name)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .host }
+                HStack(spacing: 12) {
+                    ConnectionIconView(icon: icon, size: 34)
+
+                    TextField("Label", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .focused($focusedField, equals: .name)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .host }
+                }
+
+                NavigationLink {
+                    OSLogoIconPicker(icon: $icon, choices: OSLogo.terminalChoices)
+                } label: {
+                    Text("Choose Icon")
+                }
             }
 
             Section {
@@ -87,11 +100,41 @@ struct AddSSHConnectionView: View {
             Section {
                 Button {
                     focusedField = nil
+                    testConnection()
+                } label: {
+                    HStack {
+                        Label(
+                            tester.isTesting ? "Connecting..." : "Test Connection",
+                            systemImage: "bolt.horizontal"
+                        )
+                        Spacer()
+                        if tester.isTesting {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(tester.isTesting || !canConnect)
+
+                Button {
+                    focusedField = nil
                     saveConnection()
                 } label: {
                     Label(isEditing ? "Save Changes" : "Save Connection", systemImage: "square.and.arrow.down")
                 }
-                .disabled(trimmedHost.isEmpty || trimmedUsername.isEmpty || parsedPort == nil)
+                .disabled(!canConnect)
+            }
+
+            if let result = tester.result {
+                Section("Connection Result") {
+                    switch result {
+                    case .success(let message):
+                        Label(message, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    case .failure(let message):
+                        Label(message, systemImage: "xmark.circle.fill")
+                            .foregroundStyle(.red)
+                    }
+                }
             }
 
             if !errorMessage.isEmpty {
@@ -101,8 +144,18 @@ struct AddSSHConnectionView: View {
                 }
             }
         }
-        .navigationTitle(isEditing ? "Edit SSH Connection" : "Add SSH Connection")
+        .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "apple.terminal")
         .scrollDismissesKeyboard(.interactively)
+        .hostKeyTrustAlert(challenge: tester.pendingHostKey) { trusted in
+            tester.resolveHostKey(trusted: trusted)
+        }
+        .onChange(of: [host, port, username, password]) {
+            // A result for different credentials would be misleading.
+            tester.clearResult()
+        }
+        .onDisappear {
+            tester.cancel()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -113,6 +166,10 @@ struct AddSSHConnectionView: View {
                 }
             }
         }
+    }
+
+    private var canConnect: Bool {
+        !trimmedHost.isEmpty && !trimmedUsername.isEmpty && parsedPort != nil
     }
 
     private var trimmedName: String {
@@ -139,6 +196,12 @@ struct AddSSHConnectionView: View {
         return value
     }
 
+    private func testConnection() {
+        errorMessage = ""
+        guard canConnect, let parsedPort else { return }
+        tester.test(host: trimmedHost, port: parsedPort, username: trimmedUsername, password: password)
+    }
+
     private func saveConnection() {
         guard !trimmedHost.isEmpty, !trimmedUsername.isEmpty else {
             errorMessage = "Host and username are required."
@@ -155,7 +218,8 @@ struct AddSSHConnectionView: View {
             name: trimmedName.isEmpty ? trimmedHost : trimmedName,
             host: trimmedHost,
             port: parsedPort,
-            username: trimmedUsername
+            username: trimmedUsername,
+            icon: icon
         )
 
         if isEditing {

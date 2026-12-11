@@ -19,12 +19,16 @@ struct FilesView: View {
                     } else {
                         ForEach(savedConnectionsStore.connections) { connection in
                             NavigationLink(value: connection) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(connection.name)
+                                HStack(spacing: 12) {
+                                    ConnectionIconView(icon: connection.displayIcon, size: 34)
 
-                                    Text("\(connection.host)/\(connection.share)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(connection.name)
+
+                                        Text("\(connection.host)/\(connection.share)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {

@@ -8,6 +8,8 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
     var username: String
     var password: String
     var useEncryption: Bool
+    /// Optional so connections saved before icons existed still decode.
+    var icon: ConnectionIcon?
 
     init(
         id: UUID = UUID(),
@@ -16,7 +18,8 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         share: String,
         username: String,
         password: String,
-        useEncryption: Bool = false
+        useEncryption: Bool = false,
+        icon: ConnectionIcon? = nil
     ) {
         self.id = id
         self.name = name
@@ -25,6 +28,11 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         self.username = username
         self.password = password
         self.useEncryption = useEncryption
+        self.icon = icon
+    }
+
+    var displayIcon: ConnectionIcon {
+        icon ?? .filesDefault
     }
 
     init(from decoder: Decoder) throws {
@@ -36,5 +44,6 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         username = try container.decode(String.self, forKey: .username)
         password = try container.decode(String.self, forKey: .password)
         useEncryption = try container.decodeIfPresent(Bool.self, forKey: .useEncryption) ?? false
+        icon = try? container.decodeIfPresent(ConnectionIcon.self, forKey: .icon)
     }
 }

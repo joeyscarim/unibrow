@@ -8,19 +8,27 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
     var host: String
     var port: Int
     var username: String
+    /// Optional so connections saved before icons existed still decode.
+    var icon: ConnectionIcon?
 
     init(
         id: UUID = UUID(),
         name: String,
         host: String,
         port: Int = SavedSSHConnection.defaultPort,
-        username: String
+        username: String,
+        icon: ConnectionIcon? = nil
     ) {
         self.id = id
         self.name = name
         self.host = host
         self.port = port
         self.username = username
+        self.icon = icon
+    }
+
+    var displayIcon: ConnectionIcon {
+        icon ?? .terminalDefault
     }
 
     /// Passwords never live in UserDefaults; they are stored in the Keychain under this account,
