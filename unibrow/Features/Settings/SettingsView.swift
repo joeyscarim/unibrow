@@ -41,6 +41,14 @@ struct SettingsView: View {
                 }
                 .disabled(isClearingCache)
             }
+
+            Section("About") {
+                NavigationLink {
+                    OpenSourcePackagesView()
+                } label: {
+                    Label("Open Source Packages", systemImage: "shippingbox")
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Settings")

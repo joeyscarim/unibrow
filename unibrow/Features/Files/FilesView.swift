@@ -61,6 +61,14 @@ struct FilesView: View {
             }
             .navigationDestination(for: SavedConnection.self) { connection in
                 ConnectionFilesView(connection: connection)
+                    .environment(\.filesNavigateToDepth) { depth in
+                        // The stack is [connection, folder, folder, ...], so a
+                        // folder at `depth` sits at stack position depth + 1.
+                        let extra = navigationPath.count - (depth + 1)
+                        if extra > 0 {
+                            navigationPath.removeLast(extra)
+                        }
+                    }
             }
             .sheet(item: $connectionToEdit) { connection in
                 NavigationStack {

@@ -1,5 +1,5 @@
 {
-  "originHash" : "b26e7becc04dd368457c7e4ed77c4905c6fc689f72ec2f44a48aa910612fa060",
+  "originHash" : "f1209f7b4442a7d108655f4eb28512bed0f3a836d1833e08bfd6d252915f0531",
   "pins" : [
     {
       "identity" : "amsmb2",
@@ -134,6 +134,15 @@
       "state" : {
         "revision" : "2ac12e98beadedc67cd56e622285a38f369075b8",
         "version" : "1.99.6"
+      }
+    },
+    {
+      "identity" : "vlckit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://code.videolan.org/videolan/VLCKit.git",
+      "state" : {
+        "revision" : "84c293abe04ffdbeba8a2de9cab5f199be2cbebd",
+        "version" : "4.0.0-a28"
       }
     }
   ],

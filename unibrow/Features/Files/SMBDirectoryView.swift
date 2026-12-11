@@ -38,6 +38,9 @@ struct SMBDirectoryView: View {
                 }
             }
         }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FilesBreadcrumbBar(path: path)
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsGalleryButton {
                     BottomButtonBar(
@@ -308,6 +311,9 @@ struct SMBDirectoryView: View {
                 playButtonSize: style.playButtonSize
             )
 
+        } else if smbStore.thumbnailFailed(for: item) {
+            mediaPlaceholder(isVideo: smbStore.isVideoFile(item.name), style: style)
+
         } else if smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name) {
             ZStack {
                 ProgressView()
@@ -323,6 +329,19 @@ struct SMBDirectoryView: View {
         } else {
             DocumentIcon(height: style.documentIconSize)
         }
+    }
+
+    /// Stands in for a photo or video whose thumbnail couldn't be made.
+    private func mediaPlaceholder(isVideo: Bool, style: ThumbnailStyle) -> some View {
+        let width = style == .grid ? 88.0 : 36.0
+        return RoundedRectangle(cornerRadius: style.cornerRadius / 1.5)
+            .fill(Color(white: 0.18))
+            .frame(width: width, height: width * 0.75)
+            .overlay {
+                Image(systemName: isVideo ? "film" : "photo")
+                    .font(.system(size: width * 0.3))
+                    .foregroundStyle(.secondary)
+            }
     }
 
     private func filesAppFolderIcon(for item: SMBItem, size: CGFloat) -> some View {

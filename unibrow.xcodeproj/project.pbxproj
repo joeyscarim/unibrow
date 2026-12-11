@@ -11,6 +11,7 @@
 		F03AE784301822EA004CD263 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = F03AE77930181BC9004CD263 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		A1C17A0330200001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0230200001004CD263 /* Citadel */; };
 		A1C17A0630200001004CD263 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0530200001004CD263 /* SwiftTerm */; };
+		A1C17A32AC30200001004CD2 /* VLCKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A31AC30200001004CD2 /* VLCKit */; };
 		A1C17A0930200001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0830200001004CD263 /* NIOCore */; };
 		A1C17A0C30200001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0B30200001004CD263 /* NIOSSH */; };
 /* End PBXBuildFile section */
@@ -50,6 +51,7 @@
 				F03AE77A30181BC9004CD263 /* AMSMB2 in Frameworks */,
 				A1C17A0330200001004CD263 /* Citadel in Frameworks */,
 				A1C17A0630200001004CD263 /* SwiftTerm in Frameworks */,
+				A1C17A32AC30200001004CD2 /* VLCKit in Frameworks */,
 				A1C17A0930200001004CD263 /* NIOCore in Frameworks */,
 				A1C17A0C30200001004CD263 /* NIOSSH in Frameworks */,
 			);
@@ -107,6 +109,7 @@
 				F03AE77930181BC9004CD263 /* AMSMB2 */,
 				A1C17A0230200001004CD263 /* Citadel */,
 				A1C17A0530200001004CD263 /* SwiftTerm */,
+				A1C17A31AC30200001004CD2 /* VLCKit */,
 				A1C17A0830200001004CD263 /* NIOCore */,
 				A1C17A0B30200001004CD263 /* NIOSSH */,
 			);
@@ -142,6 +145,7 @@
 				F03AE77830181BC9004CD263 /* XCRemoteSwiftPackageReference "AMSMB2" */,
 				A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */,
 				A1C17A0430200001004CD263 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+				A1C17A30AC30200001004CD2 /* XCRemoteSwiftPackageReference "VLCKit" */,
 				A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */,
 				A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
 			);
@@ -429,6 +433,14 @@
 				minimumVersion = 0.3.8;
 			};
 		};
+		A1C17A30AC30200001004CD2 /* XCRemoteSwiftPackageReference "VLCKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://code.videolan.org/videolan/VLCKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = "4.0.0-a28";
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -456,6 +468,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
 			productName = NIOSSH;
+		};
+		A1C17A31AC30200001004CD2 /* VLCKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A30AC30200001004CD2 /* XCRemoteSwiftPackageReference "VLCKit" */;
+			productName = VLCKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

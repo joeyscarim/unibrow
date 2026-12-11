@@ -14,6 +14,7 @@ final class SMBStore: ObservableObject {
     @Published var items: [SMBItem] = []
     @Published var thumbnails: [String: UIImage] = [:]
     @Published private(set) var folderItemCounts: [String: Int] = [:]
+    @Published private(set) var failedThumbnailKeys: Set<String> = []
 
     private var client: SMB2Manager?
     private(set) var activeConnectionID: UUID?
@@ -144,6 +145,7 @@ final class SMBStore: ObservableObject {
         connectionSummary = ""
         items = []
         thumbnails = [:]
+        failedThumbnailKeys = []
         folderItemCounts = [:]
         loadingThumbnailPaths.removeAll()
         loadingFolderCountPaths.removeAll()
@@ -273,7 +275,7 @@ final class SMBStore: ObservableObject {
 
     func loadThumbnail(for item: SMBItem) async {
         let cacheKey = thumbnailCacheKey(for: item)
-        guard thumbnails[cacheKey] == nil else { return }
+        guard thumbnails[cacheKey] == nil, !failedThumbnailKeys.contains(cacheKey) else { return }
         guard !loadingThumbnailPaths.contains(item.path) else { return }
         guard client != nil else { return }
 
@@ -311,29 +313,37 @@ final class SMBStore: ObservableObject {
                 thumbnailMemoryCache.setObject(image, forKey: memoryKey)
                 thumbnails[cacheKey] = image
             } catch {
+                if client != nil { failedThumbnailKeys.insert(cacheKey) }
             }
             return
         }
 
         if isVideoFile(item.name) {
+            let ext = (item.name as NSString).pathExtension.lowercased()
+            guard Self.nativeThumbnailVideoExtensions.contains(ext) else {
+                failedThumbnailKeys.insert(cacheKey)
+                return
+            }
+
             do {
                 let image = try await loadVideoThumbnail(for: item, cacheURL: cacheURL)
                 guard client != nil else { return }
                 thumbnailMemoryCache.setObject(image, forKey: memoryKey)
                 thumbnails[cacheKey] = image
             } catch {
+                if client != nil { failedThumbnailKeys.insert(cacheKey) }
             }
 
             return
         }
     }
 
-    func prepareVideoForPlayback(for item: SMBItem) async throws -> URL {
-        try await prepareLocalVideoFile(for: item)
-    }
-
-    func cleanupPreparedVideo(at url: URL) {
-        try? FileManager.default.removeItem(at: url)
+    /// A stream that reads the video straight off the share for VLC to play.
+    func makeVideoStream(for item: SMBItem) throws -> SMBFileInputStream {
+        guard let client else {
+            throw SMBStoreError.notConnected
+        }
+        return SMBFileInputStream(client: client, path: item.path, fileSize: item.size ?? 0)
     }
 
     func isImageFile(_ name: String) -> Bool {
@@ -345,11 +355,22 @@ final class SMBStore: ObservableObject {
             || lower.hasSuffix(".webp")
     }
 
+    /// Videos VLC can play.
+    private static let videoExtensions: Set<String> = [
+        "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "flv",
+        "ts", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv"
+    ]
+
+    /// Videos AVFoundation can read, so we can make a thumbnail for them.
+    private static let nativeThumbnailVideoExtensions: Set<String> = ["mp4", "mov", "m4v"]
+
     func isVideoFile(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        return lower.hasSuffix(".mp4")
-            || lower.hasSuffix(".mov")
-            || lower.hasSuffix(".m4v")
+        Self.videoExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// True once a thumbnail can't be made, so the UI can stop showing a spinner.
+    func thumbnailFailed(for item: SMBItem) -> Bool {
+        failedThumbnailKeys.contains(thumbnailCacheKey(for: item))
     }
 
     func thumbnail(for item: SMBItem) -> UIImage? {
@@ -420,30 +441,6 @@ final class SMBStore: ObservableObject {
             fromByteCount: bytes,
             countStyle: .file
         )
-    }
-
-    private func prepareLocalVideoFile(for item: SMBItem) async throws -> URL {
-        guard let client else {
-            throw SMBStoreError.notConnected
-        }
-
-        let fileExtension = (item.name as NSString).pathExtension
-        let tempFileURL = ProtectedFileStorage.makeTempVideoURL(fileExtension: fileExtension)
-
-        try await client.downloadItem(
-            atPath: item.path,
-            to: tempFileURL,
-            progress: nil
-        )
-
-        guard self.client != nil else {
-            try? FileManager.default.removeItem(at: tempFileURL)
-            throw SMBStoreError.notConnected
-        }
-
-        try ProtectedFileStorage.applyProtection(at: tempFileURL)
-
-        return tempFileURL
     }
 
     private func partialFileData(for item: SMBItem, maxBytes: Int64) async throws -> Data {

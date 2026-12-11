@@ -89,6 +89,10 @@ private struct GalleryTile: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
+                } else if smbStore.thumbnailFailed(for: item) {
+                    Image(systemName: isVideo ? "film" : "photo")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
                 } else {
                     ProgressView()
                         .controlSize(.small)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ConnectionFilesView: View {
     @EnvironmentObject private var smbStore: SMBStore
+    @Environment(\.filesNavigateToDepth) private var navigateToDepth
     let connection: SavedConnection
 
     @State private var showGrid = true
@@ -32,6 +33,10 @@ struct ConnectionFilesView: View {
                         title: destination.title,
                         showGrid: $showGrid
                     )
+                    // Pushed folders don't always inherit this view's
+                    // environment, so hand the breadcrumb its values directly.
+                    .environment(\.filesRootTitle, connection.name)
+                    .environment(\.filesNavigateToDepth, navigateToDepth)
                 }
 
             case .failed(let message):
@@ -42,6 +47,7 @@ struct ConnectionFilesView: View {
                 )
             }
         }
+        .environment(\.filesRootTitle, connection.name)
         .task(id: connection.id) {
             if smbStore.isActiveConnection(connection) {
                 phase = .connected
