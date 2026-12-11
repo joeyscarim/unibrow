@@ -183,18 +183,20 @@ struct SMBDirectoryView: View {
 
     @ViewBuilder
     private func gridCellContent(for item: SMBItem) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             itemContainer(style: .grid) {
                 thumbnailContent(for: item, style: .grid)
             }
 
-            Text(item.name)
-                .font(item.isDirectory ? .subheadline : .caption)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 2) {
+                Text(item.name)
+                    .font(item.isDirectory ? .subheadline : .caption)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
 
-            if item.isDirectory {
-                FolderItemCountLabel(item: item)
+                if item.isDirectory {
+                    FolderItemCountLabel(item: item)
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -263,7 +265,7 @@ struct SMBDirectoryView: View {
 
         var folderIconSize: CGFloat {
             switch self {
-            case .grid: 90
+            case .grid: 78
             case .list: 34
             }
         }
