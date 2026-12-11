@@ -108,7 +108,7 @@ struct SMBDirectoryView: View {
     private var browserContent: some View {
         if showGrid {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 12) {
+                LazyVGrid(columns: columns, spacing: 22) {
                     ForEach(directoryItems) { item in
                         gridRow(for: item)
                     }
@@ -235,14 +235,14 @@ struct SMBDirectoryView: View {
 
         var containerWidth: CGFloat {
             switch self {
-            case .grid: 120
+            case .grid: 100
             case .list: 40
             }
         }
 
         var containerHeight: CGFloat {
             switch self {
-            case .grid: 120
+            case .grid: 80
             case .list: 40
             }
         }
@@ -263,7 +263,7 @@ struct SMBDirectoryView: View {
 
         var folderIconSize: CGFloat {
             switch self {
-            case .grid: 76
+            case .grid: 90
             case .list: 34
             }
         }
@@ -281,10 +281,13 @@ struct SMBDirectoryView: View {
         style: ThumbnailStyle,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        ZStack {
+        // In the grid, sit icons and thumbnails on the bottom of their box (like
+        // the Files app) so every name lands right under its picture, whatever
+        // the picture's shape.
+        ZStack(alignment: style == .grid ? .bottom : .center) {
             content()
         }
-        .frame(width: style.containerWidth, height: style.containerHeight)
+        .frame(width: style.containerWidth, height: style.containerHeight, alignment: style == .grid ? .bottom : .center)
         .frame(maxWidth: style == .grid ? .infinity : nil)
     }
 
@@ -328,6 +331,10 @@ struct SMBDirectoryView: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
+            // The artwork is square with empty space above and below the
+            // folder; trim it so the folder sits right on top of its name.
+            .padding(.top, -size * 56 / 512)
+            .padding(.bottom, -size * 49 / 512)
             .animation(.easeInOut(duration: 0.15), value: isFull)
     }
 
