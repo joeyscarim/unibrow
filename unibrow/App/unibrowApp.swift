@@ -2,8 +2,6 @@
 //  unibrowApp.swift
 //  unibrow
 //
-//  Created by Joey Scarim on 7/27/26.
-//
 
 import SwiftUI
 
@@ -14,6 +12,11 @@ struct unibrowApp: App {
      @StateObject private var savedConnectionsStore = SavedConnectionsStore()
      @StateObject private var sshConnectionsStore = SavedSSHConnectionsStore()
      @StateObject private var sshSnippetsStore = SSHSnippetsStore()
+     @AppStorage(AppTheme.storageKey) private var themeID = AppTheme.default.rawValue
+     @AppStorage(AppAppearance.storageKey) private var appearanceID = AppAppearance.system.rawValue
+
+     private var theme: AppTheme { AppTheme(rawValue: themeID) ?? .default }
+     private var appearance: AppAppearance { AppAppearance(rawValue: appearanceID) ?? .system }
 
      var body: some Scene {
          WindowGroup {
@@ -22,6 +25,9 @@ struct unibrowApp: App {
                  .environmentObject(savedConnectionsStore)
                  .environmentObject(sshConnectionsStore)
                  .environmentObject(sshSnippetsStore)
+                 .environment(\.appTheme, theme)
+                 .tint(theme.accent)
+                 .preferredColorScheme(appearance.colorScheme)
          }
      }
     

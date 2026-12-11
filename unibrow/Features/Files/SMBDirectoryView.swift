@@ -17,6 +17,7 @@ struct SMBDirectoryView: View {
     @State private var selectedVideoItem: SMBItem?
     @State private var previewError = ""
     @State private var selectedImageItem: SMBItem?
+    @State private var detailsItem: SMBItem?
 
     private let columns = Array(
         repeating: GridItem(.flexible(minimum: 90, maximum: 120), spacing: 12, alignment: .top),
@@ -44,6 +45,9 @@ struct SMBDirectoryView: View {
                     allItems: directoryItems,
                     selectedItem: tappedItem
                 )
+            }
+            .sheet(item: $detailsItem) { item in
+                FileDetailsSheet(item: item, server: smbStore.connectionSummary)
             }
             .fullScreenCover(item: $selectedVideoItem) { tappedItem in
                 VideoPlayerView(
@@ -235,8 +239,8 @@ struct SMBDirectoryView: View {
 
         var documentIconSize: CGFloat {
             switch self {
-            case .grid: 64
-            case .list: 28
+            case .grid: 72
+            case .list: 32
             }
         }
     }
@@ -281,9 +285,7 @@ struct SMBDirectoryView: View {
             }
 
         } else {
-            Image(systemName: "doc.fill")
-                .font(.system(size: style.documentIconSize))
-                .foregroundStyle(.secondary)
+            DocumentIcon(height: style.documentIconSize)
         }
     }
 
@@ -308,6 +310,9 @@ struct SMBDirectoryView: View {
             selectedVideoItem = item
             return
         }
+
+        // Anything the app can't preview: show its details instead.
+        detailsItem = item
     }
 }
 

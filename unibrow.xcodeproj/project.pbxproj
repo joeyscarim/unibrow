@@ -31,6 +31,7 @@
 
 /* Begin PBXFileReference section */
 		F03AE767301815AA004CD263 /* unibrow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = unibrow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1C17A20AC30200001004CD2 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -60,6 +61,7 @@
 		F03AE75E301815AA004CD263 = {
 			isa = PBXGroup;
 			children = (
+				A1C17A21AC30200001004CD2 /* Config */,
 				F03AE769301815AA004CD263 /* unibrow */,
 				F03AE768301815AA004CD263 /* Products */,
 			);
@@ -71,6 +73,14 @@
 				F03AE767301815AA004CD263 /* unibrow.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A1C17A21AC30200001004CD2 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				A1C17A20AC30200001004CD2 /* Project.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -168,6 +178,7 @@
 /* Begin XCBuildConfiguration section */
 		F03AE770301815AC004CD263 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1C17A20AC30200001004CD2 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -201,7 +212,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 7ZRULW58H9;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -232,6 +242,7 @@
 		};
 		F03AE771301815AC004CD263 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1C17A20AC30200001004CD2 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -265,7 +276,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 7ZRULW58H9;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -291,10 +301,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Midnight AppIcon-Forest AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-CandyCane";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 83RL5B9CGL;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;
@@ -325,10 +335,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Midnight AppIcon-Forest AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-CandyCane";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 83RL5B9CGL;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;

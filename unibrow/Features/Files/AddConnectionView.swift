@@ -15,6 +15,7 @@ struct AddConnectionView: View {
     @State private var password = ""
     @State private var useEncryption = false
     @State private var icon = ConnectionIcon.filesDefault
+    @State private var isChoosingIcon = false
 
     @State private var resultMessage = ""
     @State private var resultIsError = false
@@ -43,6 +44,11 @@ struct AddConnectionView: View {
         connectionToEdit != nil
     }
 
+    private var canConnect: Bool {
+        !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !share.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     enum Field: Hashable {
         case name
         case host
@@ -55,7 +61,9 @@ struct AddConnectionView: View {
         Form {
             Section("Connection") {
                 HStack(spacing: 12) {
-                    ConnectionIconView(icon: icon, size: 34)
+                    EditableConnectionIcon(icon: icon) {
+                        isChoosingIcon = true
+                    }
 
                     TextField("Connection Name", text: $name)
                         .textInputAutocapitalization(.words)
@@ -63,12 +71,6 @@ struct AddConnectionView: View {
                         .focused($focusedField, equals: .name)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .host }
-                }
-
-                NavigationLink {
-                    OSLogoIconPicker(icon: $icon, choices: OSLogo.filesChoices)
-                } label: {
-                    Text("Choose Icon")
                 }
             }
 
@@ -103,36 +105,19 @@ struct AddConnectionView: View {
                 Toggle("Use SMB3 Encryption", isOn: $useEncryption)
             }
 
-            Section {
-                Button {
+            ConnectionFormButtons(
+                isTesting: smbStore.isLoading,
+                canTest: canConnect,
+                canSave: canConnect,
+                onTest: {
                     focusedField = nil
                     testConnection()
-                } label: {
-                    HStack {
-                        Text(smbStore.isLoading ? "Connecting..." : "Test Connection")
-                        Spacer()
-                        if smbStore.isLoading {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(
-                    smbStore.isLoading ||
-                    host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                    share.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
-
-                Button {
+                },
+                onSave: {
                     focusedField = nil
                     saveConnection()
-                } label: {
-                    Label(isEditing ? "Save Changes" : "Save Connection", systemImage: "square.and.arrow.down")
                 }
-                .disabled(
-                    host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                    share.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
-            }
+            )
 
             if !resultMessage.isEmpty {
                 Section("Connection Result") {
@@ -144,7 +129,10 @@ struct AddConnectionView: View {
                 }
             }
         }
-        .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "folder")
+        .navigationDestination(isPresented: $isChoosingIcon) {
+            OSLogoIconPicker(icon: $icon, choices: OSLogo.filesChoices)
+        }
+        .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "folder.fill")
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {

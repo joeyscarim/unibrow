@@ -37,7 +37,7 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
         "ssh|\(id.uuidString)"
     }
 
-    /// e.g. `joey@192.168.1.10` or `joey@nas.local:2222`
+    /// e.g. `admin@192.168.1.10` or `admin@nas.local:2222`
     var displayAddress: String {
         let userPrefix = username.isEmpty ? "" : "\(username)@"
         let portSuffix = port == Self.defaultPort ? "" : ":\(port)"

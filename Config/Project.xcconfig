@@ -1,0 +1,11 @@
+// Shared build settings for the Unibrow project.
+//
+// Signing lives in Signing.local.xcconfig, which is git-ignored so your Apple
+// team ID stays out of the repo. To set it up, copy Signing.example.xcconfig to
+// Signing.local.xcconfig and put your team ID in it (Xcode → Settings → Accounts,
+// or the "Team ID" on developer.apple.com → Membership).
+//
+// Note: picking a team in Xcode's Signing & Capabilities tab writes it back into
+// project.pbxproj. Change the team in Signing.local.xcconfig instead.
+
+#include? "Signing.local.xcconfig"

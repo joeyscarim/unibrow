@@ -237,7 +237,9 @@ final class SMBStore: ObservableObject {
                 name: name,
                 path: entryPath,
                 isDirectory: resourceType == .directory,
-                size: entry[.fileSizeKey] as? Int64
+                size: entry[.fileSizeKey] as? Int64,
+                modificationDate: entry[.contentModificationDateKey] as? Date,
+                creationDate: entry[.creationDateKey] as? Date
             )
         }
         .sorted { lhs, rhs in

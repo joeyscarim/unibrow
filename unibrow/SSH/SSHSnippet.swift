@@ -8,12 +8,15 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
     /// When true, a Return is sent after the command so it runs immediately;
     /// otherwise it's just typed at the prompt for the user to finish.
     var runImmediately: Bool
+    /// The folder this snippet lives in, or nil for the top level.
+    var folderID: UUID?
 
-    init(id: UUID = UUID(), name: String, command: String, runImmediately: Bool = true) {
+    init(id: UUID = UUID(), name: String, command: String, runImmediately: Bool = true, folderID: UUID? = nil) {
         self.id = id
         self.name = name
         self.command = command
         self.runImmediately = runImmediately
+        self.folderID = folderID
     }
 
     var displayName: String {
@@ -26,5 +29,16 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\n", with: "\r")
         return Array(normalized.utf8) + (runImmediately ? [0x0D] : [])
+    }
+}
+
+/// A named group of snippets.
+struct SnippetFolder: Identifiable, Codable, Equatable, Hashable {
+    let id: UUID
+    var name: String
+
+    init(id: UUID = UUID(), name: String) {
+        self.id = id
+        self.name = name
     }
 }

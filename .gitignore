@@ -20,3 +20,6 @@ build/
 .env.*
 *.p12
 *.mobileprovision
+
+# Local signing (Apple team ID)
+Config/Signing.local.xcconfig

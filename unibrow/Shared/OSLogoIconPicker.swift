@@ -53,7 +53,7 @@ struct OSLogoIconPicker: View {
                                 .overlay {
                                     if option == logo {
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                                            .strokeBorder(.tint, lineWidth: 2)
                                             .padding(-4)
                                     }
                                 }
@@ -124,3 +124,27 @@ struct IconColorGrid: View {
     }
 }
 
+
+/// The icon tile shown next to a connection's name on the add/edit forms.
+/// Tapping it opens the icon picker; the small pencil badge hints at that.
+struct EditableConnectionIcon: View {
+    let icon: ConnectionIcon
+    var size: CGFloat = 34
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ConnectionIconView(icon: icon, size: size)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "pencil.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .tint)
+                        .font(.system(size: size * 0.42))
+                        .background(Circle().fill(Color(.systemBackground)).padding(1))
+                        .offset(x: size * 0.18, y: size * 0.18)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Change Icon")
+    }
+}

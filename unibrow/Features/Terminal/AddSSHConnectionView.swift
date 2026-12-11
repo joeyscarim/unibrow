@@ -13,6 +13,7 @@ struct AddSSHConnectionView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var icon = ConnectionIcon.terminalDefault
+    @State private var isChoosingIcon = false
 
     @State private var errorMessage = ""
 
@@ -47,7 +48,9 @@ struct AddSSHConnectionView: View {
         Form {
             Section("Connection") {
                 HStack(spacing: 12) {
-                    ConnectionIconView(icon: icon, size: 34)
+                    EditableConnectionIcon(icon: icon) {
+                        isChoosingIcon = true
+                    }
 
                     TextField("Label", text: $name)
                         .textInputAutocapitalization(.words)
@@ -55,12 +58,6 @@ struct AddSSHConnectionView: View {
                         .focused($focusedField, equals: .name)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .host }
-                }
-
-                NavigationLink {
-                    OSLogoIconPicker(icon: $icon, choices: OSLogo.terminalChoices)
-                } label: {
-                    Text("Choose Icon")
                 }
             }
 
@@ -97,32 +94,19 @@ struct AddSSHConnectionView: View {
                 Text("Passwords are stored in the iOS Keychain.")
             }
 
-            Section {
-                Button {
+            ConnectionFormButtons(
+                isTesting: tester.isTesting,
+                canTest: canConnect,
+                canSave: canConnect,
+                onTest: {
                     focusedField = nil
                     testConnection()
-                } label: {
-                    HStack {
-                        Label(
-                            tester.isTesting ? "Connecting..." : "Test Connection",
-                            systemImage: "bolt.horizontal"
-                        )
-                        Spacer()
-                        if tester.isTesting {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(tester.isTesting || !canConnect)
-
-                Button {
+                },
+                onSave: {
                     focusedField = nil
                     saveConnection()
-                } label: {
-                    Label(isEditing ? "Save Changes" : "Save Connection", systemImage: "square.and.arrow.down")
                 }
-                .disabled(!canConnect)
-            }
+            )
 
             if let result = tester.result {
                 Section("Connection Result") {
@@ -143,6 +127,9 @@ struct AddSSHConnectionView: View {
                         .foregroundStyle(.red)
                 }
             }
+        }
+        .navigationDestination(isPresented: $isChoosingIcon) {
+            OSLogoIconPicker(icon: $icon, choices: OSLogo.terminalChoices)
         }
         .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "apple.terminal")
         .scrollDismissesKeyboard(.interactively)

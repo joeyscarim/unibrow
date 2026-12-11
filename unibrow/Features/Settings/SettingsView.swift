@@ -8,56 +8,58 @@ struct SettingsView: View {
     @State private var isClearingCache = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Browsing") {
-                    Toggle(isOn: Binding(
-                        get: { smbStore.hideHiddenFiles },
-                        set: { smbStore.hideHiddenFiles = $0 }
-                    )) {
-                        Label("Hide Hidden Files", systemImage: "eye.slash")
+        List {
+            Section("General") {
+                AppearanceSettingsRow()
+            }
+
+            Section("Browsing") {
+                Toggle(isOn: Binding(
+                    get: { smbStore.hideHiddenFiles },
+                    set: { smbStore.hideHiddenFiles = $0 }
+                )) {
+                    Label("Hide Hidden Files", systemImage: "eye.slash")
+                }
+            }
+
+            Section("Storage") {
+                HStack {
+                    Label("Thumbnail Cache", systemImage: "internaldrive")
+                    Spacer()
+                    if isClearingCache {
+                        ProgressView()
+                    } else {
+                        Text(thumbnailCacheSize)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
-                Section("Storage") {
-                    HStack {
-                        Label("Thumbnail Cache", systemImage: "internaldrive")
-                        Spacer()
-                        if isClearingCache {
-                            ProgressView()
-                        } else {
-                            Text(thumbnailCacheSize)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Button(role: .destructive) {
-                        showingClearThumbnailCacheConfirmation = true
-                    } label: {
-                        Label("Clear Thumbnail Cache", systemImage: "trash")
-                    }
-                    .disabled(isClearingCache)
+                Button(role: .destructive) {
+                    showingClearThumbnailCacheConfirmation = true
+                } label: {
+                    Label("Clear Thumbnail Cache", systemImage: "trash")
+                }
+                .disabled(isClearingCache)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Settings")
+        .task {
+            await refreshCacheSize()
+        }
+        .alert("Clear Thumbnail Cache?", isPresented: $showingClearThumbnailCacheConfirmation) {
+            Button("Clear Cache", role: .destructive) {
+                Task {
+                    isClearingCache = true
+                    await smbStore.clearThumbnailCache()
+                    await refreshCacheSize()
+                    isClearingCache = false
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Settings")
-            .task {
-                await refreshCacheSize()
-            }
-            .alert("Clear Thumbnail Cache?", isPresented: $showingClearThumbnailCacheConfirmation) {
-                Button("Clear Cache", role: .destructive) {
-                    Task {
-                        isClearingCache = true
-                        await smbStore.clearThumbnailCache()
-                        await refreshCacheSize()
-                        isClearingCache = false
-                    }
-                }
 
-                Button("Cancel", role: .cancel) { }
-            } message: {
-                Text("This removes cached image and video thumbnails. They will be regenerated as needed.")
-            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This removes cached image and video thumbnails. They will be regenerated as needed.")
         }
     }
 

@@ -17,7 +17,8 @@ struct ConnectionFilesView: View {
         Group {
             switch phase {
             case .connecting:
-                ProgressView("Connecting...")
+                ProgressView()
+                    .accessibilityLabel("Connecting")
 
             case .connected:
                 SMBDirectoryView(

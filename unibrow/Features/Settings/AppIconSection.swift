@@ -1,0 +1,107 @@
+import SwiftUI
+import UIKit
+
+/// One choice in the App Icon picker: an icon for each theme, plus seasonal extras.
+struct AppIconOption: Identifiable {
+    let name: String
+    /// Asset name suffix: the icon is `AppIcon-<key>` and its picker preview `AppIconPreview-<key>`.
+    let key: String
+    /// The alternate icon to ask iOS for; nil is the primary icon.
+    let alternateIconName: String?
+
+    var id: String { key }
+
+    /// A small copy of the icon for the picker (app icon sets can't be loaded as images).
+    var previewImageName: String { "AppIconPreview-\(key)" }
+
+    static let all: [AppIconOption] =
+        AppTheme.allCases.map { theme in
+            AppIconOption(
+                name: theme.name,
+                key: theme.name,
+                alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)"
+            )
+        } + [
+            AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
+        ]
+}
+
+/// Settings → Appearance → App Icon: a grid of the themed icons.
+/// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
+struct AppIconSection: View {
+    @State private var currentIconName = UIApplication.shared.alternateIconName
+    @State private var errorMessage: String?
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+
+    var body: some View {
+        Section {
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(AppIconOption.all) { option in
+                    iconButton(for: option)
+                }
+            }
+            .padding(.vertical, 8)
+        } header: {
+            Text("App Icon")
+        } footer: {
+            if let errorMessage {
+                Text(errorMessage)
+                    .foregroundStyle(.red)
+            }
+        }
+        .onAppear {
+            currentIconName = UIApplication.shared.alternateIconName
+        }
+    }
+
+    private func iconButton(for option: AppIconOption) -> some View {
+        let isSelected = option.alternateIconName == currentIconName
+
+        return Button {
+            select(option)
+        } label: {
+            VStack(spacing: 6) {
+                Image(option.previewImageName)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    }
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(.tint, lineWidth: 2.5)
+                                .padding(-4)
+                        }
+                    }
+                    .frame(maxWidth: 60)
+
+                Text(option.name)
+                    .font(.caption)
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(option.name) icon")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func select(_ option: AppIconOption) {
+        let name = option.alternateIconName
+        guard name != currentIconName, UIApplication.shared.supportsAlternateIcons else { return }
+
+        errorMessage = nil
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                currentIconName = UIApplication.shared.alternateIconName
+            } catch {
+                errorMessage = "Couldn't change the app icon: \(error.localizedDescription)"
+            }
+        }
+    }
+}

@@ -6,4 +6,6 @@ struct SMBItem: Identifiable, Hashable {
     let path: String
     let isDirectory: Bool
     let size: Int64?
+    var modificationDate: Date? = nil
+    var creationDate: Date? = nil
 }

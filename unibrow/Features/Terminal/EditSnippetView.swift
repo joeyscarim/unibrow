@@ -9,6 +9,7 @@ struct EditSnippetView: View {
     @State private var name: String
     @State private var command: String
     @State private var runImmediately: Bool
+    @State private var folderID: UUID?
 
     @FocusState private var focusedField: Field?
 
@@ -17,11 +18,13 @@ struct EditSnippetView: View {
         case command
     }
 
-    init(snippetToEdit: SSHSnippet? = nil) {
+    /// - Parameter folderID: For a new snippet, the folder it starts in.
+    init(snippetToEdit: SSHSnippet? = nil, folderID: UUID? = nil) {
         self.snippetToEdit = snippetToEdit
         _name = State(initialValue: snippetToEdit?.name ?? "")
         _command = State(initialValue: snippetToEdit?.command ?? "")
         _runImmediately = State(initialValue: snippetToEdit?.runImmediately ?? true)
+        _folderID = State(initialValue: snippetToEdit?.folderID ?? folderID)
     }
 
     private var isEditing: Bool {
@@ -60,6 +63,17 @@ struct EditSnippetView: View {
                      ? "Tapping the snippet types the command and presses Return."
                      : "Tapping the snippet types the command without pressing Return, so you can edit it first.")
             }
+
+            if !snippetsStore.folders.isEmpty {
+                Section {
+                    Picker("Folder", selection: $folderID) {
+                        Text("None").tag(UUID?.none)
+                        ForEach(snippetsStore.folders) { folder in
+                            Text(folder.name).tag(UUID?.some(folder.id))
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle(isEditing ? "Edit Snippet" : "New Snippet")
         .navigationBarTitleDisplayMode(.inline)
@@ -89,7 +103,8 @@ struct EditSnippetView: View {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             // Keep interior newlines for multi-line snippets; trim only the ends.
             command: trimmedCommand,
-            runImmediately: runImmediately
+            runImmediately: runImmediately,
+            folderID: folderID
         )
 
         if isEditing {
