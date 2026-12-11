@@ -15,19 +15,6 @@ struct SSHSessionView: View {
         terminal
             .navigationTitle(session.connection.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if session.state == .connected {
-                        Button(role: .destructive) {
-                            session.disconnect()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .foregroundStyle(.red)
-                        }
-                        .accessibilityLabel("Disconnect")
-                    }
-                }
-            }
             .onAppear {
                 configureSnippetPanel()
                 if session.state == .idle {
