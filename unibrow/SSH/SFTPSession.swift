@@ -118,6 +118,25 @@ final class SFTPSession: ObservableObject {
         return (try? await sftp.getAttributes(at: path)) != nil
     }
 
+    /// A file's size, or nil if it isn't there.
+    func fileSize(_ path: String) async -> Int64? {
+        guard let sftp, let size = try? await sftp.getAttributes(at: path).size else { return nil }
+        return Int64(clamping: size)
+    }
+
+    /// Deletes a file, ignoring a missing one.
+    func removeIfPresent(_ path: String) async {
+        try? await sftp?.remove(at: path)
+    }
+
+    /// Runs a shell script on the machine over the same connection (through
+    /// `sh`, whatever the login shell is) and returns what it printed.
+    func run(_ script: String) async throws -> String {
+        guard let lease else { throw SFTPSessionError.notConnected }
+        let output = try await lease.client.executeCommand(DirectTransferScripts.shellCommand(script))
+        return String(buffer: output)
+    }
+
     func makeDirectory(_ path: String) async throws {
         try await requireSFTP().createDirectory(atPath: path)
     }

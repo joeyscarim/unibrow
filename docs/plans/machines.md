@@ -3,7 +3,8 @@
 Status: in progress. Steps 1–5 are done: the shared file-system layer, the
 model with storage and migration, the Machines tab (Files and Terminal list
 machines), SFTP places in Files, and one shared SSH connection per machine.
-"Send to…" copies through the phone; direct transfers (step 6) are next.
+Step 6 is done too: "Send to…" goes straight from the source machine when it
+can, and through the phone otherwise. Several addresses (step 7) are next.
 
 ## Why
 
@@ -180,10 +181,29 @@ protocol RemoteFileSystem {
    them to the destination. Works for any pair with no setup. Limited by the
    phone's Wi-Fi, and the app has to stay open (iOS gives ~30s in the
    background for this kind of connection).
-2. **Direct** (later): when the source machine has SSH and the share's
-   `localPath` is known, run `rsync`/`scp` *on the source machine* to the
-   destination, inside `tmux` so it survives the app closing. Needs the source
-   to be able to log in to the destination (SSH keys). Falls back to (1).
+2. **Direct** (built, step 6): when the machine the file is on has SSH, the
+   phone runs the copy *on that machine* (`DirectTransferScripts`):
+   `ssh destination 'cat > .name.unibrow-partial' < file`, in the background
+   with hangups ignored so it survives the app closing. The destination checks
+   the size and renames the partial into place, or deletes it. The phone
+   polls the job over SSH and the partial file's size over SFTP for progress.
+   - Not `rsync`: it has to be on both machines, macOS ships an old one (or
+     openrsync), and how it quotes remote paths changed in 3.2.4. A plain ssh
+     pipe behaves the same everywhere. rsync would add resuming; worth
+     revisiting with the transfer queue.
+   - Not `nohup`: on macOS it fails over SSH ("can't detach from console").
+   - The file's path on the source: an SFTP place's path as is; for a share,
+     `SMBShare.localPath` plus the path inside it. When that isn't set, the
+     machine is asked (macOS `sharing -l`, Samba `testparm`/usershares, or the
+     home folder for a Mac's user share) and the answer is saved. It can also
+     be typed in under the share in the machine form.
+   - Signing in: the source uses its own keys, or
+     `~/.ssh/unibrow_transfers_ed25519`. If it can't sign in, Send To offers to
+     create that key on the source and add it to the destination's
+     `~/.ssh/authorized_keys` (both over the SSH logins the app already has).
+     First contact accepts the destination's host key (`accept-new`).
+   - Falls back to (1) whenever direct can't work, after saying why.
+   - The same machine on both ends is a plain `cp` through a partial file.
 3. Later still: a transfer queue that keeps progress across screens, folder
    transfers, resume.
 
@@ -234,8 +254,9 @@ Built in `unibrow/Machines/MachineMigration.swift` and
    folder over SFTP (or the SSH "Files Start In" folder). One place opens
    straight in.
 5. ✓ Terminal, Files and Send To share one SSH connection per machine.
-6. Direct `rsync` transfers. Doesn't need step 7: machines on the same home
-   network reach each other at the address they already have.
+6. ✓ Direct transfers (an ssh pipe run on the source machine; see Transfers).
+   Doesn't need step 7: machines on the same home network reach each other
+   at the address they already have.
 7. Multiple addresses with automatic choice (e.g. home and Tailscale). Direct
    transfers then pick whichever address the source machine can reach.
 

@@ -3,8 +3,10 @@ import Combine
 import Citadel
 import NIOCore
 
-/// Copies one file from the SMB share to an SFTP server, through the phone.
+/// One file being sent: either copied through the phone (`start`), or sent
+/// directly by the source machine while the phone watches (`watch`).
 ///
+/// Through the phone:
 /// The file is read from SMB a chunk at a time and written to a hidden partial
 /// file on the server, which is renamed into place once complete, so a
 /// cancelled or failed transfer never leaves a half-written file under the
@@ -20,6 +22,29 @@ final class FileTransfer: ObservableObject {
         case cancelled
     }
 
+    enum Route: Equatable {
+        case throughPhone
+        /// The source machine sends it straight to the destination.
+        case direct(from: String)
+    }
+
+    /// A transfer running on the source machine, as the phone sees it.
+    struct DirectJob {
+        enum Status: Equatable {
+            case running
+            case finished
+            case failed(String)
+        }
+
+        var poll: () async throws -> Status
+        /// How much has arrived so far, or nil if it can't tell.
+        var progress: () async -> Int64?
+        /// Stops the job and removes anything half-written.
+        var cancel: () async -> Void
+        /// Removes the job's files once it's over.
+        var cleanUp: () async -> Void
+    }
+
     @Published private(set) var phase: Phase = .running
     @Published private(set) var sentBytes: Int64 = 0
     @Published private(set) var bytesPerSecond: Double = 0
@@ -28,16 +53,23 @@ final class FileTransfer: ObservableObject {
     let totalBytes: Int64
     /// e.g. "MacBook · ~/Downloads"
     let destinationDescription: String
+    let route: Route
 
     private static let readChunkSize: Int64 = 4 * 1024 * 1024
     private static let writePieceSize = 512 * 1024
 
     private var task: Task<Void, Never>?
+    private var directJob: DirectJob?
 
-    init(fileName: String, totalBytes: Int64, destinationDescription: String) {
+    init(fileName: String, totalBytes: Int64, destinationDescription: String, route: Route = .throughPhone) {
         self.fileName = fileName
         self.totalBytes = totalBytes
         self.destinationDescription = destinationDescription
+        self.route = route
+    }
+
+    var isDirect: Bool {
+        if case .direct = route { true } else { false }
     }
 
     var fractionComplete: Double {
@@ -114,8 +146,76 @@ final class FileTransfer: ObservableObject {
         }
     }
 
+    /// Follows a direct transfer until it's over, checking once a second.
+    func watch(_ job: DirectJob) {
+        directJob = job
+        let total = totalBytes
+
+        task = Task { [weak self] in
+            var firstSample: (date: Date, bytes: Int64)?
+            var failuresInARow = 0
+
+            while !Task.isCancelled {
+                do {
+                    let status = try await job.poll()
+                    failuresInARow = 0
+                    guard !Task.isCancelled else { return }
+
+                    switch status {
+                    case .running:
+                        if let arrived = await job.progress(), let self {
+                            self.sentBytes = min(arrived, total)
+                            if let firstSample {
+                                let elapsed = Date().timeIntervalSince(firstSample.date)
+                                if elapsed > 1.5 {
+                                    self.bytesPerSecond = Double(arrived - firstSample.bytes) / elapsed
+                                }
+                            } else {
+                                firstSample = (Date(), arrived)
+                            }
+                        }
+                    case .finished:
+                        self?.sentBytes = total
+                        self?.phase = .finished
+                        await job.cleanUp()
+                        return
+                    case .failed(let message):
+                        self?.phase = .failed(message)
+                        await job.cleanUp()
+                        return
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    failuresInARow += 1
+                    if failuresInARow >= 5 {
+                        self?.phase = .failed("Lost touch with the computer sending it, so it may still be going. "
+                                              + SSHSession.describe(error))
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Stops the transfer. A direct transfer is stopped on the source machine too.
     func cancel() {
         task?.cancel()
+        if let directJob, phase == .running {
+            phase = .cancelled
+            Task { await directJob.cancel() }
+        }
+    }
+
+    /// Stops following a direct transfer without stopping it, e.g. when the
+    /// sheet closes. A transfer through the phone can't outlive the phone, so
+    /// it's cancelled.
+    func stopWatching() {
+        if isDirect {
+            task?.cancel()
+        } else {
+            cancel()
+        }
     }
 
     /// Writes a chunk as several pieces in parallel.

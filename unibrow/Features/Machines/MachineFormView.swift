@@ -49,7 +49,7 @@ struct MachineFormView: View {
     private enum Field: Hashable {
         case name, host
         case smbUsername, smbPassword
-        case share(UUID), shareLabel(UUID)
+        case share(UUID), shareLabel(UUID), shareFolder(UUID)
         case sshPort, sshUsername, sshPassword, sshStartFolder
     }
 
@@ -274,7 +274,9 @@ struct MachineFormView: View {
             Text("File Sharing")
         } footer: {
             if smbEnabled {
-                Text("A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files.")
+                Text(sshEnabled
+                     ? "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files. With SSH on, this machine sends files from a share straight to other machines; the share's folder on this machine is found the first time, or type it in."
+                     : "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files.")
             }
         }
     }
@@ -291,6 +293,19 @@ struct MachineFormView: View {
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .focused($focusedField, equals: .shareLabel(share.wrappedValue.id))
+            // Where the share is on disk, so this machine can send its files
+            // straight to another one over SSH.
+            if sshEnabled {
+                TextField("Folder on this machine (found automatically)", text: Binding(
+                    get: { share.wrappedValue.localPath ?? "" },
+                    set: { share.wrappedValue.localPath = $0.isEmpty ? nil : $0 }
+                ))
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focusedField, equals: .shareFolder(share.wrappedValue.id))
+            }
         }
         .padding(.vertical, 2)
     }
@@ -506,7 +521,13 @@ struct MachineFormView: View {
                 let name = trimmed(draft.name)
                 guard !name.isEmpty else { return nil }
                 let label = trimmed(draft.label)
-                return SMBShare(id: draft.id, name: name, label: label.isEmpty ? nil : label, localPath: draft.localPath)
+                let folder = trimmed(draft.localPath ?? "")
+                return SMBShare(
+                    id: draft.id,
+                    name: name,
+                    label: label.isEmpty ? nil : label,
+                    localPath: folder.isEmpty ? nil : folder
+                )
             }
             guard !shareList.isEmpty else {
                 errorMessage = "Add at least one share, or turn File Sharing off."

@@ -2,7 +2,9 @@ import SwiftUI
 import Combine
 
 /// Long-press a file → Send to…: pick a machine with SSH, browse to a folder
-/// over SFTP, and copy the file there (through the phone).
+/// over SFTP, and copy the file there. When the machine the file is on has SSH
+/// too, it sends the file straight there (`DirectTransferScripts`); otherwise
+/// the file goes through the phone.
 struct SendToSheet: View {
     let item: SMBItem
 
@@ -20,7 +22,7 @@ struct SendToSheet: View {
 
     var body: some View {
         Group {
-            if let transfer = coordinator.transfer {
+            if case .transferring(let transfer) = coordinator.stage {
                 NavigationStack {
                     TransferProgressView(transfer: transfer) { dismiss() }
                 }
@@ -37,6 +39,9 @@ struct SendToSheet: View {
                             .environmentObject(machinesStore)
                             .environmentObject(sshPool)
                         }
+                }
+                .overlay {
+                    stageOverlay
                 }
             }
         }
@@ -59,8 +64,53 @@ struct SendToSheet: View {
         } message: {
             Text("A file with this name is already in that folder. Keep Both saves this one with a number added to its name.")
         }
+        .onAppear {
+            coordinator.configure(
+                source: sourceMachineAndPlace,
+                machinesStore: machinesStore,
+                smbStore: smbStore,
+                pool: sshPool
+            )
+        }
         .onDisappear {
             coordinator.close()
+        }
+    }
+
+    /// The machine and place the file is being browsed in.
+    private var sourceMachineAndPlace: (Machine, MachinePlace)? {
+        guard let placeID = smbStore.activePlaceID else { return nil }
+        for machine in machinesStore.machines {
+            if let place = machine.place(withID: placeID) { return (machine, place) }
+        }
+        return nil
+    }
+
+    /// Covers the folder browser while getting a direct transfer ready, or
+    /// when it needs a decision.
+    @ViewBuilder
+    private var stageOverlay: some View {
+        switch coordinator.stage {
+        case .working(let message):
+            NavigationStack {
+                DirectWorkingView(message: message) {
+                    coordinator.backToFolders()
+                }
+            }
+            .hostKeyTrustAlert(challenge: coordinator.sourceSession?.pendingHostKey) { trusted in
+                coordinator.sourceSession?.resolveHostKey(trusted: trusted)
+            }
+        case .problem(let problem):
+            NavigationStack {
+                DirectProblemView(
+                    problem: problem,
+                    setUp: { coordinator.setUpDirect() },
+                    sendThroughPhone: { coordinator.sendThroughPhone() },
+                    cancel: { coordinator.backToFolders() }
+                )
+            }
+        case .choosing, .transferring:
+            EmptyView()
         }
     }
 
@@ -115,7 +165,11 @@ struct SendToSheet: View {
             } header: {
                 Text("Send To")
             } footer: {
-                Text("Files are sent over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the transfer finishes.")
+                if let source = sourceMachineAndPlace?.0, source.ssh != nil {
+                    Text("\(source.name) sends the file straight to the machine you pick, over SSH, and it keeps going if you close the app. If it can't, the file goes through this phone instead.")
+                } else {
+                    Text("Files are sent over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the transfer finishes.")
+                }
             }
         }
         .navigationTitle("Send To")
@@ -146,15 +200,74 @@ final class SendToCoordinator: ObservableObject {
         let session: SFTPSession
     }
 
+    enum Stage {
+        /// Picking a machine and folder.
+        case choosing
+        /// Getting a direct transfer ready, e.g. "Checking Macbook…".
+        case working(String)
+        /// A direct transfer can't start without a decision.
+        case problem(DirectProblem)
+        case transferring(FileTransfer)
+    }
+
+    struct DirectProblem {
+        let title: String
+        let message: String
+        /// Offer to let the source machine sign in to the destination.
+        var offersSetUp = false
+    }
+
+    /// What "Send Here" was pressed for, kept while a direct transfer gets ready.
+    private struct PendingSend {
+        let name: String
+        let folder: String
+        /// SFTP on the destination.
+        let session: SFTPSession
+        let replace: Bool
+    }
+
+    /// The machine the file is on, if it has SSH and could send it itself.
+    private struct DirectSource {
+        let machine: Machine
+        let connection: SavedSSHConnection
+        let place: MachinePlace
+    }
+
     let item: SMBItem
-    @Published var transfer: FileTransfer?
+    @Published private(set) var stage: Stage = .choosing
     @Published var conflict: Conflict?
 
     /// One SFTP connection at a time; opening another machine closes the last.
     private var session: SFTPSession?
+    /// SSH on the machine the file is on, for a direct transfer.
+    private(set) var sourceSession: SFTPSession?
+    private var sourceObserver: AnyCancellable?
+
+    private var directSource: DirectSource?
+    private weak var machinesStore: MachinesStore?
+    private weak var smbStore: SMBStore?
+    private var pool: SSHConnectionPool?
+    private var pending: PendingSend?
+    /// The file's path on the source machine, once found.
+    private var sourcePath: String?
+    private var directTask: Task<Void, Never>?
 
     init(item: SMBItem) {
         self.item = item
+    }
+
+    func configure(
+        source: (Machine, MachinePlace)?,
+        machinesStore: MachinesStore,
+        smbStore: SMBStore,
+        pool: SSHConnectionPool
+    ) {
+        self.machinesStore = machinesStore
+        self.smbStore = smbStore
+        self.pool = pool
+        if let (machine, place) = source, let connection = machine.sshConnection {
+            directSource = DirectSource(machine: machine, connection: connection, place: place)
+        }
     }
 
     func session(for connection: SavedSSHConnection, pool: SSHConnectionPool) -> SFTPSession {
@@ -172,7 +285,7 @@ final class SendToCoordinator: ObservableObject {
         if await session.exists(destination) {
             conflict = Conflict(name: item.name, folder: folder, session: session)
         } else {
-            start(name: item.name, folder: folder, session: session, replace: false, smbStore: smbStore)
+            start(PendingSend(name: item.name, folder: folder, session: session, replace: false))
         }
     }
 
@@ -182,38 +295,320 @@ final class SendToCoordinator: ObservableObject {
 
         switch choice {
         case .replace:
-            start(name: conflict.name, folder: conflict.folder, session: conflict.session, replace: true, smbStore: smbStore)
+            start(PendingSend(name: conflict.name, folder: conflict.folder, session: conflict.session, replace: true))
         case .keepBoth:
             Task {
                 let name = await conflict.session.availableName(for: conflict.name, in: conflict.folder)
-                start(name: name, folder: conflict.folder, session: conflict.session, replace: false, smbStore: smbStore)
+                start(PendingSend(name: name, folder: conflict.folder, session: conflict.session, replace: false))
             }
         }
     }
 
     func close() {
-        transfer?.cancel()
+        directTask?.cancel()
+        directTask = nil
+        if case .transferring(let transfer) = stage {
+            // A direct transfer carries on without the phone.
+            transfer.stopWatching()
+        }
         session?.disconnect()
         session = nil
+        sourceSession?.disconnect()
+        sourceSession = nil
+        sourceObserver = nil
     }
 
-    private func start(name: String, folder: String, session: SFTPSession, replace: Bool, smbStore: SMBStore) {
-        guard let sftp = session.sftp else { return }
+    /// Sends directly when the source machine can, otherwise through the phone.
+    private func start(_ pending: PendingSend) {
+        self.pending = pending
+        // The destination only checks the size when it's known; without that
+        // check, a dropped connection could leave a short file.
+        guard let source = directSource, item.size != nil else {
+            startThroughPhone(pending)
+            return
+        }
+        stage = .working("Checking \(source.machine.name)…")
+        directTask = Task { await prepareDirect(pending, from: source) }
+    }
+
+    private func startThroughPhone(_ pending: PendingSend) {
+        guard let sftp = pending.session.sftp, let smbStore else { return }
 
         let transfer = FileTransfer(
-            fileName: name,
+            fileName: pending.name,
             totalBytes: item.size ?? 0,
-            destinationDescription: "\(session.connection.name) · \(Self.displayPath(folder, home: session.homePath))"
+            destinationDescription: destinationDescription(pending)
         )
-        self.transfer = transfer
+        stage = .transferring(transfer)
 
         let item = item
         transfer.start(
             read: { range in try await smbStore.readFile(item, range: range) },
             sftp: sftp,
-            destinationPath: SFTPSession.join(folder, name),
-            replaceExisting: replace
+            destinationPath: SFTPSession.join(pending.folder, pending.name),
+            replaceExisting: pending.replace
         )
+    }
+
+    private func destinationDescription(_ pending: PendingSend) -> String {
+        "\(pending.session.connection.name) · \(Self.displayPath(pending.folder, home: pending.session.homePath))"
+    }
+
+    // MARK: Direct transfers
+
+    /// From a problem screen: send through the phone after all.
+    func sendThroughPhone() {
+        guard let pending else { return }
+        startThroughPhone(pending)
+    }
+
+    /// From a problem screen or while checking: back to the folder.
+    func backToFolders() {
+        directTask?.cancel()
+        directTask = nil
+        pending = nil
+        stage = .choosing
+    }
+
+    /// Lets the source machine sign in to the destination with a key of its
+    /// own, then sends.
+    func setUpDirect() {
+        guard let pending, let source = directSource, let sourcePath else { return }
+        let sourceName = source.machine.name
+        let destinationName = pending.session.connection.name
+        stage = .working("Letting \(sourceName) sign in to \(destinationName)…")
+
+        directTask = Task {
+            do {
+                let shell = try await connectSource(source, pending: pending)
+                let made = DirectTransferScripts.fields(
+                    try await shell.run(DirectTransferScripts.makeKey(comment: DirectTransferScripts.keyComment(sourceName: sourceName)))
+                )
+                guard let key = made["key"]?.first, DirectTransferScripts.isPlausiblePublicKey(key) else {
+                    throw DirectTransferError("Couldn't make a key on \(sourceName).")
+                }
+                let added = DirectTransferScripts.fields(
+                    try await pending.session.run(DirectTransferScripts.authorize(publicKey: key))
+                )
+                guard added["result"] != nil else {
+                    throw DirectTransferError("Couldn't add \(sourceName)'s key on \(destinationName).")
+                }
+                try await checkAndLaunch(pending, from: source, shell: shell, path: sourcePath, afterSetUp: true)
+            } catch {
+                guard !Task.isCancelled else { return }
+                stage = .problem(DirectProblem(
+                    title: "Couldn't Set Up Direct Transfers",
+                    message: SSHSession.describe(error) + " You can send it through this phone instead."
+                ))
+            }
+        }
+    }
+
+    private func prepareDirect(_ pending: PendingSend, from source: DirectSource) async {
+        let name = source.machine.name
+        do {
+            let shell = try await connectSource(source, pending: pending)
+            guard let path = try await path(on: source, shell: shell) else {
+                let shareName: String
+                if case .share(let share) = source.place { shareName = share.displayName } else { shareName = "the share" }
+                stage = .problem(DirectProblem(
+                    title: "Where Is “\(shareName)” on \(name)?",
+                    message: "To send directly, Unibrow needs the folder the share is in on \(name). Add it under the share in Machines → \(name), or send it through this phone."
+                ))
+                return
+            }
+            sourcePath = path
+            try await checkAndLaunch(pending, from: source, shell: shell, path: path, afterSetUp: false)
+        } catch {
+            guard !Task.isCancelled else { return }
+            stage = .problem(DirectProblem(
+                title: "Couldn't Reach \(name)",
+                message: SSHSession.describe(error) + " You can send it through this phone instead."
+            ))
+        }
+    }
+
+    /// SSH on the source machine: the destination's session when it's the same
+    /// machine, otherwise its own (on the shared connection).
+    private func connectSource(_ source: DirectSource, pending: PendingSend) async throws -> SFTPSession {
+        if source.machine.id == pending.session.connection.id {
+            return pending.session
+        }
+
+        let shell: SFTPSession
+        if let sourceSession, sourceSession.connection.id == source.connection.id {
+            shell = sourceSession
+        } else {
+            guard let pool else { throw DirectTransferError("Not ready yet.") }
+            sourceSession?.disconnect()
+            shell = SFTPSession(connection: source.connection, pool: pool, purpose: .sendTo)
+            sourceSession = shell
+            // Republish so the host-key prompt shows.
+            sourceObserver = shell.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        }
+
+        if shell.state != .connected {
+            shell.connect(password: machinesStore?.password(forMachineID: source.machine.id, kind: .ssh) ?? "")
+        }
+        for await state in shell.$state.values {
+            switch state {
+            case .connected: return shell
+            case .failed(let message): throw DirectTransferError(message)
+            case .idle, .connecting: continue
+            }
+        }
+        throw CancellationError()
+    }
+
+    /// The file's path on the source machine. For a share, that's the share's
+    /// folder there plus the path inside the share; if the folder isn't set,
+    /// asks the machine and remembers the answer.
+    private func path(on source: DirectSource, shell: SFTPSession) async throws -> String? {
+        switch source.place {
+        case .sftp:
+            return item.path
+        case .share(let share):
+            if let folder = share.localPath?.trimmingCharacters(in: .whitespaces), !folder.isEmpty {
+                return DirectTransferScripts.pathOnMachine(shareFolder: folder, pathInShare: item.path)
+            }
+            let output = try await shell.run(DirectTransferScripts.findShare(named: share.name))
+            guard let folder = DirectTransferScripts.sharePath(named: share.name, in: output) else { return nil }
+            remember(folder, for: share, on: source.machine.id)
+            return DirectTransferScripts.pathOnMachine(shareFolder: folder, pathInShare: item.path)
+        }
+    }
+
+    private func remember(_ folder: String, for share: SMBShare, on machineID: UUID) {
+        guard var machine = machinesStore?.machine(withID: machineID),
+              let index = machine.smb?.shares.firstIndex(where: { $0.id == share.id }) else { return }
+        machine.smb?.shares[index].localPath = folder
+        machinesStore?.update(machine)
+    }
+
+    private func checkAndLaunch(
+        _ pending: PendingSend,
+        from source: DirectSource,
+        shell: SFTPSession,
+        path: String,
+        afterSetUp: Bool
+    ) async throws {
+        let sourceName = source.machine.name
+        let destinationName = pending.session.connection.name
+        let destination = Self.destination(pending, from: source)
+
+        let result = DirectTransferScripts.fields(
+            try await shell.run(DirectTransferScripts.check(sourcePath: path, destination: destination))
+        )
+        try Task.checkCancellation()
+
+        let isMac = result["os"]?.first == "Darwin"
+        guard result["source"]?.first == "ok" else {
+            stage = .problem(DirectProblem(
+                title: "Couldn't Find the File on \(sourceName)",
+                message: "Looked for it at \(path). If that's the wrong folder for the share, change it in Machines → \(sourceName). Or send it through this phone."
+                    + (isMac ? "\n\n" + Self.macDiskAccessHint : "")
+            ))
+            return
+        }
+
+        switch result["login"]?.first {
+        case "ok":
+            try await launch(pending, from: source, shell: shell, path: path, destination: destination, isMac: isMac)
+        case "nossh":
+            stage = .problem(DirectProblem(
+                title: "\(sourceName) Doesn't Have SSH",
+                message: "The ssh command isn't installed on \(sourceName), so it can't send files itself. You can send it through this phone."
+            ))
+        default:
+            let detail = result["detail"]?.last { !$0.isEmpty } ?? ""
+            if !afterSetUp, detail.localizedCaseInsensitiveContains("permission denied") {
+                stage = .problem(DirectProblem(
+                    title: "Send Directly from \(sourceName)?",
+                    message: "\(sourceName) can send this straight to \(destinationName): faster, and it keeps going if you close the app. First it needs to be able to sign in there.\n\nSet Up makes a key on \(sourceName) (~/.ssh/unibrow_transfers_ed25519) and adds it to ~/.ssh/authorized_keys on \(destinationName). Remove that line to undo it.",
+                    offersSetUp: true
+                ))
+            } else {
+                stage = .problem(DirectProblem(
+                    title: afterSetUp ? "\(sourceName) Still Can't Sign In" : "\(sourceName) Can't Reach \(destinationName)",
+                    message: (detail.isEmpty ? "" : "\(detail)\n\n")
+                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?"). You can send it through this phone instead."
+                ))
+            }
+        }
+    }
+
+    /// macOS keeps SSH out of Documents, Desktop, Downloads and external drives
+    /// unless Remote Login is given full disk access.
+    static let macDiskAccessHint = "On a Mac, SSH can only read some folders (like Documents, Desktop and external drives) with System Settings → General → Sharing → Remote Login → ⓘ → Allow full disk access for remote users turned on."
+
+    /// How the source machine reaches the destination, or nil for the same machine.
+    private static func destination(_ pending: PendingSend, from source: DirectSource) -> DirectTransferScripts.Destination? {
+        let connection = pending.session.connection
+        guard connection.id != source.machine.id else { return nil }
+        return DirectTransferScripts.Destination(username: connection.username, host: connection.host, port: connection.port)
+    }
+
+    private func launch(
+        _ pending: PendingSend,
+        from source: DirectSource,
+        shell: SFTPSession,
+        path: String,
+        destination: DirectTransferScripts.Destination?,
+        isMac: Bool
+    ) async throws {
+        let jobID = UUID().uuidString
+        let started = try await shell.run(DirectTransferScripts.start(
+            jobID: jobID,
+            sourcePath: path,
+            destination: destination,
+            destinationFolder: pending.folder,
+            name: pending.name,
+            expectedSize: item.size
+        ))
+        try Task.checkCancellation()
+        guard started.contains("started") else {
+            throw DirectTransferError("Couldn't start the transfer on \(source.machine.name).")
+        }
+
+        let transfer = FileTransfer(
+            fileName: pending.name,
+            totalBytes: item.size ?? 0,
+            destinationDescription: destinationDescription(pending),
+            route: .direct(from: source.machine.name)
+        )
+        let receiver = pending.session
+        let partial = DirectTransferScripts.partialPath(folder: pending.folder, name: pending.name)
+
+        transfer.watch(FileTransfer.DirectJob(
+            poll: {
+                let result = DirectTransferScripts.fields(try await shell.run(DirectTransferScripts.poll(jobID: jobID)))
+                if result["running"] != nil { return .running }
+                var message = result["log"]?.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                if result["exit"]?.first == "0" { return .finished }
+                if let code = result["exit"]?.first {
+                    message = message ?? "The copy stopped with error \(code)."
+                }
+                if isMac, message?.contains("Operation not permitted") == true {
+                    message! += "\n\n" + Self.macDiskAccessHint
+                }
+                return .failed(message ?? "The copy stopped before it finished.")
+            },
+            progress: {
+                await receiver.fileSize(partial)
+            },
+            cancel: {
+                _ = try? await shell.run(DirectTransferScripts.cancel(jobID: jobID))
+                // The destination removes its partial file when the copy is cut
+                // off; this catches the case where it couldn't.
+                try? await Task.sleep(for: .seconds(1))
+                await receiver.removeIfPresent(partial)
+                _ = try? await shell.run(DirectTransferScripts.cleanUp(jobID: jobID))
+            },
+            cleanUp: {
+                _ = try? await shell.run(DirectTransferScripts.cleanUp(jobID: jobID))
+            }
+        ))
+        stage = .transferring(transfer)
     }
 
     /// Shows the home folder as "~", e.g. "~/Downloads".
@@ -396,6 +791,10 @@ private struct TransferProgressView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                Label(routeDescription, systemImage: transfer.isDirect ? "arrow.left.arrow.right" : "iphone")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
             }
 
             if transfer.phase == .running || transfer.phase == .finished {
@@ -411,28 +810,50 @@ private struct TransferProgressView: View {
 
             Spacer()
 
-            Button {
-                if transfer.phase == .running {
-                    transfer.cancel()
-                } else {
-                    onDone()
+            VStack(spacing: 10) {
+                // A direct transfer doesn't need the phone, so it can be closed.
+                if transfer.isDirect, transfer.phase == .running {
+                    Button {
+                        onDone()
+                    } label: {
+                        Text("Close")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
-            } label: {
-                Text(transfer.phase == .running ? "Cancel" : "Done")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+
+                Button(role: transfer.phase == .running && transfer.isDirect ? .destructive : nil) {
+                    if transfer.phase == .running {
+                        transfer.cancel()
+                    } else {
+                        onDone()
+                    }
+                } label: {
+                    Text(transfer.phase == .running ? (transfer.isDirect ? "Cancel Transfer" : "Cancel") : "Done")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
             }
-            .buttonStyle(.glass)
             .controlSize(.large)
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(transfer.phase == .running)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .interactiveDismissDisabled(transfer.phase == .running && !transfer.isDirect)
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = !transfer.isDirect }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private var routeDescription: String {
+        switch transfer.route {
+        case .throughPhone: "Through this phone"
+        case .direct(let source): "Directly from \(source)"
+        }
     }
 
     private var title: String {
@@ -476,6 +897,9 @@ private struct TransferProgressView: View {
                     if let left = formatter.string(from: remaining) { text += " · \(left) left" }
                 }
             }
+            if transfer.isDirect {
+                text += "\nIt keeps going if you close this."
+            }
             return text
         case .finished:
             return "\(total) sent."
@@ -483,6 +907,110 @@ private struct TransferProgressView: View {
             return message
         case .cancelled:
             return "Nothing was saved on the other computer."
+        }
+    }
+}
+
+
+// MARK: - Direct transfer screens
+
+struct DirectTransferError: LocalizedError {
+    let message: String
+
+    init(_ message: String) {
+        self.message = message
+    }
+
+    var errorDescription: String? { message }
+}
+
+/// Shown while checking the source machine or setting up a key.
+private struct DirectWorkingView: View {
+    let message: String
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .controlSize(.large)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Send To")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", action: cancel)
+            }
+        }
+    }
+}
+
+/// A direct transfer that can't start yet: set it up, or send through the phone.
+private struct DirectProblemView: View {
+    let problem: SendToCoordinator.DirectProblem
+    let setUp: () -> Void
+    let sendThroughPhone: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+
+            Image(systemName: problem.offersSetUp ? "arrow.left.arrow.right.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 52))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(problem.offersSetUp ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
+
+            VStack(spacing: 8) {
+                Text(problem.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text(problem.message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24)
+
+            Spacer()
+
+            VStack(spacing: 10) {
+                if problem.offersSetUp {
+                    Button(action: setUp) {
+                        Text("Set Up and Send Directly")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glassProminent)
+                }
+
+                Button(action: sendThroughPhone) {
+                    Text("Send Through This Phone")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+            }
+            .controlSize(.large)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Send To")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", action: cancel)
+            }
         }
     }
 }

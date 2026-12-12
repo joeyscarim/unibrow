@@ -59,11 +59,6 @@ private struct RoadmapArea: Identifiable {
         ]),
         RoadmapArea(title: "Files", items: [
             RoadmapItem(
-                title: "Direct Transfers",
-                detail: "Send To runs rsync on the source computer, so files go straight between machines instead of through the phone.",
-                systemImage: "arrow.left.arrow.right"
-            ),
-            RoadmapItem(
                 title: "Transfer Queue",
                 detail: "Send whole folders, see every transfer in one place, and resume ones that stopped.",
                 systemImage: "list.bullet.rectangle"
