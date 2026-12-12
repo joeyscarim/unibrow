@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// One choice in the App Icon picker: an icon for each theme, plus seasonal extras.
+/// One choice in the App Icon picker: an icon for each theme, plus limited
+/// edition extras.
 struct AppIconOption: Identifiable {
     let name: String
     /// Asset name suffix: the icon is `AppIcon-<key>` and its picker preview `AppIconPreview-<key>`.
@@ -14,19 +15,24 @@ struct AppIconOption: Identifiable {
     /// A small copy of the icon for the picker (app icon sets can't be loaded as images).
     var previewImageName: String { "AppIconPreview-\(key)" }
 
-    static let all: [AppIconOption] =
-        AppTheme.allCases.map { theme in
-            AppIconOption(
-                name: theme.name,
-                key: theme.name,
-                alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)"
-            )
-        } + [
-            AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
-        ]
+    /// One icon per theme.
+    static let themed: [AppIconOption] = AppTheme.allCases.map { theme in
+        AppIconOption(
+            name: theme.name,
+            key: theme.name,
+            alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)"
+        )
+    }
+
+    /// Seasonal and one-off extras, in their own section.
+    static let limitedEdition: [AppIconOption] = [
+        AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
+        AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
+    ]
 }
 
-/// Settings → Appearance → App Icon: a grid of the themed icons.
+/// Settings → Appearance → App Icon: a grid of the themed icons, then the
+/// limited edition ones.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
@@ -36,14 +42,15 @@ struct AppIconSection: View {
 
     var body: some View {
         Section {
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(AppIconOption.all) { option in
-                    iconButton(for: option)
-                }
-            }
-            .padding(.vertical, 8)
+            iconGrid(AppIconOption.themed)
         } header: {
             Text("App Icon")
+        }
+
+        Section {
+            iconGrid(AppIconOption.limitedEdition)
+        } header: {
+            Text("Limited Edition Icons")
         } footer: {
             if let errorMessage {
                 Text(errorMessage)
@@ -53,6 +60,15 @@ struct AppIconSection: View {
         .onAppear {
             currentIconName = UIApplication.shared.alternateIconName
         }
+    }
+
+    private func iconGrid(_ options: [AppIconOption]) -> some View {
+        LazyVGrid(columns: columns, spacing: 16) {
+            ForEach(options) { option in
+                iconButton(for: option)
+            }
+        }
+        .padding(.vertical, 8)
     }
 
     private func iconButton(for option: AppIconOption) -> some View {
