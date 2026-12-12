@@ -147,8 +147,31 @@ private struct FilesMachineRow: View {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                HStack(spacing: 6) {
+                    ForEach(protocols, id: \.self) { name in
+                        Text(name)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.quaternary, in: Capsule())
+                    }
+                }
+                .padding(.top, 1)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Connects over \(protocols.joined(separator: " and "))")
             }
         }
+    }
+
+    /// How Files reaches this machine, SSH's first like the Machines tab.
+    private var protocols: [String] {
+        let places = machine.places
+        var names: [String] = []
+        if places.contains(where: { if case .sftp = $0 { true } else { false } }) { names.append("SFTP") }
+        if places.contains(where: { if case .share = $0 { true } else { false } }) { names.append("SMB") }
+        return names
     }
 
     private var subtitle: String {
