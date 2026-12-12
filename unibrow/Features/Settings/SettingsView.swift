@@ -3,14 +3,22 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         List {
-            Section("General") {
-                AppearanceSettingsRow()
-
+            Section {
                 NavigationLink {
                     FilesSettingsView()
                 } label: {
                     Label("Files", systemImage: "folder")
                 }
+
+                NavigationLink {
+                    TerminalSettingsView()
+                } label: {
+                    Label("Terminal", systemImage: "apple.terminal")
+                }
+            }
+
+            Section {
+                AppearanceSettingsRow()
 
                 NavigationLink {
                     BackupSettingsView()
@@ -19,7 +27,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("About") {
+            Section {
                 NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
