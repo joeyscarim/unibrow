@@ -111,45 +111,30 @@ private struct MachineRow: View {
     @EnvironmentObject private var sshPool: SSHConnectionPool
 
     var body: some View {
-        HStack(spacing: 12) {
-            ConnectionIconView(icon: machine.displayIcon, size: 38)
+        MachineRowLabel(
+            icon: machine.displayIcon,
+            iconSize: 38,
+            name: machine.name,
+            address: machine.host,
+            detail: openIn
+        ) {
+            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                .padding(.trailing, 2)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(machine.name)
-                    ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                }
-
-                Text(machine.host)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 10) {
-                    if machine.ssh != nil {
-                        ServiceStatusLabel(
-                            title: "SSH",
-                            // A connection open right now beats a check from earlier.
-                            reachability: sshPool.isConnected(machine.id) ? .online : status.status(of: machine, .ssh)
-                        )
-                    }
-                    if machine.smb != nil {
-                        ServiceStatusLabel(
-                            title: shareSummary,
-                            reachability: status.status(of: machine, .smb)
-                        )
-                    }
-                }
-                .padding(.top, 2)
-
-                if let openIn {
-                    Label(openIn, systemImage: "link")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .labelStyle(.titleAndIcon)
-                }
+            if machine.ssh != nil {
+                ServiceStatusLabel(
+                    title: "SSH",
+                    // A connection open right now beats a check from earlier.
+                    reachability: sshPool.isConnected(machine.id) ? .online : status.status(of: machine, .ssh)
+                )
+                .padding(.trailing, 4)
             }
-
-            Spacer(minLength: 0)
+            if machine.smb != nil {
+                ServiceStatusLabel(
+                    title: shareSummary,
+                    reachability: status.status(of: machine, .smb)
+                )
+            }
         }
         .padding(.vertical, 2)
     }

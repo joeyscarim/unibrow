@@ -119,17 +119,8 @@ private struct FilesMachineRow: View {
     let machine: Machine
 
     var body: some View {
-        HStack(spacing: 12) {
-            ConnectionIconView(icon: machine.displayIcon, size: 34)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(machine.name)
-                    ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                }
-
-                TaggedAddressLine(tags: protocols, address: subtitle)
-            }
+        MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
+            ConnectionTags(host: machine.host, setting: machine.locationSetting, tags: protocols)
         }
     }
 

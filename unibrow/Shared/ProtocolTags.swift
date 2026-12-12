@@ -1,29 +1,66 @@
 import SwiftUI
 
-/// A list row's address line with small protocol tags in front, e.g.
-/// "SMB  nas.local/media". The tags always show in full; a long address is
-/// shortened in the middle instead.
-struct TaggedAddressLine: View {
-    let tags: [String]
+/// The row every machine list uses, on three lines: the name, the address, then
+/// a line of labels (where it is and how it connects, or whether it's up).
+/// An optional detail line goes under them.
+struct MachineRowLabel<Labels: View>: View {
+    let icon: ConnectionIcon
+    var iconSize: CGFloat = 34
+    let name: String
     let address: String
+    var detail: String?
+    @ViewBuilder let labels: Labels
 
     var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 4) {
-                ForEach(tags, id: \.self) { tag in
-                    CapsuleTag(text: tag)
+        HStack(spacing: 12) {
+            ConnectionIconView(icon: icon, size: iconSize)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .lineLimit(1)
+
+                Text(address)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                HStack(spacing: 6) {
+                    labels
+                }
+                .padding(.top, 2)
+
+                if let detail {
+                    Label(detail, systemImage: "link")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
                 }
             }
-            .fixedSize()
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Connects over \(tags.joined(separator: " and "))")
 
-            Text(address)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Spacer(minLength: 0)
         }
+    }
+}
+
+/// The labels line for Files, Terminal and Send To: the Local/Remote icon,
+/// then a tag for each way of connecting, e.g. "⌂ SFTP SMB".
+struct ConnectionTags: View {
+    let host: String
+    var setting: ConnectionLocationSetting = .automatic
+    let tags: [String]
+
+    var body: some View {
+        ConnectionLocationBadge(host: host, setting: setting)
+
+        HStack(spacing: 4) {
+            ForEach(tags, id: \.self) { tag in
+                CapsuleTag(text: tag)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Connects over \(tags.joined(separator: " and "))")
     }
 }
 

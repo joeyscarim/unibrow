@@ -98,20 +98,16 @@ struct SendToSheet: View {
                 } else {
                     ForEach(destinations) { connection in
                         NavigationLink(value: SendToRoute(connection: connection, folder: nil)) {
-                            HStack(spacing: 12) {
-                                ConnectionIconView(icon: connection.displayIcon, size: 34)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(connection.name)
-                                        ConnectionLocationBadge(
-                                            host: connection.host,
-                                            setting: connection.location ?? .automatic
-                                        )
-                                    }
-                                    Text(connection.displayAddress)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                            MachineRowLabel(
+                                icon: connection.displayIcon,
+                                name: connection.name,
+                                address: connection.displayAddress
+                            ) {
+                                ConnectionTags(
+                                    host: connection.host,
+                                    setting: connection.location ?? .automatic,
+                                    tags: ["SFTP"]
+                                )
                             }
                         }
                     }

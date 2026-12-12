@@ -32,20 +32,12 @@ struct TerminalConnectionsView: View {
                         ForEach(machines) { machine in
                             if let connection = machine.sshConnection {
                                 NavigationLink(value: connection) {
-                                    HStack(spacing: 12) {
-                                        ConnectionIconView(icon: machine.displayIcon, size: 34)
-
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack(spacing: 6) {
-                                                Text(machine.name)
-                                                ConnectionLocationBadge(
-                                                    host: machine.host,
-                                                    setting: machine.locationSetting
-                                                )
-                                            }
-
-                                            TaggedAddressLine(tags: ["SSH"], address: connection.displayAddress)
-                                        }
+                                    MachineRowLabel(
+                                        icon: machine.displayIcon,
+                                        name: machine.name,
+                                        address: connection.displayAddress
+                                    ) {
+                                        ConnectionTags(host: machine.host, setting: machine.locationSetting, tags: ["SSH"])
                                     }
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
