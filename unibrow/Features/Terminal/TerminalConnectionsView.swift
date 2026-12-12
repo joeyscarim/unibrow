@@ -8,7 +8,6 @@ struct TerminalConnectionsView: View {
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
     @State private var editing: MachineSheet?
-    @State private var addingMachine = false
 
     /// The machine's terminal theme, or the app's if it doesn't have one.
     private func terminalTheme(forMachineID id: UUID) -> AppTheme {
@@ -26,7 +25,7 @@ struct TerminalConnectionsView: View {
                     ContentUnavailableView {
                         Label("No Machines", systemImage: "apple.terminal")
                     } description: {
-                        Text("Tap + to add a computer or server with SSH.")
+                        Text("Add a computer or server in the Machines tab, with SSH turned on.")
                     }
                 } else {
                     Section {
@@ -63,16 +62,6 @@ struct TerminalConnectionsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Terminal")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        addingMachine = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Add Machine")
-                }
-            }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
                 let theme = terminalTheme(forMachineID: connection.id)
                 SSHSessionView(session: sessionRegistry.session(for: connection, pool: sshPool) {
@@ -87,11 +76,6 @@ struct TerminalConnectionsView: View {
                     if case .edit(let machine) = sheet {
                         MachineFormView(machine: machine)
                     }
-                }
-            }
-            .sheet(isPresented: $addingMachine) {
-                NavigationStack {
-                    MachineFormView(preset: .ssh)
                 }
             }
         }

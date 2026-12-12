@@ -74,9 +74,8 @@ the everyday tabs; Machines is mostly setup.
 - Machines hidden from a tab by the earlier per-tab "Show In" switches keep
   that: the hidden tab's SSH switch starts off, and shares hidden from Files
   get a "Show Shares in Files" switch in the form.
-- The **+** in Files and Terminal stays as a shortcut: it creates a machine
-  with that service already turned on, so nobody has to find the Machines tab
-  first.
+- Machines are added in one place, the Machines tab. Files and Terminal
+  have no + of their own; their empty states point there.
 
 ### One SSH connection per machine
 

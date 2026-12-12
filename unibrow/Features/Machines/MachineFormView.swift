@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// Add or edit a machine: its address, file sharing (SMB) with its shares, and
-/// SSH. Opened from the Machines tab, and from + in Files (SMB already on) and
-/// Terminal (SSH already on). Shown in a sheet.
+/// Add or edit a machine: its address, SSH, and file sharing (SMB) with its
+/// shares. Added from the Machines tab; edited there or by swiping a row in
+/// Files or Terminal. Shown in a sheet.
 struct MachineFormView: View {
-    enum Preset {
-        case none, smb, ssh
-    }
-
     @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var sshTester = SSHConnectionTester()
@@ -69,7 +65,7 @@ struct MachineFormView: View {
         case failure(String)
     }
 
-    init(machine: Machine? = nil, preset: Preset = .none) {
+    init(machine: Machine? = nil) {
         machineToEdit = machine
         offersSharesSwitch = machine?.showSharesInFiles == false
         var initialShares: [ShareDraft] = []
@@ -96,9 +92,6 @@ struct MachineFormView: View {
                 _sshUseInFiles = State(initialValue: ssh.useInFiles)
                 _sshTerminalTheme = State(initialValue: ssh.terminalTheme.flatMap(AppTheme.init(rawValue:)))
             }
-        } else {
-            _smbEnabled = State(initialValue: preset == .smb)
-            _sshEnabled = State(initialValue: preset == .ssh)
         }
         if initialShares.isEmpty {
             initialShares = [ShareDraft(id: UUID(), name: "", label: "")]

@@ -8,7 +8,6 @@ struct FilesView: View {
     @EnvironmentObject private var smbStore: SMBStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
-    @State private var addingMachine = false
 
     private var machines: [Machine] {
         machinesStore.machines.filter(\.appearsInFiles)
@@ -21,7 +20,7 @@ struct FilesView: View {
                     ContentUnavailableView {
                         Label("No Machines", systemImage: "externaldrive.badge.questionmark")
                     } description: {
-                        Text("Tap + to add a computer or NAS with file sharing (SMB) or SSH.")
+                        Text("Add a computer or NAS in the Machines tab, with file sharing (SMB) or SSH turned on.")
                     }
                 } else {
                     Section {
@@ -40,16 +39,6 @@ struct FilesView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Files")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        addingMachine = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Add Machine")
-                }
-            }
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
                     FilesPlacesView(machine: machine)
@@ -79,11 +68,6 @@ struct FilesView: View {
                     if case .edit(let machine) = sheet {
                         MachineFormView(machine: machine)
                     }
-                }
-            }
-            .sheet(isPresented: $addingMachine) {
-                NavigationStack {
-                    MachineFormView(preset: .smb)
                 }
             }
         }
