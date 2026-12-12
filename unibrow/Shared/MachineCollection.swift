@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// How a tab shows its machines: rows in a list, or tiles in a grid.
+enum MachineListLayout: String, CaseIterable, Identifiable {
+    case list
+    case tiles
+
+    static let filesStorageKey = "files_machine_layout"
+    static let terminalStorageKey = "terminal_machine_layout"
+    static let machinesStorageKey = "machines_machine_layout"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .list: "List"
+        case .tiles: "Tiles"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .list: "list.bullet"
+        case .tiles: "square.grid.2x2"
+        }
+    }
+}
+
+/// A tab's machines as a list or as tiles. A machine's actions (Edit, Delete)
+/// show when its row is swiped, or in a tile's context menu.
+struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
+    let layout: MachineListLayout
+    let machines: [Machine]
+    let item: (Machine) -> Item
+    let actions: (Machine) -> Actions
+    /// Lets the list be reordered. Tiles can't be.
+    let onMove: ((IndexSet, Int) -> Void)?
+    let empty: () -> Empty
+
+    init(
+        layout: MachineListLayout,
+        machines: [Machine],
+        onMove: ((IndexSet, Int) -> Void)? = nil,
+        @ViewBuilder item: @escaping (Machine) -> Item,
+        @ViewBuilder actions: @escaping (Machine) -> Actions,
+        @ViewBuilder empty: @escaping () -> Empty
+    ) {
+        self.layout = layout
+        self.machines = machines
+        self.onMove = onMove
+        self.item = item
+        self.actions = actions
+        self.empty = empty
+    }
+
+    var body: some View {
+        // The empty message is laid out for a list, so it stays one either way.
+        if layout == .tiles && !machines.isEmpty {
+            tiles
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
+        List {
+            if machines.isEmpty {
+                empty()
+            } else {
+                Section {
+                    ForEach(machines) { machine in
+                        item(machine)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                actions(machine)
+                            }
+                    }
+                    .onMove(perform: onMove)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private var tiles: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                spacing: 12
+            ) {
+                ForEach(machines) { machine in
+                    item(machine)
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            actions(machine)
+                        }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+/// The toolbar button that switches a tab between a list and tiles. It shows
+/// the layout it switches to.
+struct MachineLayoutToggle: View {
+    @Binding var layout: MachineListLayout
+
+    var body: some View {
+        Button {
+            withAnimation {
+                layout = layout == .list ? .tiles : .list
+            }
+        } label: {
+            let next: MachineListLayout = layout == .list ? .tiles : .list
+            Image(systemName: next.systemImage)
+        }
+        .accessibilityLabel(layout == .list ? "Show as Tiles" : "Show as List")
+    }
+}
+
+/// A machine shown as a tile: the icon with its Local/Remote tag beside it, then
+/// the name, the address, and the line of service statuses.
+struct MachineTileLabel<Badge: View, Labels: View>: View {
+    let icon: ConnectionIcon
+    let name: String
+    let address: String
+    var detail: String?
+    @ViewBuilder let badge: Badge
+    @ViewBuilder let labels: Labels
+
+    @ScaledMetric(relativeTo: .caption) private var labelsHeight: CGFloat = 18
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                ConnectionIconView(icon: icon, size: 44)
+                Spacer(minLength: 4)
+                badge
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+
+                Text(address)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            HStack(spacing: 8) {
+                labels
+            }
+            .frame(height: labelsHeight)
+
+            if let detail {
+                Label(detail, systemImage: "link")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color(.secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}

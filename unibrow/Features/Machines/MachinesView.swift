@@ -8,46 +8,54 @@ struct MachinesView: View {
     @EnvironmentObject private var status: MachineStatusStore
     @State private var editing: MachineSheet?
     @State private var machineToDelete: Machine?
+    @AppStorage(MachineListLayout.machinesStorageKey) private var layout = MachineListLayout.list
 
     var body: some View {
         NavigationStack {
-            List {
-                if machinesStore.machines.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Machines", systemImage: "externaldrive")
-                    } description: {
-                        Text("Add a computer, NAS or server, then turn on file sharing, SSH or both.")
-                    } actions: {
-                        Button("Add Machine") {
-                            editing = .add
-                        }
+            MachineCollection(
+                layout: layout,
+                machines: machinesStore.machines,
+                onMove: { source, destination in
+                    machinesStore.move(fromOffsets: source, toOffset: destination)
+                }
+            ) { machine in
+                Button {
+                    editing = .edit(machine)
+                } label: {
+                    MachineRow(machine: machine, layout: layout)
+                }
+                .tint(.primary)
+            } actions: { machine in
+                if layout == .tiles {
+                    Button {
+                        editing = .edit(machine)
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
                     }
-                } else {
-                    Section {
-                        ForEach(machinesStore.machines) { machine in
-                            Button {
-                                editing = .edit(machine)
-                            } label: {
-                                MachineRow(machine: machine)
-                            }
-                            .tint(.primary)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    machineToDelete = machine
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                            }
-                        }
-                        .onMove { source, destination in
-                            machinesStore.move(fromOffsets: source, toOffset: destination)
-                        }
+                }
+                Button(role: .destructive) {
+                    machineToDelete = machine
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            } empty: {
+                ContentUnavailableView {
+                    Label("No Machines", systemImage: "externaldrive")
+                } description: {
+                    Text("Add a computer, NAS or server, then turn on file sharing, SSH or both.")
+                } actions: {
+                    Button("Add Machine") {
+                        editing = .add
                     }
                 }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Machines")
             .toolbar {
+                if !machinesStore.machines.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        MachineLayoutToggle(layout: $layout)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         editing = .add
@@ -105,24 +113,44 @@ enum MachineSheet: Identifiable {
 
 private struct MachineRow: View {
     let machine: Machine
+    let layout: MachineListLayout
     @EnvironmentObject private var sshPool: SSHConnectionPool
 
     var body: some View {
-        MachineRowLabel(
-            icon: machine.displayIcon,
-            name: machine.name,
-            address: machine.host,
-            detail: openIn
-        ) {
-            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+        switch layout {
+        case .list:
+            MachineRowLabel(
+                icon: machine.displayIcon,
+                name: machine.name,
+                address: machine.host,
+                detail: openIn
+            ) {
+                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                services(smbTitle: shareSummary)
+            }
+        case .tiles:
+            MachineTileLabel(
+                icon: machine.displayIcon,
+                name: machine.name,
+                address: machine.host,
+                detail: openIn
+            ) {
+                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            } labels: {
+                // A tile is too narrow for the share count.
+                services(smbTitle: "SMB")
+            }
+        }
+    }
 
-            if machine.ssh != nil {
-                MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
-                    .padding(.trailing, 4)
-            }
-            if machine.smb != nil {
-                MachineServiceStatus(machine: machine, service: .smb, title: shareSummary)
-            }
+    @ViewBuilder
+    private func services(smbTitle: String) -> some View {
+        if machine.ssh != nil {
+            MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
+                .padding(.trailing, 4)
+        }
+        if machine.smb != nil {
+            MachineServiceStatus(machine: machine, service: .smb, title: smbTitle)
         }
     }
 

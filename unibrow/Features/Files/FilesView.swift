@@ -9,6 +9,7 @@ struct FilesView: View {
     @EnvironmentObject private var machineStatus: MachineStatusStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
+    @AppStorage(MachineListLayout.filesStorageKey) private var layout = MachineListLayout.list
 
     private var machines: [Machine] {
         machinesStore.machines.filter(\.appearsInFiles)
@@ -16,29 +17,21 @@ struct FilesView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            List {
-                if machines.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Machines", systemImage: "externaldrive.badge.questionmark")
-                    } description: {
-                        Text("Add a computer or NAS in the Machines tab, with file sharing (SMB) or SSH turned on.")
-                    }
-                } else {
-                    Section {
-                        ForEach(machines) { machine in
-                            machineLink(machine)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button {
-                                    editing = .edit(machine)
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                            }
-                        }
-                    }
+            MachineCollection(layout: layout, machines: machines) { machine in
+                machineLink(machine)
+            } actions: { machine in
+                Button {
+                    editing = .edit(machine)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            } empty: {
+                ContentUnavailableView {
+                    Label("No Machines", systemImage: "externaldrive.badge.questionmark")
+                } description: {
+                    Text("Add a computer or NAS in the Machines tab, with file sharing (SMB) or SSH turned on.")
                 }
             }
-            .listStyle(.insetGrouped)
             // All machines, not just these: the checks are shared with the other tabs.
             .refreshable {
                 await machineStatus.refresh(machinesStore.machines)
@@ -47,6 +40,13 @@ struct FilesView: View {
                 await machineStatus.refresh(machinesStore.machines)
             }
             .navigationTitle("Files")
+            .toolbar {
+                if !machines.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        MachineLayoutToggle(layout: $layout)
+                    }
+                }
+            }
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
                     FilesPlacesView(machine: machine)
@@ -94,11 +94,11 @@ struct FilesView: View {
         let places = machine.places
         if places.count == 1, let place = places.first {
             NavigationLink(value: FilesPlace(machineID: machine.id, placeID: machine.placeID(of: place), stackOffset: 0)) {
-                FilesMachineRow(machine: machine)
+                FilesMachineRow(machine: machine, layout: layout)
             }
         } else {
             NavigationLink(value: FilesMachineRoute(machineID: machine.id)) {
-                FilesMachineRow(machine: machine)
+                FilesMachineRow(machine: machine, layout: layout)
             }
         }
     }
@@ -125,18 +125,33 @@ struct FilesPlace: Hashable {
 
 private struct FilesMachineRow: View {
     let machine: Machine
+    let layout: MachineListLayout
 
     var body: some View {
-        MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
-            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-            // How Files reaches this machine, SSH's first like the Machines tab.
-            if hasSFTP {
-                MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
-                    .padding(.trailing, 4)
+        switch layout {
+        case .list:
+            MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
+                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                services
             }
-            if hasShares {
-                MachineServiceStatus(machine: machine, service: .smb, title: "SMB")
+        case .tiles:
+            MachineTileLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
+                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            } labels: {
+                services
             }
+        }
+    }
+
+    /// How Files reaches this machine, SSH's first like the Machines tab.
+    @ViewBuilder
+    private var services: some View {
+        if hasSFTP {
+            MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
+                .padding(.trailing, 4)
+        }
+        if hasShares {
+            MachineServiceStatus(machine: machine, service: .smb, title: "SMB")
         }
     }
 
