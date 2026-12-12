@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         List {
-            Section {
+            Section("Features") {
                 NavigationLink {
                     FilesSettingsView()
                 } label: {
@@ -17,7 +17,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
+            Section("General") {
                 AppearanceSettingsRow()
 
                 NavigationLink {
@@ -27,7 +27,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
+            Section("About") {
                 NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
