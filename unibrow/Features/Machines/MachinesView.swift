@@ -113,7 +113,6 @@ private struct MachineRow: View {
     var body: some View {
         MachineRowLabel(
             icon: machine.displayIcon,
-            iconSize: 38,
             name: machine.name,
             address: machine.host,
             detail: openIn
@@ -136,7 +135,6 @@ private struct MachineRow: View {
                 )
             }
         }
-        .padding(.vertical, 2)
     }
 
     /// e.g. "Open in Terminal and Files": what's using the SSH connection.

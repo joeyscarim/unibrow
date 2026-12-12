@@ -5,15 +5,18 @@ import SwiftUI
 /// An optional detail line goes under them.
 struct MachineRowLabel<Labels: View>: View {
     let icon: ConnectionIcon
-    var iconSize: CGFloat = 34
     let name: String
     let address: String
     var detail: String?
     @ViewBuilder let labels: Labels
 
+    /// The labels line is a fixed height so tags and status dots make rows the
+    /// same height on every tab. Grows with Dynamic Type.
+    @ScaledMetric(relativeTo: .caption) private var labelsHeight: CGFloat = 18
+
     var body: some View {
         HStack(spacing: 12) {
-            ConnectionIconView(icon: icon, size: iconSize)
+            ConnectionIconView(icon: icon, size: 34)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
@@ -28,7 +31,7 @@ struct MachineRowLabel<Labels: View>: View {
                 HStack(spacing: 6) {
                     labels
                 }
-                .padding(.top, 2)
+                .frame(height: labelsHeight)
 
                 if let detail {
                     Label(detail, systemImage: "link")
