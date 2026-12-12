@@ -108,6 +108,7 @@ enum MachineSheet: Identifiable {
 private struct MachineRow: View {
     let machine: Machine
     @ObservedObject var status: MachineStatusStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -133,16 +134,35 @@ private struct MachineRow: View {
                     if machine.ssh != nil {
                         ServiceStatusLabel(
                             title: "SSH",
-                            reachability: status.status(of: machine, .ssh)
+                            // A connection open right now beats a check from earlier.
+                            reachability: sshPool.isConnected(machine.id) ? .online : status.status(of: machine, .ssh)
                         )
                     }
                 }
                 .padding(.top, 2)
+
+                if let openIn {
+                    Label(openIn, systemImage: "link")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
+                }
             }
 
             Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
+    }
+
+    /// e.g. "Open in Terminal and Files": what's using the SSH connection.
+    private var openIn: String? {
+        let using = SSHConnectionPool.Purpose.allCases.filter { (sshPool.activity[machine.id]?[$0] ?? 0) > 0 }
+        guard !using.isEmpty else { return nil }
+        let names = using.map(\.rawValue)
+        let list = names.count > 1
+            ? names.dropLast().joined(separator: ", ") + " and " + names.last!
+            : names[0]
+        return "Open in \(list)"
     }
 
     private var shareSummary: String {

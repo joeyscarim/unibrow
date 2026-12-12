@@ -1,8 +1,8 @@
 # Plan: Machines
 
-Status: in progress. Steps 1–4 are done: the shared file-system layer, the
+Status: in progress. Steps 1–5 are done: the shared file-system layer, the
 model with storage and migration, the Machines tab (Files and Terminal list
-machines), and SFTP places in Files. "Send to…" (SMB → SFTP through the phone) is
+machines), SFTP places in Files, and one shared SSH connection per machine. "Send to…" (SMB → SFTP through the phone) is
 being built first on top of the current separate Files and Terminal lists, and
 is meant to carry over to this model unchanged.
 
@@ -75,7 +75,26 @@ the everyday tabs; Machines is mostly setup.
 
 SSH carries several channels over one connection, so a machine's terminal
 shells and its SFTP browsing share a single login and connection instead of
-opening one each. When it drops, both reconnect together.
+opening one each.
+
+Built as `SSHConnectionPool` (`unibrow/SSH/`):
+
+- Terminal, Files and Send To each take a lease on the machine's connection
+  and open their own channel on it (a shell, or SFTP). Leaving one closes only
+  its channel.
+- The connection closes 20 seconds after the last lease is released, so going
+  back and reopening the machine doesn't log in again.
+- If it drops, whatever opens next connects again, and everything after that
+  shares the new connection. If the connection died without anyone noticing
+  yet (common after the phone changes networks), opening a shell or SFTP
+  tries once more on a new connection.
+- Changing a machine's address, port or username starts a new connection; the
+  old one closes as soon as nothing is using it.
+- A new host key is asked about once, by whichever screen connects first.
+- "Test Connection" in the machine form still logs in separately, so it
+  really checks the login.
+- The Machines tab shows what's using each connection ("Open in Terminal and
+  Files"), and an open connection counts as SSH being reachable.
 
 ### Which to use
 
@@ -207,8 +226,8 @@ Built in `unibrow/Machines/MachineMigration.swift` and
    Migration on; backups are version 2.
 4. ✓ Files shows each machine's places: its SMB shares, then its SSH home
    folder over SFTP (or the SSH "Files Start In" folder). One place opens
-   straight in. Files has its own SFTP connection until step 5.
-5. Terminal and Files share one SSH connection per machine.
+   straight in.
+5. ✓ Terminal, Files and Send To share one SSH connection per machine.
 6. Multiple addresses with automatic choice.
 7. Direct `rsync` transfers.
 

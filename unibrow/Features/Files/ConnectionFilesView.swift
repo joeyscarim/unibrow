@@ -6,6 +6,7 @@ import SwiftUI
 struct ConnectionFilesView: View {
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
     @Environment(\.filesNavigateToDepth) private var navigateToDepth
     let machine: Machine
     let place: MachinePlace
@@ -109,7 +110,7 @@ struct ConnectionFilesView: View {
 
     private func connectSFTP(startFolder: String?) async throws {
         guard let connection = machine.sshConnection else { throw SMBStoreError.notConnected }
-        let session = SFTPSession(connection: connection)
+        let session = SFTPSession(connection: connection, pool: sshPool, purpose: .files)
         connectingSession = session
         defer { connectingSession = nil }
 

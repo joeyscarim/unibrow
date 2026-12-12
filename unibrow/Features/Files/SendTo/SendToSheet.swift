@@ -8,6 +8,7 @@ struct SendToSheet: View {
 
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
     @Environment(\.dismiss) private var dismiss
     @StateObject private var coordinator: SendToCoordinator
     @State private var path: [SendToRoute] = []
@@ -28,12 +29,13 @@ struct SendToSheet: View {
                     machineList
                         .navigationDestination(for: SendToRoute.self) { route in
                             RemoteFolderScreen(
-                                session: coordinator.session(for: route.connection),
+                                session: coordinator.session(for: route.connection, pool: sshPool),
                                 coordinator: coordinator,
                                 folder: route.folder
                             )
                             .environmentObject(smbStore)
                             .environmentObject(machinesStore)
+                            .environmentObject(sshPool)
                         }
                 }
             }
@@ -159,12 +161,12 @@ final class SendToCoordinator: ObservableObject {
         self.item = item
     }
 
-    func session(for connection: SavedSSHConnection) -> SFTPSession {
+    func session(for connection: SavedSSHConnection, pool: SSHConnectionPool) -> SFTPSession {
         if let session, session.connection.id == connection.id {
             return session
         }
         session?.disconnect()
-        let newSession = SFTPSession(connection: connection)
+        let newSession = SFTPSession(connection: connection, pool: pool, purpose: .sendTo)
         session = newSession
         return newSession
     }

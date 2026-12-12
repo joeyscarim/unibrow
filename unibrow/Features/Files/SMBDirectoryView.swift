@@ -22,6 +22,7 @@ struct SMBDirectoryView: View {
     @State private var detailsItem: SMBItem?
     @State private var sendItem: SMBItem?
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
     @State private var isGallery = false
     @AppStorage(FilesSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
@@ -95,6 +96,7 @@ struct SMBDirectoryView: View {
                 SendToSheet(item: item)
                     .environmentObject(smbStore)
                     .environmentObject(machinesStore)
+                    .environmentObject(sshPool)
             }
             .sheet(item: $detailsItem) { item in
                 let isMedia = smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name)

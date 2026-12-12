@@ -3,9 +3,9 @@ import Combine
 import Citadel
 import NIOCore
 
-/// An SFTP connection (file access over SSH) to one saved SSH connection, used
-/// to browse for a destination and upload files. Uses the same host-key trust
-/// flow as the terminal.
+/// SFTP (file access over SSH) on a machine, for Files and Send To. It's a
+/// channel on the machine's shared connection (`SSHConnectionPool`), so it
+/// shares the terminal's login. Uses the same host-key trust flow.
 @MainActor
 final class SFTPSession: ObservableObject {
     enum State: Equatable {
@@ -21,8 +21,10 @@ final class SFTPSession: ObservableObject {
     @Published private(set) var homePath = "/"
 
     let connection: SavedSSHConnection
+    private let pool: SSHConnectionPool
+    private let purpose: SSHConnectionPool.Purpose
 
-    private var client: SSHClient?
+    private var lease: SSHLease?
     private(set) var sftp: SFTPClient?
     /// The same connection for browsing, shared with the Files code.
     private(set) var fileSystem: SFTPFileSystem?
@@ -31,8 +33,10 @@ final class SFTPSession: ObservableObject {
     /// screen, so a view update or leaving the screen can't strand it halfway.
     private var connectTask: Task<Void, Never>?
 
-    init(connection: SavedSSHConnection) {
+    init(connection: SavedSSHConnection, pool: SSHConnectionPool, purpose: SSHConnectionPool.Purpose) {
         self.connection = connection
+        self.pool = pool
+        self.purpose = purpose
     }
 
     // MARK: - Connection
@@ -45,35 +49,33 @@ final class SFTPSession: ObservableObject {
     }
 
     private func performConnect(password: String) async {
-        let validator = TOFUHostKeyValidator(host: connection.host, port: connection.port) { [weak self] challenge in
-            await self?.askToTrust(challenge) ?? false
-        }
-
+        var lease: SSHLease?
         do {
-            let client = try await SSHClient.connect(
-                host: connection.host,
-                port: connection.port,
-                authenticationMethod: .passwordBased(username: connection.username, password: password),
-                hostKeyValidator: .custom(validator),
-                reconnect: .never,
-                connectTimeout: .seconds(15)
+            let username = connection.username
+            let (acquired, sftp) = try await pool.acquire(
+                connection,
+                authentication: { .passwordBased(username: username, password: password) },
+                purpose: purpose,
+                askToTrust: { [weak self] challenge in await self?.askToTrust(challenge) ?? false },
+                open: { try await $0.openSFTP() }
             )
-            let sftp = try await client.openSFTP()
+            lease = acquired
             let home = (try? await sftp.getRealPath(atPath: ".")) ?? "/"
 
             // Cancelled only by `disconnect`, which has already reset the state.
             guard !Task.isCancelled else {
                 try? await sftp.close()
-                try? await client.close()
+                acquired.release()
                 return
             }
 
-            self.client = client
+            self.lease = acquired
             self.sftp = sftp
             self.fileSystem = SFTPFileSystem(sftp: sftp)
             homePath = home
             state = .connected
         } catch {
+            lease?.release()
             guard !Task.isCancelled else { return }
             state = .failed(SSHSession.describe(error))
         }
@@ -85,16 +87,17 @@ final class SFTPSession: ObservableObject {
         connectTask = nil
         resolveHostKey(trusted: false)
         let sftp = sftp
-        let client = client
         let fileSystem = fileSystem
         self.sftp = nil
-        self.client = nil
         self.fileSystem = nil
+        // Closes only this SFTP channel; the shared connection stays up for
+        // anything else using it.
+        lease?.release()
+        lease = nil
         state = .idle
         Task {
             await fileSystem?.close()
             try? await sftp?.close()
-            try? await client?.close()
         }
     }
 

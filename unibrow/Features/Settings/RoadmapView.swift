@@ -47,11 +47,6 @@ private struct RoadmapArea: Identifiable {
     static let all: [RoadmapArea] = [
         RoadmapArea(title: "Machines", items: [
             RoadmapItem(
-                title: "One SSH Connection per Machine",
-                detail: "Terminal and Files share a single SSH login to a machine instead of opening one each.",
-                systemImage: "link"
-            ),
-            RoadmapItem(
                 title: "Several Addresses per Machine",
                 detail: "For example a home address and a Tailscale address, using whichever one is reachable.",
                 systemImage: "point.3.connected.trianglepath.dotted"

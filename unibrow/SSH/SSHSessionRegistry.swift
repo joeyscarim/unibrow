@@ -9,12 +9,12 @@ final class SSHSessionRegistry: ObservableObject {
 
     /// The open session for this connection, or a new one. `password` is only
     /// read when a new session is made.
-    func session(for connection: SavedSSHConnection, password: () -> String) -> SSHSession {
+    func session(for connection: SavedSSHConnection, pool: SSHConnectionPool, password: () -> String) -> SSHSession {
         if let existing = sessions[connection.id] {
             return existing
         }
 
-        let session = SSHSession(connection: connection, password: password())
+        let session = SSHSession(connection: connection, password: password(), pool: pool)
         sessions[connection.id] = session
         return session
     }

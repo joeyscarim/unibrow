@@ -3,6 +3,7 @@ import SwiftUI
 /// The Terminal tab: machines with SSH.
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
     @State private var editing: MachineSheet?
@@ -69,7 +70,7 @@ struct TerminalConnectionsView: View {
                 }
             }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
-                SSHSessionView(session: sessionRegistry.session(for: connection) {
+                SSHSessionView(session: sessionRegistry.session(for: connection, pool: sshPool) {
                     machinesStore.password(forMachineID: connection.id, kind: .ssh)
                 })
             }

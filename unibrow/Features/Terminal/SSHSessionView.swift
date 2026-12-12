@@ -198,7 +198,8 @@ private struct SnippetSheets: ViewModifier {
         SSHSessionView(
             session: SSHSession(
                 connection: SavedSSHConnection(name: "Home Server", host: "192.168.1.10", username: "admin"),
-                password: ""
+                password: "",
+                pool: SSHConnectionPool()
             )
         )
         .environmentObject(SSHSnippetsStore())

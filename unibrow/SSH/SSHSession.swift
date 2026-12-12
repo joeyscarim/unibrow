@@ -5,7 +5,8 @@ import NIOCore
 import NIOSSH
 
 /// One interactive shell (PTY) on an SSH server. The terminal view feeds keystrokes in via `send`
-/// and receives server output through `onOutput`.
+/// and receives server output through `onOutput`. The shell is a channel on the machine's shared
+/// connection (`SSHConnectionPool`), alongside Files and Send To.
 @MainActor
 final class SSHSession: ObservableObject {
     enum State: Equatable {
@@ -21,6 +22,7 @@ final class SSHSession: ObservableObject {
 
     let connection: SavedSSHConnection
     private let password: String
+    private let pool: SSHConnectionPool
 
     /// Set by the terminal view. Output that arrives before it's attached is buffered.
     var onOutput: ((ArraySlice<UInt8>) -> Void)? {
@@ -31,7 +33,7 @@ final class SSHSession: ObservableObject {
     private var columns = 80
     private var rows = 24
 
-    private var client: SSHClient?
+    private var lease: SSHLease?
     private var stdin: TTYStdinWriter?
     private var inputContinuation: AsyncStream<[UInt8]>.Continuation?
     private var sessionTask: Task<Void, Never>?
@@ -40,9 +42,10 @@ final class SSHSession: ObservableObject {
     /// disconnect → reconnect) can't clobber the new session's state when it winds down.
     private var currentRunID: UUID?
 
-    init(connection: SavedSSHConnection, password: String) {
+    init(connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
         self.connection = connection
         self.password = password
+        self.pool = pool
     }
 
     // MARK: - Lifecycle
@@ -74,14 +77,13 @@ final class SSHSession: ObservableObject {
         resolveHostKey(trusted: false)
         inputContinuation?.finish()
         inputContinuation = nil
+        // Cancelling ends the shell's output stream, which closes its channel;
+        // the shared connection stays up for anything else using it.
         sessionTask?.cancel()
         sessionTask = nil
         stdin = nil
-
-        if let client {
-            self.client = nil
-            Task { try? await client.close() }
-        }
+        lease?.release()
+        lease = nil
 
         if state == .connecting || state == .connected {
             state = .closed(message: nil)
@@ -123,30 +125,22 @@ final class SSHSession: ObservableObject {
 
     // MARK: - Session
 
-    private func run(input: AsyncStream<[UInt8]>, runID: UUID) async {
-        let validator = TOFUHostKeyValidator(
-            host: connection.host,
-            port: connection.port
-        ) { [weak self] challenge in
-            await self?.askToTrust(challenge) ?? false
-        }
-
+    private func run(input: AsyncStream<[UInt8]>, runID: UUID, isRetry: Bool = false) async {
+        var opened = false
+        var lease: SSHLease?
         do {
-            let client = try await SSHClient.connect(
-                host: connection.host,
-                port: connection.port,
-                authenticationMethod: .passwordBased(username: connection.username, password: password),
-                hostKeyValidator: .custom(validator),
-                reconnect: .never,
-                connectTimeout: .seconds(15)
-            )
+            let acquired = try await pool.acquire(connection, password: password, purpose: .terminal) { [weak self] challenge in
+                await self?.askToTrust(challenge) ?? false
+            }
+
+            lease = acquired
 
             guard !Task.isCancelled, runID == currentRunID else {
-                try? await client.close()
+                acquired.release()
                 return
             }
 
-            self.client = client
+            self.lease = acquired
             state = .connected
 
             let request = SSHChannelRequestEvent.PseudoTerminalRequest(
@@ -160,8 +154,9 @@ final class SSHSession: ObservableObject {
             )
             let requestedSize = (columns, rows)
 
-            try await client.withPTY(request) { inbound, outbound in
+            try await acquired.client.withPTY(request) { inbound, outbound in
                 guard runID == self.currentRunID else { return }
+                opened = true
                 self.attach(stdin: outbound, requestedSize: requestedSize)
 
                 let writer = Task {
@@ -181,6 +176,16 @@ final class SSHSession: ObservableObject {
 
             finish(message: nil, runID: runID)
         } catch {
+            // The shared connection died without anyone noticing yet (e.g. the
+            // phone changed networks): try once more on a new one.
+            if !opened, !isRetry, !Task.isCancelled, runID == currentRunID,
+               let lease, !lease.client.isConnected {
+                lease.release()
+                self.lease = nil
+                state = .connecting
+                await run(input: input, runID: runID, isRetry: true)
+                return
+            }
             finish(message: Task.isCancelled ? nil : Self.describe(error), runID: runID)
         }
     }
@@ -216,11 +221,8 @@ final class SSHSession: ObservableObject {
         inputContinuation = nil
         sessionTask = nil
         resolveHostKey(trusted: false)
-
-        if let client {
-            self.client = nil
-            Task { try? await client.close() }
-        }
+        lease?.release()
+        lease = nil
 
         if state != .idle {
             state = .closed(message: message)
