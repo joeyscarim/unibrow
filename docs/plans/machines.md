@@ -1,6 +1,6 @@
 # Plan: Machines
 
-Status: proposed, not started. "Send to…" (SMB → SFTP through the phone) is
+Status: agreed, not started. "Send to…" (SMB → SFTP through the phone) is
 being built first on top of the current separate Files and Terminal lists, and
 is meant to carry over to this model unchanged.
 
@@ -30,9 +30,10 @@ Machine
 │    ├─ username, password (Keychain), useEncryption
 │    └─ shares: [Share]
 │         └─ name, localPath?    e.g. "joey" → "/Users/joey"
-└─ ssh: SSHService?             (SSH also gives SFTP)
-     ├─ port, username, password/key (Keychain)
-     └─ startFolder?            where SFTP browsing opens
+├─ ssh: SSHService?             (SSH also gives SFTP)
+│    ├─ port, username, password/key (Keychain)
+│    └─ startFolder?            where SFTP browsing opens
+└─ showInFiles, showInTerminal  (default on; only to hide a machine)
 ```
 
 Notes:
@@ -46,15 +47,45 @@ Notes:
 
 ## Tabs
 
+Decided: a Machines tab for setup, while Files and Terminal stay separate tabs
+so the tab matches what you came to do. A terminal can stay open while you
+switch to Files for the same machine, and back.
+
+Tab order: **Files · Terminal · Machines · Settings**. Files and Terminal are
+the everyday tabs; Machines is mostly setup.
+
 | Tab | Shows |
 |---|---|
-| Machines (new) | All machines. Add/edit a machine and turn services on/off. |
-| Files | Machines with SMB **or** SSH; open one to browse (SMB if present, else SFTP). A machine with several shares lists them first. |
+| Machines (new) | All machines. Add/edit a machine, turn SMB/SSH on or off, and choose whether it shows in Files and Terminal. Can also show live status (reachable, open sessions). |
+| Files | Machines with SMB **or** SSH. Opening one lists its *places*: each SMB share, plus **Home folder** (SFTP) if it has SSH. One place opens straight in. |
 | Terminal | Machines with SSH. |
 | Settings | Unchanged. |
 
-The **+** in Files and Terminal stays as a shortcut: it creates a machine with
-that service already turned on.
+- There's no "use SMB or SFTP" setting: both appear as places, and you pick
+  by tapping where you want to go.
+- Where a machine appears follows from its services (Files needs SMB or SSH,
+  Terminal needs SSH). The show-in toggles only hide it.
+- The **+** in Files and Terminal stays as a shortcut: it creates a machine
+  with that service already turned on, so nobody has to find the Machines tab
+  first.
+
+### One SSH connection per machine
+
+SSH carries several channels over one connection, so a machine's terminal
+shells and its SFTP browsing share a single login and connection instead of
+opening one each. When it drops, both reconnect together.
+
+### Which to use
+
+| Machine | Easiest for Files |
+|---|---|
+| Mac | Either: SMB via File Sharing, SFTP via Remote Login |
+| Windows | SMB (built in) |
+| NAS | SMB |
+| Linux / Bazzite / VPS | SFTP (works wherever SSH does; Samba needs installing, firewall and SELinux setup) |
+
+SMB is usually faster on a home network, especially for scrubbing video. SFTP
+needs no setup beyond SSH and is always encrypted.
 
 ## Shared file-system layer
 
@@ -76,7 +107,10 @@ protocol RemoteFileSystem {
 - SMB: wraps `SMB2Manager` (AMSMB2), as `SMBStore` does today.
 - SFTP: wraps Citadel's `SFTPClient` (built in "Send to…").
 - Transfers become "copy from one `RemoteFileSystem` to another", so SMB→SFTP,
-  SFTP→SMB, SMB→SMB and SFTP→SFTP all work.
+  SFTP→SMB, SMB→SMB and SFTP→SFTP all work. Send To can then target an SMB
+  share as well as an SSH machine.
+- Thumbnails, both video players, the image viewer and Get Info already work
+  through byte-range reads, so they work over SFTP once they use this layer.
 
 ## Transfers
 
@@ -109,13 +143,13 @@ protocol RemoteFileSystem {
 1. Shared `RemoteFileSystem` layer (SMB + SFTP), with Files browsing on top.
 2. Machine model, storage, Keychain re-keying and migration.
 3. Machines tab plus the machine form. Files and Terminal read from it.
-4. Files can browse SFTP-only machines.
-5. Multiple addresses with automatic choice.
-6. Direct `rsync` transfers.
+4. Files shows each machine's places (SMB shares and SFTP Home folder).
+5. Terminal and Files share one SSH connection per machine.
+6. Multiple addresses with automatic choice.
+7. Direct `rsync` transfers.
 
 ## Open questions
 
-- Should Machines be its own tab, or live at the top of Files/Terminal?
 - SSH keys: generate on the phone and show the public key to copy, or import?
 - How to pick an address: a quick TCP check on each in order, or follow the
   current network (home Wi-Fi vs not)?
