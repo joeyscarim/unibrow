@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Files: browsing options and the thumbnail cache.
+/// Settings → Files: browsing options, the video player and the thumbnail cache.
 struct FilesSettingsView: View {
     static let showBreadcrumbsKey = "files_show_breadcrumbs"
 
@@ -23,6 +23,14 @@ struct FilesSettingsView: View {
 
                 Toggle(isOn: $showBreadcrumbs) {
                     Label("Show Breadcrumbs", systemImage: "chevron.forward.2")
+                }
+            }
+
+            Section {
+                NavigationLink {
+                    VideoPlayerSettingsView()
+                } label: {
+                    Label("Video Player", systemImage: "play.rectangle")
                 }
             }
 

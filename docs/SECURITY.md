@@ -128,7 +128,7 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 | Thumbnail blobs | Caches | AES-GCM + `.complete` |
 | Temp videos (during playback) | tmp | `.completeUnlessOpen`, deleted on close |
 | Hide hidden files preference | UserDefaults | Non-sensitive |
-| Backup file (Settings → Back Up to Files) | Wherever you save it in Files | Plain JSON with connections and snippets. **No passwords** |
+| Backup file (Settings → Backups) | Wherever you save it in Files | Plain JSON with connections and snippets. **No passwords** |
 
 ---
 

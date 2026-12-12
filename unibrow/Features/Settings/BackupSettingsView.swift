@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings rows that save connections and snippets to a file in Files, and
+/// Settings → Backups: save connections and snippets to a file in Files, and
 /// restore them from one.
-struct BackupSection: View {
+struct BackupSettingsView: View {
     @EnvironmentObject private var savedConnectionsStore: SavedConnectionsStore
     @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
@@ -13,23 +13,26 @@ struct BackupSection: View {
     @State private var message: BackupMessage?
 
     var body: some View {
-        Section {
-            Button {
-                export()
-            } label: {
-                Label("Back Up to Files", systemImage: "square.and.arrow.up")
-            }
+        List {
+            Section {
+                Button {
+                    export()
+                } label: {
+                    Label("Back Up to Files", systemImage: "square.and.arrow.up")
+                }
 
-            Button {
-                showingImporter = true
-            } label: {
-                Label("Restore from Backup", systemImage: "square.and.arrow.down")
+                Button {
+                    showingImporter = true
+                } label: {
+                    Label("Restore from Backup", systemImage: "square.and.arrow.down")
+                }
+            } footer: {
+                Text("Saves your connections and snippets to a file. Passwords aren't included, so you may need to enter them again after restoring.")
             }
-        } header: {
-            Text("Backup")
-        } footer: {
-            Text("Saves your connections and snippets to a file. Passwords aren't included, so you may need to enter them again after restoring.")
         }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Backups")
+        .navigationBarTitleDisplayMode(.inline)
         .fileExporter(
             isPresented: Binding(
                 get: { exportDocument != nil },

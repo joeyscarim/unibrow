@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Video Player: subtitles and AirPlay.
+/// Settings → Files → Video Player: subtitles and AirPlay.
 struct VideoPlayerSettingsView: View {
     static let allowAirPlayKey = "video_allow_airplay"
 

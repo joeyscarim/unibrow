@@ -13,13 +13,11 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
-                    VideoPlayerSettingsView()
+                    BackupSettingsView()
                 } label: {
-                    Label("Video Player", systemImage: "play.rectangle")
+                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
                 }
             }
-
-            BackupSection()
 
             Section("About") {
                 NavigationLink {
