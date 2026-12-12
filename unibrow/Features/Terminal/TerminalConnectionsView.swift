@@ -39,7 +39,6 @@ struct TerminalConnectionsView: View {
                                         address: connection.displayAddress
                                     ) {
                                         ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                                            .padding(.trailing, 2)
                                         MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
                                     }
                                 }

@@ -129,7 +129,6 @@ private struct FilesMachineRow: View {
     var body: some View {
         MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
             ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                .padding(.trailing, 2)
             // How Files reaches this machine, SSH's first like the Machines tab.
             if hasSFTP {
                 MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")

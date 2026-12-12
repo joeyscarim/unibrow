@@ -167,7 +167,6 @@ struct SendToSheet: View {
                                 address: connection.displayAddress
                             ) {
                                 ConnectionLocationBadge(host: connection.host, setting: connection.location ?? .automatic)
-                                    .padding(.trailing, 2)
                                 if let machine = machinesStore.machine(withID: connection.id) {
                                     MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
                                 }

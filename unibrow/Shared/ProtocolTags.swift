@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The row every machine list uses, on three lines: the name, the address, then
-/// a line of labels (the Local/Remote icon, then each service with its status).
+/// a line of labels (the Local/Remote tag, then each service with its status).
 /// An optional detail line goes under them.
 struct MachineRowLabel<Labels: View>: View {
     let icon: ConnectionIcon

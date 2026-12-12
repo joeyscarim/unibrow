@@ -80,7 +80,8 @@ enum ConnectionLocation {
     }
 }
 
-/// A small Local (house) / Remote (globe) icon shown after a connection's name.
+/// A small "Local" / "Remote" tag at the start of a machine row's labels line.
+/// Words rather than a house or globe: a house already means a home folder in Files.
 struct ConnectionLocationBadge: View {
     let host: String
     var setting: ConnectionLocationSetting = .automatic
@@ -88,9 +89,7 @@ struct ConnectionLocationBadge: View {
     var body: some View {
         let location = setting.resolved(host: host)
 
-        Image(systemName: location.systemImage)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        CapsuleTag(text: location.title)
             .accessibilityLabel("\(location.title) connection")
     }
 }

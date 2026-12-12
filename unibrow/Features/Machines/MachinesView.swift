@@ -115,7 +115,6 @@ private struct MachineRow: View {
             detail: openIn
         ) {
             ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                .padding(.trailing, 2)
 
             if machine.ssh != nil {
                 MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
