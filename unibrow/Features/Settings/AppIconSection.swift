@@ -29,6 +29,7 @@ struct AppIconOption: Identifiable {
         AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
         AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
         AppIconOption(name: "Cyclops", key: "Cyclops", alternateIconName: "AppIcon-Cyclops"),
+        AppIconOption(name: "Santaclops", key: "Santaclops", alternateIconName: "AppIcon-Santaclops"),
     ]
 }
 
