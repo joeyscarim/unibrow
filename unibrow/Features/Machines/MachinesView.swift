@@ -42,8 +42,6 @@ struct MachinesView: View {
                         .onMove { source, destination in
                             machinesStore.move(fromOffsets: source, toOffset: destination)
                         }
-                    } footer: {
-                        Text("Green means the service answered just now. Pull down to check again.")
                     }
                 }
             }
