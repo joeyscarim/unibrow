@@ -3,6 +3,9 @@ import SwiftUI
 extension EnvironmentValues {
     /// Name of the open connection, shown as the first breadcrumb.
     @Entry var filesRootTitle: String = ""
+    /// Where the open place starts: "/" for a share, e.g. "/home/joey" for an
+    /// SFTP home folder. Breadcrumbs count folders from here.
+    @Entry var filesRootPath: String = "/"
     /// Pops the Files stack back to a folder depth (0 = the share's top level).
     @Entry var filesNavigateToDepth: ((Int) -> Void)? = nil
 }
@@ -12,11 +15,20 @@ extension EnvironmentValues {
 struct FilesBreadcrumbBar: View {
     @Environment(\.filesRootTitle) private var rootTitle
     @Environment(\.filesNavigateToDepth) private var navigateToDepth
+    @Environment(\.filesRootPath) private var rootPath
 
     let path: String
 
     private var crumbs: [String] {
-        [rootTitle] + path.split(separator: "/").map(String.init)
+        [rootTitle] + Self.components(of: path, under: rootPath)
+    }
+
+    /// The folders from `root` down to `path`, e.g. ["Movies", "2024"].
+    static func components(of path: String, under root: String) -> [String] {
+        let pathParts = path.split(separator: "/").map(String.init)
+        let rootParts = root.split(separator: "/").map(String.init)
+        guard pathParts.starts(with: rootParts) else { return pathParts }
+        return Array(pathParts.dropFirst(rootParts.count))
     }
 
     var body: some View {

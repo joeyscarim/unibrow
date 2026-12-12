@@ -64,11 +64,6 @@ private struct RoadmapArea: Identifiable {
         ]),
         RoadmapArea(title: "Files", items: [
             RoadmapItem(
-                title: "Browse over SFTP",
-                detail: "Open computers that only have SSH, with no file sharing set up.",
-                systemImage: "folder.badge.gearshape"
-            ),
-            RoadmapItem(
                 title: "Direct Transfers",
                 detail: "Send To runs rsync on the source computer, so files go straight between machines instead of through the phone.",
                 systemImage: "arrow.left.arrow.right"

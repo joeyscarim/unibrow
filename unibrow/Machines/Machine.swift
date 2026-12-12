@@ -52,10 +52,33 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         icon ?? (smb == nil && ssh != nil ? .terminalDefault : .filesDefault)
     }
 
-    /// Shown in Files: it has file sharing and isn't hidden. (SFTP places for
-    /// SSH-only machines come in a later step.)
+    /// Shown in Files: it has file sharing or SSH (browsed over SFTP), and
+    /// isn't hidden.
     var appearsInFiles: Bool {
-        showInFiles && smb != nil
+        showInFiles && !places.isEmpty
+    }
+
+    /// Where Files can browse on this machine: each share, then the SSH home
+    /// (or start) folder over SFTP.
+    var places: [MachinePlace] {
+        var places = (smb?.shares ?? []).map(MachinePlace.share)
+        if let ssh {
+            places.append(.sftp(startFolder: ssh.startFolder))
+        }
+        return places
+    }
+
+    func place(withID placeID: String) -> MachinePlace? {
+        places.first { self.placeID(of: $0) == placeID }
+    }
+
+    /// Names the open place in Files, and its thumbnail cache. A share's is its
+    /// ID, unchanged from before machines so cached thumbnails still match.
+    func placeID(of place: MachinePlace) -> String {
+        switch place {
+        case .share(let share): share.id.uuidString
+        case .sftp: "sftp-\(id.uuidString)"
+        }
     }
 
     /// Shown in Terminal: it has SSH, and isn't hidden.
@@ -183,5 +206,54 @@ struct SSHService: Codable, Equatable, Hashable {
         self.username = username
         self.startFolder = startFolder
         self.legacyPasswordAccount = legacyPasswordAccount
+    }
+}
+
+/// Somewhere to browse on a machine in Files.
+enum MachinePlace: Hashable {
+    case share(SMBShare)
+    /// Over SFTP, starting in the SSH user's home folder, or `startFolder`.
+    case sftp(startFolder: String?)
+
+    var title: String {
+        switch self {
+        case .share(let share):
+            return share.displayName
+        case .sftp(let startFolder):
+            guard let startFolder, !startFolder.isEmpty, startFolder != "~" else { return "Home" }
+            let name = (startFolder as NSString).lastPathComponent
+            return name.isEmpty || name == "/" ? "/" : name
+        }
+    }
+
+    /// The folder an SFTP place opens in. Empty means home; "~/x" and
+    /// relative paths are under home.
+    static func resolve(startFolder: String?, home: String) -> String {
+        guard let folder = startFolder?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !folder.isEmpty, folder != "~" else {
+            return home
+        }
+        if folder.hasPrefix("~/") {
+            return join(home, String(folder.dropFirst(2)))
+        }
+        return folder.hasPrefix("/") ? folder : join(home, folder)
+    }
+
+    private static func join(_ folder: String, _ name: String) -> String {
+        folder.hasSuffix("/") ? folder + name : folder + "/" + name
+    }
+
+    var systemImage: String {
+        switch self {
+        case .share: "externaldrive.connected.to.line.below"
+        case .sftp(let startFolder): startFolder == nil ? "house" : "folder"
+        }
+    }
+
+    var subtitle: String? {
+        switch self {
+        case .share(let share): share.label == nil ? nil : share.name
+        case .sftp(let startFolder): startFolder.map { "\($0) over SFTP" } ?? "Home folder over SFTP"
+        }
     }
 }

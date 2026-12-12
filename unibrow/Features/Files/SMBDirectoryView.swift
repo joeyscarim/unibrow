@@ -8,6 +8,7 @@ struct SMBDirectoryDestination: Hashable {
 struct SMBDirectoryView: View {
     @EnvironmentObject private var smbStore: SMBStore
     @Environment(\.appTheme) private var theme
+    @Environment(\.filesRootPath) private var rootPath
 
     let path: String
     let title: String
@@ -356,9 +357,9 @@ struct SMBDirectoryView: View {
             .animation(.easeInOut(duration: 0.15), value: isFull)
     }
 
-    /// The gallery button shows in subfolders (not the share's top level) that have photos or videos.
+    /// The gallery button shows in subfolders (not the place's top level) that have photos or videos.
     private var showsGalleryButton: Bool {
-        guard isContentReady, path != "/", !path.isEmpty else { return false }
+        guard isContentReady, path != "/", path != rootPath, !path.isEmpty else { return false }
         return directoryItems.contains { item in
             !item.isDirectory && (smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name))
         }

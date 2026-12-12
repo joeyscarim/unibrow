@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Files tab: machines with file sharing. A machine with one share opens
-/// straight into it; with several, it lists them first.
+/// The Files tab: machines with file sharing or SSH. A machine with one place
+/// (a share, or its SSH home folder over SFTP) opens straight into it; with
+/// several, it lists them first.
 struct FilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var smbStore: SMBStore
@@ -20,7 +21,7 @@ struct FilesView: View {
                     ContentUnavailableView {
                         Label("No Machines", systemImage: "externaldrive.badge.questionmark")
                     } description: {
-                        Text("Tap + to add a computer or NAS with file sharing (SMB).")
+                        Text("Tap + to add a computer or NAS with file sharing (SMB) or SSH.")
                     }
                 } else {
                     Section {
@@ -56,15 +57,15 @@ struct FilesView: View {
                     missingMachine
                 }
             }
-            .navigationDestination(for: FilesPlace.self) { place in
-                if let machine = machinesStore.machine(withID: place.machineID),
-                   let share = machine.smb?.shares.first(where: { $0.id == place.shareID }) {
-                    ConnectionFilesView(machine: machine, share: share)
+            .navigationDestination(for: FilesPlace.self) { route in
+                if let machine = machinesStore.machine(withID: route.machineID),
+                   let place = machine.place(withID: route.placeID) {
+                    ConnectionFilesView(machine: machine, place: place)
                         .environment(\.filesNavigateToDepth) { depth in
-                            // The stack is [places?, share, folder, folder, ...],
+                            // The stack is [places?, place, folder, folder, ...],
                             // so a folder at `depth` sits at position
                             // stackOffset + depth + 1.
-                            let extra = navigationPath.count - (place.stackOffset + depth + 1)
+                            let extra = navigationPath.count - (route.stackOffset + depth + 1)
                             if extra > 0 {
                                 navigationPath.removeLast(extra)
                             }
@@ -95,11 +96,12 @@ struct FilesView: View {
         }
     }
 
-    /// One share opens straight in; several show the list of places first.
+    /// One place opens straight in; several show the list of places first.
     @ViewBuilder
     private func machineLink(_ machine: Machine) -> some View {
-        if let shares = machine.smb?.shares, shares.count == 1, let share = shares.first {
-            NavigationLink(value: FilesPlace(machineID: machine.id, shareID: share.id, stackOffset: 0)) {
+        let places = machine.places
+        if places.count == 1, let place = places.first {
+            NavigationLink(value: FilesPlace(machineID: machine.id, placeID: machine.placeID(of: place), stackOffset: 0)) {
                 FilesMachineRow(machine: machine)
             }
         } else {
@@ -119,10 +121,11 @@ struct FilesMachineRoute: Hashable {
     let machineID: UUID
 }
 
-/// One share of a machine, opened in Files.
+/// One place on a machine (a share, or SFTP), opened in Files.
 struct FilesPlace: Hashable {
     let machineID: UUID
-    let shareID: UUID
+    /// `Machine.placeID(of:)`.
+    let placeID: String
     /// How many screens sit before this one in the Files stack (1 when it was
     /// opened from the machine's list of places).
     let stackOffset: Int
@@ -149,40 +152,58 @@ private struct FilesMachineRow: View {
     }
 
     private var subtitle: String {
-        let shares = machine.smb?.shares ?? []
-        if shares.count == 1, let share = shares.first {
-            return "\(machine.host)/\(share.name)"
+        let places = machine.places
+        if places.count == 1, let place = places.first {
+            switch place {
+            case .share(let share): return "\(machine.host)/\(share.name)"
+            case .sftp: return machine.displayAddress
+            }
         }
-        return "\(machine.host) · \(shares.count) shares"
+        return "\(machine.host) · \(places.count) places"
     }
 }
 
-/// The places on one machine: each SMB share.
+/// The places on one machine: each SMB share, then SFTP.
 private struct FilesPlacesView: View {
     let machine: Machine
 
     var body: some View {
         List {
-            Section("Shares") {
-                ForEach(machine.smb?.shares ?? []) { share in
-                    NavigationLink(value: FilesPlace(machineID: machine.id, shareID: share.id, stackOffset: 1)) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(share.displayName)
-                                if share.label != nil {
-                                    Text(share.name)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: "externaldrive.connected.to.line.below")
-                        }
-                    }
+            let places = machine.places
+            let shares = places.filter { if case .share = $0 { true } else { false } }
+            let sftp = places.filter { if case .sftp = $0 { true } else { false } }
+
+            if !shares.isEmpty {
+                Section("Shares") {
+                    ForEach(shares, id: \.self) { placeRow($0) }
+                }
+            }
+            if !sftp.isEmpty {
+                Section {
+                    ForEach(sftp, id: \.self) { placeRow($0) }
+                } header: {
+                    Text("SSH")
                 }
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(machine.name)
+    }
+
+    private func placeRow(_ place: MachinePlace) -> some View {
+        NavigationLink(value: FilesPlace(machineID: machine.id, placeID: machine.placeID(of: place), stackOffset: 1)) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(place.title)
+                    if let subtitle = place.subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: place.systemImage)
+            }
+        }
     }
 }

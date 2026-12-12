@@ -32,6 +32,7 @@ struct MachineFormView: View {
     @State private var sshPort = String(SSHService.defaultPort)
     @State private var sshUsername = ""
     @State private var sshPassword = ""
+    @State private var sshStartFolder = ""
 
     @State private var showInFiles = true
     @State private var showInTerminal = true
@@ -47,7 +48,7 @@ struct MachineFormView: View {
         case name, host
         case smbUsername, smbPassword
         case share(UUID), shareLabel(UUID)
-        case sshPort, sshUsername, sshPassword
+        case sshPort, sshUsername, sshPassword, sshStartFolder
     }
 
     struct ShareDraft: Identifiable, Equatable {
@@ -84,6 +85,7 @@ struct MachineFormView: View {
                 _sshEnabled = State(initialValue: true)
                 _sshPort = State(initialValue: String(ssh.port))
                 _sshUsername = State(initialValue: ssh.username)
+                _sshStartFolder = State(initialValue: ssh.startFolder ?? "")
             }
         } else {
             _smbEnabled = State(initialValue: preset == .smb)
@@ -314,6 +316,14 @@ struct MachineFormView: View {
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
 
+                LabeledContent("Files Start In") {
+                    TextField("Home folder", text: $sshStartFolder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                        .focused($focusedField, equals: .sshStartFolder)
+                }
+
                 if smbEnabled, !trimmed(smbUsername).isEmpty, trimmed(sshUsername).isEmpty {
                     Button("Use the File Sharing Login") {
                         sshUsername = smbUsername
@@ -334,10 +344,10 @@ struct MachineFormView: View {
                 )
             }
         } header: {
-            Text("Terminal")
+            Text("Terminal and SFTP")
         } footer: {
             if sshEnabled {
-                Text("SSH opens a terminal, and lets Send To copy files to this machine.")
+                Text("SSH opens a terminal, browses this machine in Files over SFTP, and lets Send To copy files to it. Files starts in your home folder unless you enter another, like /mnt/media or ~/Movies.")
             }
         }
     }
@@ -346,9 +356,7 @@ struct MachineFormView: View {
     private var showInSection: some View {
         if smbEnabled || sshEnabled {
             Section {
-                if smbEnabled {
-                    Toggle("Files", isOn: $showInFiles)
-                }
+                Toggle("Files", isOn: $showInFiles)
                 if sshEnabled {
                     Toggle("Terminal", isOn: $showInTerminal)
                 }
@@ -512,7 +520,7 @@ struct MachineFormView: View {
             ssh = SSHService(
                 port: parsedPort,
                 username: trimmed(sshUsername),
-                startFolder: machineToEdit?.ssh?.startFolder,
+                startFolder: trimmed(sshStartFolder).isEmpty ? nil : trimmed(sshStartFolder),
                 legacyPasswordAccount: machineToEdit?.ssh?.legacyPasswordAccount
             )
         }

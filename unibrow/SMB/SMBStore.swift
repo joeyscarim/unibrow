@@ -18,7 +18,13 @@ final class SMBStore: ObservableObject {
     /// The connected server. Everything Files does goes through this, so it
     /// works the same over SMB or SFTP.
     private var fileSystem: (any RemoteFileSystem)?
-    private(set) var activeConnectionID: UUID?
+    /// Which place is open: a share's ID, or an SFTP place's (see `FilesPlace`).
+    private(set) var activePlaceID: String?
+    /// Where the open place starts: "/" for a share, a folder such as
+    /// "/home/joey" over SFTP.
+    private(set) var rootPath = "/"
+    /// The SSH connection behind an SFTP place, closed on disconnect.
+    private var sftpSession: SFTPSession?
     private var activeThumbnailCacheNamespace = "" {
         didSet { thumbnails.namespace = activeThumbnailCacheNamespace }
     }
@@ -46,7 +52,7 @@ final class SMBStore: ObservableObject {
     }
 
     func connect(using savedConnection: SavedConnection, password: String) async throws {
-        if isActiveConnection(savedConnection) {
+        if isActive(placeID: savedConnection.id.uuidString) {
             return
         }
 
@@ -63,13 +69,34 @@ final class SMBStore: ObservableObject {
         )
 
         try await connect(connection)
-        activeConnectionID = savedConnection.id
+        activePlaceID = savedConnection.id.uuidString
         activeThumbnailCacheNamespace = savedConnection.id.uuidString
         thumbnails.ensureCacheDirectory()
     }
 
-    func isActiveConnection(_ connection: SavedConnection) -> Bool {
-        isConnected && activeConnectionID == connection.id
+    func isActive(placeID: String) -> Bool {
+        isConnected && activePlaceID == placeID
+    }
+
+    /// Browses over SFTP using a session that has already connected. The store
+    /// owns the session from here and closes it on disconnect.
+    func attach(sftpSession session: SFTPSession, placeID: String, rootPath: String) async throws {
+        await disconnect()
+        guard let newFileSystem = session.fileSystem else {
+            session.disconnect()
+            throw SMBStoreError.notConnected
+        }
+
+        sftpSession = session
+        fileSystem = newFileSystem
+        thumbnails.attach(fileSystem: newFileSystem)
+        isConnected = true
+        self.rootPath = rootPath
+        currentPath = rootPath
+        connectionSummary = session.connection.displayAddress
+        activePlaceID = placeID
+        activeThumbnailCacheNamespace = placeID
+        thumbnails.ensureCacheDirectory()
     }
 
     func connect(_ connection: SMBConnection) async throws {
@@ -113,6 +140,7 @@ final class SMBStore: ObservableObject {
         fileSystem = newFileSystem
         thumbnails.attach(fileSystem: newFileSystem)
         isConnected = true
+        rootPath = "/"
         currentPath = "/"
         connectionSummary = "\(cleanedHost)/\(cleanedShare)"
 
@@ -124,9 +152,12 @@ final class SMBStore: ObservableObject {
     func disconnect() async {
         let fileSystemToClose = fileSystem
         fileSystem = nil
+        let sessionToClose = sftpSession
+        sftpSession = nil
         isConnected = false
-        activeConnectionID = nil
+        activePlaceID = nil
         activeThumbnailCacheNamespace = ""
+        rootPath = "/"
         currentPath = "/"
         connectionSummary = ""
         items = []
@@ -135,6 +166,7 @@ final class SMBStore: ObservableObject {
         loadingFolderCountPaths.removeAll()
 
         await fileSystemToClose?.close()
+        sessionToClose?.disconnect()
     }
 
     func loadDirectory(path: String) async throws {
@@ -214,7 +246,7 @@ final class SMBStore: ObservableObject {
     }
 
     func goUp() async throws {
-        guard currentPath != "/" else { return }
+        guard currentPath != "/", currentPath != rootPath else { return }
 
         let normalized = currentPath.hasSuffix("/") ? String(currentPath.dropLast()) : currentPath
         let parent = (normalized as NSString).deletingLastPathComponent
