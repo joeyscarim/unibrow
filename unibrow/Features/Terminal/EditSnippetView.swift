@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EditSnippetView: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.dismiss) private var dismiss
 
     private let snippetToEdit: SSHSnippet?
@@ -10,6 +11,7 @@ struct EditSnippetView: View {
     @State private var command: String
     @State private var runImmediately: Bool
     @State private var folderID: UUID?
+    @State private var machineID: UUID?
 
     @FocusState private var focusedField: Field?
 
@@ -18,13 +20,28 @@ struct EditSnippetView: View {
         case command
     }
 
-    /// - Parameter folderID: For a new snippet, the folder it starts in.
-    init(snippetToEdit: SSHSnippet? = nil, folderID: UUID? = nil) {
+    /// - Parameters:
+    ///   - folderID: For a new snippet, the folder it starts in.
+    ///   - machineID: For a new snippet, the machine it starts limited to (nil for all).
+    init(snippetToEdit: SSHSnippet? = nil, folderID: UUID? = nil, machineID: UUID? = nil) {
         self.snippetToEdit = snippetToEdit
         _name = State(initialValue: snippetToEdit?.name ?? "")
         _command = State(initialValue: snippetToEdit?.command ?? "")
         _runImmediately = State(initialValue: snippetToEdit?.runImmediately ?? true)
         _folderID = State(initialValue: snippetToEdit?.folderID ?? folderID)
+        _machineID = State(initialValue: snippetToEdit == nil ? machineID : snippetToEdit?.machineID)
+    }
+
+    /// Machines a snippet can be limited to: the ones that open in Terminal, plus
+    /// the one it's already limited to if that machine no longer does.
+    private var machineChoices: [Machine] {
+        machinesStore.machines.filter { $0.appearsInTerminal || $0.id == machineID }
+    }
+
+    /// The snippet is limited to a machine that has since been deleted.
+    private var machineIsMissing: Bool {
+        guard let machineID else { return false }
+        return machinesStore.machine(withID: machineID) == nil
     }
 
     private var isEditing: Bool {
@@ -64,8 +81,18 @@ struct EditSnippetView: View {
                      : "Tapping the snippet types the command without pressing Return, so you can edit it first.")
             }
 
-            if !snippetsStore.folders.isEmpty {
-                Section {
+            Section {
+                Picker("Show On", selection: $machineID) {
+                    Text("All Machines").tag(UUID?.none)
+                    ForEach(machineChoices) { machine in
+                        Text(machine.name).tag(UUID?.some(machine.id))
+                    }
+                    if machineIsMissing {
+                        Text("Deleted Machine").tag(machineID)
+                    }
+                }
+
+                if !snippetsStore.folders.isEmpty {
                     Picker("Folder", selection: $folderID) {
                         Text("None").tag(UUID?.none)
                         ForEach(snippetsStore.folders) { folder in
@@ -73,6 +100,10 @@ struct EditSnippetView: View {
                         }
                     }
                 }
+            } footer: {
+                Text(machineID == nil
+                     ? "Shows in the snippets panel of every machine's terminal."
+                     : "Shows only in this machine's terminal.")
             }
         }
         .navigationTitle(isEditing ? "Edit Snippet" : "New Snippet")
@@ -104,7 +135,8 @@ struct EditSnippetView: View {
             // Keep interior newlines for multi-line snippets; trim only the ends.
             command: trimmedCommand,
             runImmediately: runImmediately,
-            folderID: folderID
+            folderID: folderID,
+            machineID: machineID
         )
 
         if isEditing {
@@ -121,5 +153,6 @@ struct EditSnippetView: View {
     NavigationStack {
         EditSnippetView()
             .environmentObject(SSHSnippetsStore())
+            .environmentObject(MachinesStore())
     }
 }

@@ -15,6 +15,9 @@ struct SnippetPanel: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
 
+    /// The machine this terminal is connected to: the panel shows its snippets
+    /// and the ones for every machine.
+    let machineID: UUID
     let actions: SnippetPanelActions
 
     @State private var openFolderID: UUID?
@@ -93,8 +96,8 @@ struct SnippetPanel: View {
 
     @ViewBuilder
     private var content: some View {
-        let folders = openFolderID == nil ? snippetsStore.folders : []
-        let snippets = snippetsStore.snippets(in: openFolderID)
+        let folders = openFolderID == nil ? snippetsStore.folders(onMachine: machineID) : []
+        let snippets = snippetsStore.snippets(in: openFolderID, onMachine: machineID)
 
         if folders.isEmpty && snippets.isEmpty {
             emptyState
@@ -141,7 +144,7 @@ struct SnippetPanel: View {
 
                 Spacer()
 
-                Text("\(snippetsStore.snippets(in: folder.id).count)")
+                Text("\(snippetsStore.snippets(in: folder.id, onMachine: machineID).count)")
                     .foregroundStyle(theme.terminalForeground.opacity(0.6))
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))

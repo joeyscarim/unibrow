@@ -26,6 +26,20 @@ final class SSHSnippetsStore: ObservableObject {
         snippets.filter { $0.folderID == folderID }
     }
 
+    /// The snippets in a folder that show on one machine: its own plus the ones for every machine.
+    func snippets(in folderID: UUID?, onMachine machineID: UUID) -> [SSHSnippet] {
+        snippets.filter { $0.folderID == folderID && $0.shows(onMachine: machineID) }
+    }
+
+    /// The folders to list on one machine. A folder whose snippets all belong to
+    /// other machines is hidden; an empty folder still shows so it can be filled.
+    func folders(onMachine machineID: UUID) -> [SnippetFolder] {
+        folders.filter { folder in
+            let contents = snippets(in: folder.id)
+            return contents.isEmpty || contents.contains { $0.shows(onMachine: machineID) }
+        }
+    }
+
     func add(_ snippet: SSHSnippet) {
         snippets.append(snippet)
     }

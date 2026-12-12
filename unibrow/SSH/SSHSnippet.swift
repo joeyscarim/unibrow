@@ -10,13 +10,29 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
     var runImmediately: Bool
     /// The folder this snippet lives in, or nil for the top level.
     var folderID: UUID?
+    /// The one machine this snippet shows on, or nil to show on every machine.
+    /// Optional so snippets saved before this existed still decode (as "all").
+    var machineID: UUID?
 
-    init(id: UUID = UUID(), name: String, command: String, runImmediately: Bool = true, folderID: UUID? = nil) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        command: String,
+        runImmediately: Bool = true,
+        folderID: UUID? = nil,
+        machineID: UUID? = nil
+    ) {
         self.id = id
         self.name = name
         self.command = command
         self.runImmediately = runImmediately
         self.folderID = folderID
+        self.machineID = machineID
+    }
+
+    /// Whether the snippet belongs in the panel of the terminal for this machine.
+    func shows(onMachine id: UUID) -> Bool {
+        machineID == nil || machineID == id
     }
 
     var displayName: String {

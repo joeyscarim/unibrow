@@ -100,9 +100,10 @@ struct SSHSessionView: View {
         )
         let store = snippetsStore
         let theme = theme
+        let machineID = session.connection.id
         keyboard.makeSnippetPanel = {
             AnyView(
-                SnippetPanel(actions: actions)
+                SnippetPanel(machineID: machineID, actions: actions)
                     .environmentObject(store)
                     .environment(\.appTheme, theme)
                     .tint(theme.accent)
@@ -203,5 +204,6 @@ private struct SnippetSheets: ViewModifier {
             )
         )
         .environmentObject(SSHSnippetsStore())
+        .environmentObject(MachinesStore())
     }
 }

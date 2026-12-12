@@ -11,12 +11,7 @@ struct TaggedAddressLine: View {
         HStack(spacing: 6) {
             HStack(spacing: 4) {
                 ForEach(tags, id: \.self) { tag in
-                    Text(tag)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(.quaternary, in: Capsule())
+                    CapsuleTag(text: tag)
                 }
             }
             .fixedSize()
@@ -29,5 +24,20 @@ struct TaggedAddressLine: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
+    }
+}
+
+/// A small grey capsule label, e.g. "SSH" or "All Machines".
+struct CapsuleTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(.quaternary, in: Capsule())
     }
 }
