@@ -87,6 +87,41 @@ opening one each. When it drops, both reconnect together.
 SMB is usually faster on a home network, especially for scrubbing video. SFTP
 needs no setup beyond SSH and is always encrypted.
 
+## Future services (e.g. Jellyfin)
+
+Anything a computer serves on a port is another service on that machine, next
+to SMB and SSH. Jellyfin running in Docker on Bazzite is reachable at the
+machine's address plus a port (`bazzite.local:8096`), so it goes inside the
+Bazzite machine rather than being a machine of its own:
+
+```
+Machine "Bazzite"
+├─ addresses: bazzite.local, 100.x.y.z (Tailscale)
+├─ ssh: ✓
+├─ smb: —
+└─ jellyfin: port 8096, signed in as joey   (optional full URL override)
+```
+
+- It shares the machine's addresses, so switching between home and Tailscale
+  covers it too.
+- The Machines tab shows its status beside the others (SSH ✓, Jellyfin ✗), so
+  "the container is down" looks different from "the machine is off".
+- It's only its own machine when it isn't on one of yours (a friend's server,
+  or one behind a domain): a machine with just a Jellyfin service. The URL
+  override covers Jellyfin at home reached through a domain.
+- Jellyfin browses a library (posters, seasons, continue watching), not
+  folders, so it gets its own intent tab: **Files · Terminal · Library ·
+  Machines · Settings**, which is the five tabs iOS shows before "More".
+  Machines with Jellyfin appear there, with the same show-in toggle.
+- Playback reuses the existing players; Jellyfin streams over plain HTTP.
+- With SSH on the same machine: a **Restart container** button when Jellyfin
+  is down but SSH is up (`docker restart jellyfin`), and **Show in Files** for
+  a movie, using a per-machine path mapping from the container's paths
+  (`/media/movies`) to the host's (`/home/bazzite/movies`).
+
+The same pattern fits other services running in Docker (Home Assistant, Plex,
+a web dashboard).
+
 ## Shared file-system layer
 
 One protocol both SMB and SFTP implement, so browsing and transfers don't care
