@@ -111,7 +111,6 @@ private struct MachineRow: View {
         MachineRowLabel(
             icon: machine.displayIcon,
             name: machine.name,
-            address: machine.host,
             detail: openIn
         ) {
             ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)

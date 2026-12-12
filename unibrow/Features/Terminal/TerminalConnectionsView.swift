@@ -35,8 +35,7 @@ struct TerminalConnectionsView: View {
                                 NavigationLink(value: connection) {
                                     MachineRowLabel(
                                         icon: machine.displayIcon,
-                                        name: machine.name,
-                                        address: connection.displayAddress
+                                        name: machine.name
                                     ) {
                                         ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
                                         MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")

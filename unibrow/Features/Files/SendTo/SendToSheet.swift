@@ -163,8 +163,7 @@ struct SendToSheet: View {
                         NavigationLink(value: SendToRoute(connection: connection, folder: nil)) {
                             MachineRowLabel(
                                 icon: connection.displayIcon,
-                                name: connection.name,
-                                address: connection.displayAddress
+                                name: connection.name
                             ) {
                                 ConnectionLocationBadge(host: connection.host, setting: connection.location ?? .automatic)
                                 if let machine = machinesStore.machine(withID: connection.id) {

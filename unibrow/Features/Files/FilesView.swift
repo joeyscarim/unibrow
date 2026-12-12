@@ -127,7 +127,7 @@ private struct FilesMachineRow: View {
     let machine: Machine
 
     var body: some View {
-        MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
+        MachineRowLabel(icon: machine.displayIcon, name: machine.name) {
             ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
             // How Files reaches this machine, SSH's first like the Machines tab.
             if hasSFTP {
@@ -146,17 +146,6 @@ private struct FilesMachineRow: View {
 
     private var hasShares: Bool {
         machine.places.contains { if case .share = $0 { true } else { false } }
-    }
-
-    private var subtitle: String {
-        let places = machine.places
-        if places.count == 1, let place = places.first {
-            switch place {
-            case .share(let share): return "\(machine.host)/\(share.name)"
-            case .sftp: return machine.displayAddress
-            }
-        }
-        return "\(machine.host) · \(places.count) places"
     }
 }
 
