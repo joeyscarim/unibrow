@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// One choice in the App Icon picker: an icon for each theme, plus limited
-/// edition extras.
+/// One choice in the App Icon picker: an icon for each theme, the Cyclops
+/// icons, and limited edition extras.
 struct AppIconOption: Identifiable {
     let name: String
     /// Asset name suffix: the icon is `AppIcon-<key>` and its picker preview `AppIconPreview-<key>`.
@@ -24,17 +24,21 @@ struct AppIconOption: Identifiable {
         )
     }
 
-    /// Seasonal and one-off extras, in their own section.
-    static let limitedEdition: [AppIconOption] = [
-        AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
-        AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
+    /// The Cyclops and his variations.
+    static let cyclops: [AppIconOption] = [
         AppIconOption(name: "Cyclops", key: "Cyclops", alternateIconName: "AppIcon-Cyclops"),
         AppIconOption(name: "Santaclops", key: "Santaclops", alternateIconName: "AppIcon-Santaclops"),
     ]
+
+    /// Seasonal and one-off extras.
+    static let limitedEdition: [AppIconOption] = [
+        AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
+        AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
+    ]
 }
 
-/// Settings → Appearance → App Icon: a grid of the themed icons, then the
-/// limited edition ones.
+/// Settings → Appearance → App Icon: grids of the logo icons (one per theme),
+/// the Cyclops icons, then the limited edition ones.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
@@ -49,7 +53,13 @@ struct AppIconSection: View {
         Section {
             iconGrid(AppIconOption.themed)
         } header: {
-            Text("App Icon")
+            Text("Logo Icons")
+        }
+
+        Section {
+            iconGrid(AppIconOption.cyclops)
+        } header: {
+            Text("Cyclops Icons")
         }
 
         Section {
