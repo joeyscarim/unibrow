@@ -27,7 +27,7 @@ The app has a plain-language version of this page at Settings → About → Secu
 
 The terminal, SFTP browsing in Files, and Copy To use SSH via [Citadel](https://github.com/orlandos-nl/Citadel). SSH is always encrypted.
 
-- **Host keys** are trusted on first use: the first connection to a `host:port` shows the server's key fingerprint to accept. Accepted keys are kept in UserDefaults (`ssh_known_hosts`; they're public). A changed key shows a warning, and the app connects only if you choose **Trust New Key**.
+- **Host keys** are trusted on first use: the first connection to a `host:port` shows the server's key fingerprint to accept. Accepted keys are kept in UserDefaults (`ssh_known_hosts`; they're public). A changed key shows a warning, and the app connects only if you choose **Trust New Key**. Settings → Terminal → Known Hosts lists each trusted key with its fingerprint and the command to check it on the machine, and can forget one or all of them.
 - **One connection per machine** is shared by Terminal, Files and Copy To, and closes 20 seconds after the last one stops using it.
 
 ### Status checks
@@ -192,6 +192,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrow/Security/KeychainService.swift` | SMB password Keychain access |
 | `unibrow/SMB/SMBStore.swift` | SMB connection, encryption flag, cache handling |
 | `unibrow/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
+| `unibrow/Features/Settings/KnownHostsView.swift` | Known Hosts list: fingerprints, forgetting keys |
 | `unibrow/Features/Files/SendTo/DirectTransferScripts.swift` | The scripts behind direct copying |
 | `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
 | `unibrow/SMB/SavedConnection.swift` | Per-connection `useEncryption` preference |

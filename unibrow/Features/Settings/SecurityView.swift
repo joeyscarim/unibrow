@@ -16,7 +16,7 @@ struct SecurityView: View {
             Section("Connections") {
                 SecurityRow(
                     title: "SSH and SFTP",
-                    detail: "Always encrypted. The first time you connect to a machine, you're shown its key to trust; if that key ever changes, you're warned before anything is sent.",
+                    detail: "Always encrypted. The first time you connect to a machine, you're shown its key to trust; if that key ever changes, you're warned before anything is sent. Settings → Terminal → Known Hosts lists the keys you've trusted.",
                     systemImage: "apple.terminal"
                 )
                 SecurityRow(

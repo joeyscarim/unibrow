@@ -18,12 +18,32 @@ nonisolated enum SSHKnownHostsStore {
         UserDefaults.standard.set(keys, forKey: storageKey)
     }
 
+    /// Forgets one host's key, so the next connection asks again as if it were new.
+    static func forget(host: String, port: Int) {
+        var keys = allKeys()
+        keys[entryKey(host: host, port: port)] = nil
+        UserDefaults.standard.set(keys, forKey: storageKey)
+    }
+
     static func removeAll() {
         UserDefaults.standard.removeObject(forKey: storageKey)
     }
 
     static var count: Int {
         allKeys().count
+    }
+
+    /// Every trusted key, sorted by address then port.
+    static func all() -> [SSHKnownHost] {
+        allKeys()
+            .compactMap { entry, key in
+                guard let (host, port) = parseEntryKey(entry) else { return nil }
+                return SSHKnownHost(host: host, port: port, openSSHKey: key)
+            }
+            .sorted {
+                $0.host.localizedStandardCompare($1.host) == .orderedAscending
+                    || ($0.host == $1.host && $0.port < $1.port)
+            }
     }
 
     /// OpenSSH-style fingerprint, e.g. `SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8`.
@@ -44,8 +64,64 @@ nonisolated enum SSHKnownHostsStore {
         "[\(host.lowercased())]:\(port)"
     }
 
+    /// Reads `[host]:port` back. The host can hold colons (IPv6), so split at
+    /// the last `]:`.
+    private static func parseEntryKey(_ entry: String) -> (String, Int)? {
+        guard entry.hasPrefix("["),
+              let close = entry.range(of: "]:", options: .backwards),
+              let port = Int(entry[close.upperBound...]) else {
+            return nil
+        }
+        let host = String(entry[entry.index(after: entry.startIndex)..<close.lowerBound])
+        return host.isEmpty ? nil : (host, port)
+    }
+
     private static func allKeys() -> [String: String] {
         UserDefaults.standard.dictionary(forKey: storageKey) as? [String: String] ?? [:]
+    }
+}
+
+/// One trusted host key, for Settings → Terminal → Known Hosts.
+nonisolated struct SSHKnownHost: Identifiable, Hashable, Sendable {
+    let host: String
+    let port: Int
+    let openSSHKey: String
+
+    var id: String { "[\(host)]:\(port)" }
+
+    /// e.g. `nas.local`, or `nas.local:2222` off the usual port.
+    @MainActor var address: String {
+        port == SavedSSHConnection.defaultPort ? host : "\(host):\(port)"
+    }
+
+    var keyType: String {
+        SSHKnownHostsStore.keyType(ofOpenSSHKey: openSSHKey)
+    }
+
+    var fingerprint: String {
+        SSHKnownHostsStore.fingerprint(ofOpenSSHKey: openSSHKey)
+    }
+
+    /// Short name for the key type, e.g. "ED25519".
+    var keyTypeName: String {
+        switch keyType {
+        case "ssh-ed25519": "ED25519"
+        case "ssh-rsa", "rsa-sha2-256", "rsa-sha2-512": "RSA"
+        case let type where type.hasPrefix("ecdsa-sha2-"): "ECDSA"
+        default: keyType
+        }
+    }
+
+    /// The command that prints this fingerprint on the machine itself, to
+    /// compare against.
+    var checkCommand: String {
+        let file = switch keyTypeName {
+        case "ED25519": "ssh_host_ed25519_key.pub"
+        case "RSA": "ssh_host_rsa_key.pub"
+        case "ECDSA": "ssh_host_ecdsa_key.pub"
+        default: "ssh_host_*_key.pub"
+        }
+        return "ssh-keygen -lf /etc/ssh/\(file)"
     }
 }
 
