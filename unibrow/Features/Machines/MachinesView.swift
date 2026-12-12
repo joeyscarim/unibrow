@@ -5,7 +5,7 @@ import SwiftUI
 /// Files and Terminal list the same machines.
 struct MachinesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
-    @StateObject private var status = MachineStatusStore()
+    @EnvironmentObject private var status: MachineStatusStore
     @State private var editing: MachineSheet?
     @State private var machineToDelete: Machine?
 
@@ -28,7 +28,7 @@ struct MachinesView: View {
                             Button {
                                 editing = .edit(machine)
                             } label: {
-                                MachineRow(machine: machine, status: status)
+                                MachineRow(machine: machine)
                             }
                             .tint(.primary)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -105,7 +105,6 @@ enum MachineSheet: Identifiable {
 
 private struct MachineRow: View {
     let machine: Machine
-    @ObservedObject var status: MachineStatusStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
 
     var body: some View {
@@ -119,18 +118,11 @@ private struct MachineRow: View {
                 .padding(.trailing, 2)
 
             if machine.ssh != nil {
-                ServiceStatusLabel(
-                    title: "SSH",
-                    // A connection open right now beats a check from earlier.
-                    reachability: sshPool.isConnected(machine.id) ? .online : status.status(of: machine, .ssh)
-                )
-                .padding(.trailing, 4)
+                MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
+                    .padding(.trailing, 4)
             }
             if machine.smb != nil {
-                ServiceStatusLabel(
-                    title: shareSummary,
-                    reachability: status.status(of: machine, .smb)
-                )
+                MachineServiceStatus(machine: machine, service: .smb, title: shareSummary)
             }
         }
     }
@@ -152,46 +144,3 @@ private struct MachineRow: View {
     }
 }
 
-private struct ServiceStatusLabel: View {
-    let title: String
-    let reachability: MachineStatusStore.Reachability?
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Group {
-                if reachability == .checking {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 8, height: 8)
-                }
-            }
-            .frame(width: 10, height: 10)
-
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(accessibilityStatus)")
-    }
-
-    private var color: Color {
-        switch reachability {
-        case .online: .green
-        case .offline: .red
-        case .checking, nil: .gray
-        }
-    }
-
-    private var accessibilityStatus: String {
-        switch reachability {
-        case .online: "online"
-        case .offline: "not responding"
-        case .checking: "checking"
-        case nil: "unknown"
-        }
-    }
-}

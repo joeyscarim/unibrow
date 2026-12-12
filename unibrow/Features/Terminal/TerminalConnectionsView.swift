@@ -4,6 +4,7 @@ import SwiftUI
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
+    @EnvironmentObject private var machineStatus: MachineStatusStore
     @Environment(\.appTheme) private var appTheme
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
@@ -37,7 +38,9 @@ struct TerminalConnectionsView: View {
                                         name: machine.name,
                                         address: connection.displayAddress
                                     ) {
-                                        ConnectionTags(host: machine.host, setting: machine.locationSetting, tags: ["SSH"])
+                                        ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                                            .padding(.trailing, 2)
+                                        MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
                                     }
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -53,6 +56,13 @@ struct TerminalConnectionsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            // All machines, not just these: the checks are shared with the other tabs.
+            .refreshable {
+                await machineStatus.refresh(machinesStore.machines)
+            }
+            .task(id: machinesStore.machines) {
+                await machineStatus.refresh(machinesStore.machines)
+            }
             .navigationTitle("Terminal")
             .navigationDestination(for: SavedSSHConnection.self) { connection in
                 let theme = terminalTheme(forMachineID: connection.id)

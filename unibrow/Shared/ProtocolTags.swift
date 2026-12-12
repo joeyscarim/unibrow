@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The row every machine list uses, on three lines: the name, the address, then
-/// a line of labels (where it is and how it connects, or whether it's up).
+/// a line of labels (the Local/Remote icon, then each service with its status).
 /// An optional detail line goes under them.
 struct MachineRowLabel<Labels: View>: View {
     let icon: ConnectionIcon
@@ -46,27 +46,6 @@ struct MachineRowLabel<Labels: View>: View {
     }
 }
 
-/// The labels line for Files, Terminal and Send To: the Local/Remote icon,
-/// then a tag for each way of connecting, e.g. "⌂ SFTP SMB".
-struct ConnectionTags: View {
-    let host: String
-    var setting: ConnectionLocationSetting = .automatic
-    let tags: [String]
-
-    var body: some View {
-        ConnectionLocationBadge(host: host, setting: setting)
-
-        HStack(spacing: 4) {
-            ForEach(tags, id: \.self) { tag in
-                CapsuleTag(text: tag)
-            }
-        }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Connects over \(tags.joined(separator: " and "))")
-    }
-}
-
 /// A small grey capsule label, e.g. "SSH" or "All Machines".
 struct CapsuleTag: View {
     let text: String
@@ -79,5 +58,70 @@ struct CapsuleTag: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .background(.quaternary, in: Capsule())
+    }
+}
+
+/// A dot and a name, e.g. "● SSH": green when the service answered the last
+/// check, red when it didn't, grey while checking.
+struct ServiceStatusLabel: View {
+    let title: String
+    let reachability: MachineStatusStore.Reachability?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Group {
+                if reachability == .checking {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 8, height: 8)
+                }
+            }
+            .frame(width: 10, height: 10)
+
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(accessibilityStatus)")
+    }
+
+    private var color: Color {
+        switch reachability {
+        case .online: .green
+        case .offline: .red
+        case .checking, nil: .gray
+        }
+    }
+
+    private var accessibilityStatus: String {
+        switch reachability {
+        case .online: "online"
+        case .offline: "not responding"
+        case .checking: "checking"
+        case nil: "unknown"
+        }
+    }
+}
+
+/// One of a machine's services with its status from the shared checks
+/// (`MachineStatusStore`). An SSH connection that's open right now counts as
+/// online, whatever the last check said.
+struct MachineServiceStatus: View {
+    let machine: Machine
+    let service: MachineStatusStore.Service
+    let title: String
+
+    @EnvironmentObject private var status: MachineStatusStore
+    @EnvironmentObject private var sshPool: SSHConnectionPool
+
+    var body: some View {
+        ServiceStatusLabel(
+            title: title,
+            reachability: service == .ssh && sshPool.isConnected(machine.id) ? .online : status.status(of: machine, service)
+        )
     }
 }

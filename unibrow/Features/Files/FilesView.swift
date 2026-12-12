@@ -6,6 +6,7 @@ import SwiftUI
 struct FilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var smbStore: SMBStore
+    @EnvironmentObject private var machineStatus: MachineStatusStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
 
@@ -38,6 +39,13 @@ struct FilesView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            // All machines, not just these: the checks are shared with the other tabs.
+            .refreshable {
+                await machineStatus.refresh(machinesStore.machines)
+            }
+            .task(id: machinesStore.machines) {
+                await machineStatus.refresh(machinesStore.machines)
+            }
             .navigationTitle("Files")
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
@@ -120,17 +128,25 @@ private struct FilesMachineRow: View {
 
     var body: some View {
         MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
-            ConnectionTags(host: machine.host, setting: machine.locationSetting, tags: protocols)
+            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                .padding(.trailing, 2)
+            // How Files reaches this machine, SSH's first like the Machines tab.
+            if hasSFTP {
+                MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
+                    .padding(.trailing, 4)
+            }
+            if hasShares {
+                MachineServiceStatus(machine: machine, service: .smb, title: "SMB")
+            }
         }
     }
 
-    /// How Files reaches this machine, SSH's first like the Machines tab.
-    private var protocols: [String] {
-        let places = machine.places
-        var names: [String] = []
-        if places.contains(where: { if case .sftp = $0 { true } else { false } }) { names.append("SFTP") }
-        if places.contains(where: { if case .share = $0 { true } else { false } }) { names.append("SMB") }
-        return names
+    private var hasSFTP: Bool {
+        machine.places.contains { if case .sftp = $0 { true } else { false } }
+    }
+
+    private var hasShares: Bool {
+        machine.places.contains { if case .share = $0 { true } else { false } }
     }
 
     private var subtitle: String {

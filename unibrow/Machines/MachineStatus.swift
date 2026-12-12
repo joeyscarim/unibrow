@@ -3,8 +3,9 @@ import Foundation
 import Network
 import os
 
-/// Whether each machine's services answer, for the Machines tab. It only
-/// checks that the port accepts a connection; it doesn't sign in.
+/// Whether each machine's services answer, for the Files, Terminal and
+/// Machines lists. It only checks that the port accepts a connection; it
+/// doesn't sign in. One store for the app, so every tab shows the same answer.
 @MainActor
 final class MachineStatusStore: ObservableObject {
     enum Service: Hashable {

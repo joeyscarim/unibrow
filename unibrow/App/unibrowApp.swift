@@ -12,6 +12,8 @@ struct unibrowApp: App {
     @StateObject private var sshSnippetsStore = SSHSnippetsStore()
     /// One SSH connection per machine, shared by Terminal, Files and Send To.
     @StateObject private var sshPool = SSHConnectionPool()
+    /// Which machines' services answer, shown in Files, Terminal and Machines.
+    @StateObject private var machineStatus = MachineStatusStore()
     @AppStorage(AppTheme.storageKey) private var themeID = AppTheme.default.rawValue
     @AppStorage(AppAppearance.storageKey) private var appearanceID = AppAppearance.system.rawValue
 
@@ -32,6 +34,7 @@ struct unibrowApp: App {
                 .environmentObject(machinesStore)
                 .environmentObject(sshSnippetsStore)
                 .environmentObject(sshPool)
+                .environmentObject(machineStatus)
                 .environment(\.appTheme, theme)
                 .tint(theme.accent)
                 .preferredColorScheme(appearance.colorScheme)
