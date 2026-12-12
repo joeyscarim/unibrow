@@ -5,6 +5,7 @@ struct SSHSessionView: View {
     @StateObject private var keyboard = TerminalKeyboardController()
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
+    private var terminalPreferences = StoredTerminalPreferences()
 
     @State private var newSnippet: NewSnippetRequest?
     @State private var snippetToEdit: SSHSnippet?
@@ -34,7 +35,12 @@ struct SSHSessionView: View {
     }
 
     private var terminal: some View {
-        SSHTerminalSurface(session: session, keyboard: keyboard, theme: theme)
+        SSHTerminalSurface(
+            session: session,
+            keyboard: keyboard,
+            theme: theme,
+            preferences: terminalPreferences.value
+        )
             // Breathing room around the text; the backdrop fills it with the terminal color.
             .padding(.horizontal, 6)
             .padding(.top, 4)

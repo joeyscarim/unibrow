@@ -98,11 +98,6 @@ private struct RoadmapArea: Identifiable {
         ]),
         RoadmapArea(title: "Terminal", items: [
             RoadmapItem(
-                title: "Terminal Settings",
-                detail: "Font size and other options for the terminal.",
-                systemImage: "textformat.size"
-            ),
-            RoadmapItem(
                 title: "Mosh",
                 detail: "Shell sessions that survive flaky networks and switching between Wi-Fi and cellular.",
                 systemImage: "antenna.radiowaves.left.and.right"

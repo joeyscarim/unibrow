@@ -8,6 +8,7 @@ struct SSHTerminalSurface: UIViewRepresentable {
     let session: SSHSession
     let keyboard: TerminalKeyboardController
     let theme: AppTheme
+    let preferences: TerminalPreferences
 
     func makeCoordinator() -> Coordinator {
         Coordinator(session: session)
@@ -16,13 +17,14 @@ struct SSHTerminalSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> TerminalView {
         let terminalView = keyboard.makeTerminalView()
         terminalView.terminalDelegate = context.coordinator
-        terminalView.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         // UIViews default to stretching their last drawing to fit a new size until
         // they redraw, which made the text visibly stretch as the keyboard opened or
         // closed. Pin it to the top-left so a resize never scales the text.
         terminalView.contentMode = .topLeft
         apply(theme, to: terminalView)
         context.coordinator.appliedTheme = theme
+        apply(preferences, to: terminalView, previous: nil)
+        context.coordinator.appliedPreferences = preferences
 
         session.onOutput = { [weak terminalView] bytes in
             terminalView?.feed(byteArray: bytes)
@@ -36,9 +38,30 @@ struct SSHTerminalSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ terminalView: TerminalView, context: Context) {
-        guard context.coordinator.appliedTheme != theme else { return }
-        context.coordinator.appliedTheme = theme
-        apply(theme, to: terminalView)
+        if context.coordinator.appliedPreferences != preferences {
+            apply(preferences, to: terminalView, previous: context.coordinator.appliedPreferences)
+            context.coordinator.appliedPreferences = preferences
+        }
+        if context.coordinator.appliedTheme != theme {
+            context.coordinator.appliedTheme = theme
+            apply(theme, to: terminalView)
+        }
+    }
+
+    /// Applies only what changed, so an unrelated change doesn't reset the font
+    /// (which clears the selection and resizes) or undo a cursor the remote app set.
+    private func apply(_ preferences: TerminalPreferences, to terminalView: TerminalView, previous: TerminalPreferences?) {
+        if previous?.font != preferences.font {
+            terminalView.font = preferences.font
+        }
+        if previous?.cursorStyle != preferences.cursorStyle {
+            terminalView.setCursorStyle(preferences.cursorStyle)
+        }
+        if previous?.scrollback != preferences.scrollback {
+            terminalView.changeScrollback(preferences.scrollback)
+        }
+        terminalView.bellStyle = preferences.bell.bellStyle
+        terminalView.copyOnSelect = preferences.copyOnSelect ? .clipboard : .off
     }
 
     private func apply(_ theme: AppTheme, to terminalView: TerminalView) {
@@ -74,6 +97,7 @@ struct SSHTerminalSurface: UIViewRepresentable {
     final class Coordinator: NSObject, TerminalViewDelegate {
         let session: SSHSession
         var appliedTheme: AppTheme?
+        var appliedPreferences: TerminalPreferences?
 
         init(session: SSHSession) {
             self.session = session
