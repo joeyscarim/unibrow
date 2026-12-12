@@ -1,5 +1,4 @@
 import Foundation
-import AMSMB2
 import UIKit
 import Combine
 
@@ -16,7 +15,9 @@ final class SMBStore: ObservableObject {
     /// rather than this store, so thumbnails arriving don't redraw whole folders.
     let thumbnails = ThumbnailLoader()
 
-    private var client: SMB2Manager?
+    /// The connected server. Everything Files does goes through this, so it
+    /// works the same over SMB or SFTP.
+    private var fileSystem: (any RemoteFileSystem)?
     private(set) var activeConnectionID: UUID?
     private var activeThumbnailCacheNamespace = "" {
         didSet { thumbnails.namespace = activeThumbnailCacheNamespace }
@@ -102,23 +103,18 @@ final class SMBStore: ObservableObject {
             persistence: .forSession
         )
 
-        guard let newClient = SMB2Manager(url: serverURL, credential: credential) else {
-            throw SMBStoreError.couldNotCreateClient
-        }
-
         isLoading = true
         defer { isLoading = false }
 
-        try await newClient.connectShare(name: cleanedShare, encrypted: connection.useEncryption)
-
-        client = newClient
-        thumbnails.attach(
-            client: newClient,
+        let newFileSystem = try await SMBFileSystem.connect(
             serverURL: serverURL,
             credential: credential,
             share: cleanedShare,
             encrypted: connection.useEncryption
         )
+
+        fileSystem = newFileSystem
+        thumbnails.attach(fileSystem: newFileSystem)
         isConnected = true
         currentPath = "/"
         connectionSummary = "\(cleanedHost)/\(cleanedShare)"
@@ -129,8 +125,8 @@ final class SMBStore: ObservableObject {
     }
 
     func disconnect() async {
-        let clientToDisconnect = client
-        client = nil
+        let fileSystemToClose = fileSystem
+        fileSystem = nil
         isConnected = false
         activeConnectionID = nil
         activeThumbnailCacheNamespace = ""
@@ -141,12 +137,7 @@ final class SMBStore: ObservableObject {
         folderItemCounts = [:]
         loadingFolderCountPaths.removeAll()
 
-        if let clientToDisconnect {
-            do {
-                try await clientToDisconnect.disconnectShare(gracefully: true)
-            } catch {
-            }
-        }
+        await fileSystemToClose?.close()
     }
 
     func loadDirectory(path: String) async throws {
@@ -156,12 +147,12 @@ final class SMBStore: ObservableObject {
     }
 
     func directoryItems(at path: String) async throws -> [SMBItem] {
-        guard let client else {
+        guard let fileSystem else {
             throw SMBStoreError.notConnected
         }
 
-        let results = try await client.contentsOfDirectory(atPath: path)
-        return Self.mapDirectoryResults(results, hideHiddenFiles: hideHiddenFiles)
+        let entries = try await fileSystem.contentsOfDirectory(at: path)
+        return Self.items(from: entries, hideHiddenFiles: hideHiddenFiles)
     }
 
     func folderItemCountLabel(for path: String) -> String? {
@@ -173,7 +164,7 @@ final class SMBStore: ObservableObject {
         guard item.isDirectory else { return }
         guard folderItemCounts[item.path] == nil else { return }
         guard !loadingFolderCountPaths.contains(item.path) else { return }
-        guard client != nil else { return }
+        guard fileSystem != nil else { return }
 
         loadingFolderCountPaths.insert(item.path)
         defer { loadingFolderCountPaths.remove(item.path) }
@@ -195,48 +186,29 @@ final class SMBStore: ObservableObject {
         }
     }
 
-    private static func mapDirectoryResults(
-        _ results: [[URLResourceKey: Any]],
-        hideHiddenFiles: Bool
-    ) -> [SMBItem] {
-        results.compactMap { entry in
-            guard let name = entry[.nameKey] as? String,
-                  let entryPath = entry[.pathKey] as? String,
-                  let resourceType = entry[.fileResourceTypeKey] as? URLFileResourceType
-            else {
-                return nil
+    private static func items(from entries: [RemoteFileEntry], hideHiddenFiles: Bool) -> [SMBItem] {
+        entries
+            .filter { entry in
+                guard entry.name != ".", entry.name != ".." else { return false }
+                return !hideHiddenFiles || (!entry.name.hasPrefix(".") && !entry.isHidden)
             }
-
-            if name == "." || name == ".." {
-                return nil
+            .map { entry in
+                SMBItem(
+                    id: entry.path,
+                    name: entry.name,
+                    path: entry.path,
+                    isDirectory: entry.isDirectory,
+                    size: entry.size,
+                    modificationDate: entry.modificationDate,
+                    creationDate: entry.creationDate
+                )
             }
-
-            if hideHiddenFiles {
-                if name.hasPrefix(".") {
-                    return nil
+            .sorted { lhs, rhs in
+                if lhs.isDirectory != rhs.isDirectory {
+                    return lhs.isDirectory && !rhs.isDirectory
                 }
-
-                if let isHidden = entry[.isHiddenKey] as? Bool, isHidden {
-                    return nil
-                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
-
-            return SMBItem(
-                id: entryPath,
-                name: name,
-                path: entryPath,
-                isDirectory: resourceType == .directory,
-                size: entry[.fileSizeKey] as? Int64,
-                modificationDate: entry[.contentModificationDateKey] as? Date,
-                creationDate: entry[.creationDateKey] as? Date
-            )
-        }
-        .sorted { lhs, rhs in
-            if lhs.isDirectory != rhs.isDirectory {
-                return lhs.isDirectory && !rhs.isDirectory
-            }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }
     }
 
     func open(_ item: SMBItem) async throws {
@@ -255,38 +227,38 @@ final class SMBStore: ObservableObject {
     }
 
     func loadFileData(path: String) async throws -> Data {
-        guard let client else {
+        guard let fileSystem else {
             throw SMBStoreError.notConnected
         }
 
-        return try await client.contents(atPath: path)
+        return try await fileSystem.readAll(path)
     }
 
     /// Reads part of a file, e.g. a chunk to send elsewhere.
     func readFile(_ item: SMBItem, range: Range<Int64>) async throws -> Data {
-        guard let client else {
+        guard let fileSystem else {
             throw SMBStoreError.notConnected
         }
-        return try await client.contents(atPath: item.path, range: range)
+        return try await fileSystem.read(item.path, range: range)
     }
 
     /// Feeds Apple's player the video straight off the share.
-    func makeVideoResourceLoader(for item: SMBItem) throws -> SMBAssetResourceLoader {
-        guard let client else {
+    func makeVideoResourceLoader(for item: SMBItem) throws -> RemoteAssetResourceLoader {
+        guard let fileSystem else {
             throw SMBStoreError.notConnected
         }
         let path = item.path
-        return SMBAssetResourceLoader(fileName: item.name, fileSize: item.size ?? 0, configuration: .playback) { range in
-            try await client.contents(atPath: path, range: range)
+        return RemoteAssetResourceLoader(fileName: item.name, fileSize: item.size ?? 0, configuration: .playback) { range in
+            try await fileSystem.read(path, range: range)
         }
     }
 
     /// A stream that reads the video straight off the share for VLC to play.
-    func makeVideoStream(for item: SMBItem) throws -> SMBFileInputStream {
-        guard let client else {
+    func makeVideoStream(for item: SMBItem) throws -> RemoteFileInputStream {
+        guard let fileSystem else {
             throw SMBStoreError.notConnected
         }
-        return SMBFileInputStream(client: client, path: item.path, fileSize: item.size ?? 0)
+        return RemoteFileInputStream(fileSystem: fileSystem, path: item.path, fileSize: item.size ?? 0)
     }
 
     func isImageFile(_ name: String) -> Bool {

@@ -3,16 +3,6 @@ import Combine
 import Citadel
 import NIOCore
 
-/// A file or folder on an SFTP server.
-struct RemoteEntry: Identifiable, Hashable, Sendable {
-    let name: String
-    let path: String
-    let isDirectory: Bool
-    let size: UInt64?
-
-    var id: String { path }
-}
-
 /// An SFTP connection (file access over SSH) to one saved SSH connection, used
 /// to browse for a destination and upload files. Uses the same host-key trust
 /// flow as the terminal.
@@ -34,6 +24,8 @@ final class SFTPSession: ObservableObject {
 
     private var client: SSHClient?
     private(set) var sftp: SFTPClient?
+    /// The same connection for browsing, shared with the Files code.
+    private(set) var fileSystem: SFTPFileSystem?
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
     /// The connection attempt in progress. The session owns it rather than the
     /// screen, so a view update or leaving the screen can't strand it halfway.
@@ -78,6 +70,7 @@ final class SFTPSession: ObservableObject {
 
             self.client = client
             self.sftp = sftp
+            self.fileSystem = SFTPFileSystem(sftp: sftp)
             homePath = home
             state = .connected
         } catch {
@@ -93,10 +86,13 @@ final class SFTPSession: ObservableObject {
         resolveHostKey(trusted: false)
         let sftp = sftp
         let client = client
+        let fileSystem = fileSystem
         self.sftp = nil
         self.client = nil
+        self.fileSystem = nil
         state = .idle
         Task {
+            await fileSystem?.close()
             try? await sftp?.close()
             try? await client?.close()
         }
@@ -104,22 +100,10 @@ final class SFTPSession: ObservableObject {
 
     // MARK: - Files
 
-    func list(_ path: String, hidingHiddenFiles: Bool) async throws -> [RemoteEntry] {
-        let sftp = try requireSFTP()
-        let names = try await sftp.listDirectory(atPath: path)
-
-        return names
-            .flatMap(\.components)
-            .filter { $0.filename != "." && $0.filename != ".." }
-            .filter { !hidingHiddenFiles || !$0.filename.hasPrefix(".") }
-            .map { component in
-                RemoteEntry(
-                    name: component.filename,
-                    path: Self.join(path, component.filename),
-                    isDirectory: Self.isDirectoryLike(component),
-                    size: component.attributes.size
-                )
-            }
+    func list(_ path: String, hidingHiddenFiles: Bool) async throws -> [RemoteFileEntry] {
+        guard let fileSystem else { throw SFTPSessionError.notConnected }
+        return try await fileSystem.contentsOfDirectory(at: path)
+            .filter { !hidingHiddenFiles || !$0.name.hasPrefix(".") }
             .sorted { lhs, rhs in
                 if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                 return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -154,16 +138,7 @@ final class SFTPSession: ObservableObject {
     }
 
     static func join(_ folder: String, _ name: String) -> String {
-        folder.hasSuffix("/") ? folder + name : folder + "/" + name
-    }
-
-    /// Folders, plus symlinks (often to folders) so they can be opened.
-    private static func isDirectoryLike(_ component: SFTPPathComponent) -> Bool {
-        if let permissions = component.attributes.permissions {
-            let type = permissions & 0o170000
-            return type == 0o040000 || type == 0o120000
-        }
-        return component.longname.hasPrefix("d") || component.longname.hasPrefix("l")
+        SFTPFileSystem.join(folder, name)
     }
 
     // MARK: - Host key approval

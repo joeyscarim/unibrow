@@ -1,19 +1,19 @@
 import AVFoundation
 import UniformTypeIdentifiers
 
-/// Lets AVFoundation read a video straight off the SMB share, fetching only the
-/// byte ranges it asks for. The asset gets a made-up `unibrow-smb://` URL, so
-/// AVFoundation asks this loader for each range it wants, and the loader reads
-/// it over the app's SMB connection (same login and encryption setting as
-/// browsing). Nothing is written to disk.
+/// Lets AVFoundation read a video straight off the server (SMB or SFTP),
+/// fetching only the byte ranges it asks for. The asset gets a made-up
+/// `unibrow-remote://` URL, so AVFoundation asks this loader for each range it
+/// wants, and the loader reads it over the app's connection (same login and
+/// encryption as browsing). Nothing is written to disk.
 ///
 /// Used both for thumbnails (usually just the file's index plus one keyframe)
 /// and for playback in Apple's player. Bytes are read in fixed-size blocks, and
 /// recent blocks are kept, since AVFoundation often asks for overlapping ranges.
 /// Two requests for the same block share one read.
-nonisolated final class SMBAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+nonisolated final class RemoteAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     struct Configuration: Sendable {
-        /// Bytes per SMB read. Data goes to AVFoundation after each block, so
+        /// Bytes per network read. Data goes to AVFoundation after each block, so
         /// playback can start before a large request finishes.
         var blockSize: Int64
         /// Blocks kept in memory; the least recently used go first.
@@ -28,17 +28,17 @@ nonisolated final class SMBAssetResourceLoader: NSObject, AVAssetResourceLoaderD
         static let playback = Configuration(blockSize: 1024 * 1024, maxCachedBlocks: 16, maxBytesRead: nil)
     }
 
-    /// Reads one byte range of the file (an SMB read in the app).
+    /// Reads one byte range of the file.
     typealias RangeReader = @Sendable (Range<Int64>) async throws -> Data
 
-    private static let scheme = "unibrow-smb"
+    private static let scheme = "unibrow-remote"
 
     private let configuration: Configuration
     private let readRange: RangeReader
     private let fileSize: Int64
     private let contentType: String
     private let fileExtension: String
-    private let queue = DispatchQueue(label: "unibrow.smb-asset-loader")
+    private let queue = DispatchQueue(label: "unibrow.remote-asset-loader")
 
     private let lock = NSLock()
     private var blocks: [Int64: Data] = [:]
@@ -204,8 +204,8 @@ nonisolated final class SMBAssetResourceLoader: NSObject, AVAssetResourceLoaderD
             return task
         }
 
-        // An SMB read can't be interrupted; a cancelled request notices once
-        // this block arrives (at most one block late).
+        // A read in progress finishes even if its request is cancelled; the
+        // request notices once this block arrives (at most one block late).
         let result = await task.result
         lock.withLock {
             if case .success(let data) = result, !isInvalidated, blocks[index] == nil {

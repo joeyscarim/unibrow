@@ -1,11 +1,10 @@
-import AMSMB2
 import CoreGraphics
 import Foundation
 import VLCKit
 
 /// Grabs one frame from a video with VLC, for formats AVFoundation can't read
 /// (WebM, MKV, AVI, …). The video streams off the share through the same
-/// `SMBFileInputStream` playback uses, with small reads and no read-ahead.
+/// `RemoteFileInputStream` playback uses, with small reads and no read-ahead.
 ///
 /// VLC stretches the frame to whatever box it's asked for, so the video is
 /// parsed first to learn its shape, and the box is sized to match.
@@ -18,7 +17,7 @@ final class VLCFrameGrabber: NSObject, VLCMediaThumbnailerDelegate, VLCMediaDele
 
     /// A frame about a second in, fitted within `maxPixelSize` on its longest side.
     static func frame(
-        client: SMB2Manager,
+        fileSystem: any RemoteFileSystem,
         path: String,
         fileSize: Int64,
         maxPixelSize: Int
@@ -28,8 +27,8 @@ final class VLCFrameGrabber: NSObject, VLCMediaThumbnailerDelegate, VLCMediaDele
         // fetched chunks, so the grab doesn't re-read what parsing already did.
         let chunks = SharedChunks()
         func makeMedia() throws -> VLCMedia {
-            let stream = SMBFileInputStream(
-                client: client,
+            let stream = RemoteFileInputStream(
+                fileSystem: fileSystem,
                 path: path,
                 fileSize: fileSize,
                 chunkSize: 512 * 1024,

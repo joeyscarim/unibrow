@@ -1,17 +1,16 @@
 import Foundation
-import AMSMB2
 
-/// A seekable input stream that reads a file off the SMB share a chunk at a
-/// time, so VLC can start playing right away instead of waiting for the whole
-/// file to download.
+/// A seekable input stream that reads a file off the server (SMB or SFTP) a
+/// chunk at a time, so VLC can start playing right away instead of waiting for
+/// the whole file to download.
 ///
-/// Reads go through the app's own SMB connection, so they use the same login
-/// and encryption setting as browsing. Chunks are only kept in memory; nothing
-/// is written to disk.
+/// Reads go through the app's own connection, so they use the same login and
+/// encryption as browsing. Chunks are only kept in memory; nothing is written
+/// to disk.
 ///
 /// VLC calls `read` and the seek property from its own input thread and expects
-/// them to block, so each read waits on a semaphore for the async SMB read.
-nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
+/// them to block, so each read waits on a semaphore for the async network read.
+nonisolated final class RemoteFileInputStream: InputStream, @unchecked Sendable {
     private let chunkSize: Int64
     /// How many chunks past the current one to fetch in the background.
     private let readAheadChunks: Int64
@@ -19,7 +18,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     private static let maxCachedChunks = 8
     private static let readTimeout: DispatchTimeInterval = .seconds(30)
 
-    private let client: SMB2Manager
+    private let fileSystem: any RemoteFileSystem
     private let path: String
     private let fileSize: Int64
     private let sharedChunks: SharedChunks?
@@ -35,9 +34,9 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     /// VLC only keeps an unretained pointer to the stream, and it calls `close`
     /// from its own thread some time after playback is stopped. The stream holds
     /// itself from `open` to `close` so it's still alive when that happens.
-    private var keepAlive: SMBFileInputStream?
+    private var keepAlive: RemoteFileInputStream?
 
-    /// One in-flight SMB read that any number of readers can wait on.
+    /// One in-flight network read that any number of readers can wait on.
     private final class PendingChunk: @unchecked Sendable {
         let done = DispatchSemaphore(value: 0)
         var result: Result<Data, Error>?
@@ -47,14 +46,14 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     /// The defaults suit playback. Grabbing a single frame for a thumbnail wants
     /// small chunks and no read-ahead, so it doesn't pull megabytes it won't use.
     init(
-        client: SMB2Manager,
+        fileSystem: any RemoteFileSystem,
         path: String,
         fileSize: Int64,
         chunkSize: Int64 = 2 * 1024 * 1024,
         readAheadChunks: Int64 = 2,
         sharedChunks: SharedChunks? = nil
     ) {
-        self.client = client
+        self.fileSystem = fileSystem
         self.sharedChunks = sharedChunks
         self.path = path
         self.fileSize = fileSize > 0 ? fileSize : .max
@@ -75,7 +74,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     }
 
     override func close() {
-        let (toCancel, released): ([PendingChunk], SMBFileInputStream?) = lock.withLock {
+        let (toCancel, released): ([PendingChunk], RemoteFileInputStream?) = lock.withLock {
             status = .closed
             isCancelled = true
             chunks.removeAll()
@@ -174,7 +173,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         return count
     }
 
-    /// Returns a cached chunk, or starts (or joins) its SMB read and waits for it.
+    /// Returns a cached chunk, or starts (or joins) its network read and waits for it.
     private func loadChunk(_ index: Int64) throws -> Data {
         let (cached, waiter): (Data?, PendingChunk?) = lock.withLock {
             if let data = chunks[index] {
@@ -184,17 +183,17 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         }
 
         if let cached { return cached }
-        guard let waiter else { throw SMBStreamTimeoutError() }
+        guard let waiter else { throw StreamTimeoutError() }
 
         // Wait in short slices so a cancel (the player closing) is noticed quickly.
         let deadline = DispatchTime.now() + Self.readTimeout
         while waiter.done.wait(timeout: .now() + .milliseconds(200)) == .timedOut {
             if lock.withLock({ isCancelled }) { throw CancellationError() }
-            if DispatchTime.now() >= deadline { throw SMBStreamTimeoutError() }
+            if DispatchTime.now() >= deadline { throw StreamTimeoutError() }
         }
         // Pass the signal on so anyone else waiting on this chunk wakes too.
         waiter.done.signal()
-        return try (waiter.result ?? .failure(SMBStreamTimeoutError())).get()
+        return try (waiter.result ?? .failure(StreamTimeoutError())).get()
     }
 
     private func prefetch(after index: Int64) {
@@ -218,14 +217,14 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         }
     }
 
-    /// Starts an SMB read for a chunk. Must be called with `lock` held.
+    /// Starts a network read for a chunk. Must be called with `lock` held.
     private func startFetch(_ index: Int64) -> PendingChunk {
         let pendingChunk = PendingChunk()
         pending[index] = pendingChunk
 
         let lower = index * chunkSize
         let upper = min(lower + chunkSize, fileSize)
-        let client = client
+        let fileSystem = fileSystem
         let path = path
         let sharedChunks = sharedChunks
 
@@ -235,7 +234,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
                 result = .success(shared)
             } else {
                 do {
-                    let data = try await client.contents(atPath: path, range: lower..<upper)
+                    let data = try await fileSystem.read(path, range: lower..<upper)
                     sharedChunks?[index] = data
                     result = .success(data)
                 } catch {
@@ -274,7 +273,7 @@ nonisolated final class SharedChunks: @unchecked Sendable {
     }
 }
 
-/// The SMB server didn't answer a read in time.
-nonisolated struct SMBStreamTimeoutError: LocalizedError {
+/// The server didn't answer a read in time.
+nonisolated struct StreamTimeoutError: LocalizedError {
     var errorDescription: String? { "The server took too long to send the video." }
 }

@@ -1,5 +1,4 @@
 import AVFoundation
-import AMSMB2
 import ImageIO
 import UIKit
 
@@ -141,13 +140,13 @@ nonisolated enum ThumbnailRenderer {
     /// Grabs a frame about a second in, reading only the bytes AVFoundation asks
     /// for, and writes it to the disk cache.
     static func makeVideoThumbnail(
-        client: SMB2Manager,
+        fileSystem: any RemoteFileSystem,
         path: String,
         fileSize: Int64,
         cacheURL: URL
     ) async throws -> UIImage {
-        let loader = SMBAssetResourceLoader(fileName: path, fileSize: fileSize, configuration: .thumbnail) { range in
-            try await client.contents(atPath: path, range: range)
+        let loader = RemoteAssetResourceLoader(fileName: path, fileSize: fileSize, configuration: .thumbnail) { range in
+            try await fileSystem.read(path, range: range)
         }
         defer { loader.invalidate() }
 

@@ -1,6 +1,6 @@
 # Plan: Machines
 
-Status: agreed, not started. "Send to…" (SMB → SFTP through the phone) is
+Status: in progress. Step 1 (shared file-system layer) is done. "Send to…" (SMB → SFTP through the phone) is
 being built first on top of the current separate Files and Terminal lists, and
 is meant to carry over to this model unchanged.
 
@@ -175,7 +175,9 @@ protocol RemoteFileSystem {
 
 ## Order of work
 
-1. Shared `RemoteFileSystem` layer (SMB + SFTP), with Files browsing on top.
+1. ✓ Shared `RemoteFileSystem` layer (SMB + SFTP), with Files browsing on top.
+   `unibrow/RemoteFiles/`: browsing, thumbnails, both players and Send To's
+   SFTP listing all go through it.
 2. Machine model, storage, Keychain re-keying and migration.
 3. Machines tab plus the machine form. Files and Terminal read from it.
 4. Files shows each machine's places (SMB shares and SFTP Home folder).

@@ -1,13 +1,14 @@
-import AMSMB2
 import Foundation
 import UIKit
 
-/// Makes, caches and hands out photo and video thumbnails for the connected share.
+/// Makes, caches and hands out photo and video thumbnails for the connected
+/// server (SMB or SFTP).
 ///
-/// - Downloads run over their own small pool of SMB connections, because one
-///   AMSMB2 connection only has one request in flight at a time. This also keeps
-///   thumbnails from slowing down browsing and video playback, which use the
-///   main connection.
+/// - Downloads run alongside browsing. For SMB that's a small pool of extra
+///   connections, because one AMSMB2 connection only has one request in flight
+///   at a time; this also keeps thumbnails from slowing down browsing and video
+///   playback, which use the main connection. SFTP handles requests in
+///   parallel on one connection, so it shares it.
 /// - On-screen tiles go first. When a tile scrolls away its request is dropped,
 ///   including a download already under way.
 /// - Tiles a little past the visible area are prefetched at low priority.
@@ -15,7 +16,7 @@ import UIKit
 /// - Videos read only the bytes AVFoundation needs for one frame.
 @MainActor
 final class ThumbnailLoader {
-    /// Extra SMB connections (and so parallel downloads) used for thumbnails.
+    /// Thumbnails made at once (and, for SMB, extra connections opened).
     static let connectionCount = 3
 
     /// Enough to hold a JPEG's whole EXIF header (and its embedded preview).
@@ -30,10 +31,10 @@ final class ThumbnailLoader {
         }
     }
 
-    private var mainClient: SMB2Manager?
+    private var mainFileSystem: (any RemoteFileSystem)?
     /// Thumbnail connections by limiter slot. A slot without one (still
-    /// connecting, or refused by the server) falls back to the main connection.
-    private var poolClients: [Int: SMB2Manager] = [:]
+    /// connecting, refused by the server, or not needed) uses the main one.
+    private var poolFileSystems: [Int: any RemoteFileSystem] = [:]
     /// Bumped on every connect and disconnect so late results from the old
     /// connection are ignored.
     private var generation = 0
@@ -71,32 +72,24 @@ final class ThumbnailLoader {
 
     // MARK: - Connection
 
-    /// Starts using `client`, and opens the extra thumbnail connections in the background.
-    func attach(
-        client: SMB2Manager,
-        serverURL: URL,
-        credential: URLCredential,
-        share: String,
-        encrypted: Bool
-    ) {
+    /// Starts using `fileSystem`, and opens any extra thumbnail connections in
+    /// the background.
+    func attach(fileSystem: any RemoteFileSystem) {
         detach()
-        mainClient = client
+        mainFileSystem = fileSystem
         let currentGeneration = generation
 
         for slot in 0..<Self.connectionCount {
             Task { [weak self] in
-                guard let extra = SMB2Manager(url: serverURL, credential: credential) else { return }
-                do {
-                    try await extra.connectShare(name: share, encrypted: encrypted)
-                } catch {
-                    return
-                }
+                guard let extra = try? await fileSystem.makeParallelConnection(),
+                      extra !== fileSystem
+                else { return }
 
                 guard let self, self.generation == currentGeneration else {
-                    try? await extra.disconnectShare(gracefully: false)
+                    await extra.close()
                     return
                 }
-                self.poolClients[slot] = extra
+                self.poolFileSystems[slot] = extra
             }
         }
     }
@@ -106,15 +99,15 @@ final class ThumbnailLoader {
         cancelAllLoads()
         resetEntries()
 
-        let pool = Array(poolClients.values)
-        poolClients.removeAll()
-        mainClient = nil
+        let pool = Array(poolFileSystems.values)
+        poolFileSystems.removeAll()
+        mainFileSystem = nil
         limiter = ThumbnailLoadLimiter(slots: Self.connectionCount)
 
         if !pool.isEmpty {
             Task.detached {
-                for client in pool {
-                    try? await client.disconnectShare(gracefully: false)
+                for fileSystem in pool {
+                    await fileSystem.close()
                 }
             }
         }
@@ -165,7 +158,7 @@ final class ThumbnailLoader {
             return
         }
 
-        guard mainClient != nil else { return }
+        guard mainFileSystem != nil else { return }
 
         let key = entry.key
         let load = activeLoad(for: key) ?? startLoad(item, entry: entry)
@@ -190,7 +183,7 @@ final class ThumbnailLoader {
     /// Starts low-priority loads for the media around `index` (normally the tile
     /// that just appeared), and drops prefetches that are now out of range.
     func prefetch(around index: Int, in items: [SMBItem], ahead: Int, behind: Int) {
-        guard mainClient != nil, items.indices.contains(index) else { return }
+        guard mainFileSystem != nil, items.indices.contains(index) else { return }
 
         let lower = max(0, index - behind)
         let upper = min(items.count - 1, index + ahead)
@@ -312,17 +305,17 @@ final class ThumbnailLoader {
 
     private func generate(_ item: SMBItem, entry: ThumbnailEntry, slot: Int, cacheURL: URL) async {
         let startGeneration = generation
-        var client = poolClients[slot] ?? mainClient
+        var fileSystem = poolFileSystems[slot] ?? mainFileSystem
 
         // Retry once on the main connection if a thumbnail connection failed
         // (the server may have dropped an idle session).
         for attempt in 0..<2 {
-            guard let currentClient = client else { return }
+            guard let current = fileSystem else { return }
 
             do {
                 let image = MediaFileTypes.isImage(item.name)
-                    ? try await makePhotoThumbnail(item, entry: entry, client: currentClient, cacheURL: cacheURL)
-                    : try await makeVideoThumbnail(item, client: currentClient, cacheURL: cacheURL)
+                    ? try await makePhotoThumbnail(item, entry: entry, fileSystem: current, cacheURL: cacheURL)
+                    : try await makeVideoThumbnail(item, fileSystem: current, cacheURL: cacheURL)
 
                 guard generation == startGeneration else { return }
                 finish(entry, with: image)
@@ -332,11 +325,11 @@ final class ThumbnailLoader {
                     return
                 }
 
-                if attempt == 0, currentClient !== mainClient, error.isConnectionFailure {
-                    if poolClients[slot] === currentClient {
-                        poolClients[slot] = nil
+                if attempt == 0, current !== mainFileSystem, error.isConnectionFailure {
+                    if poolFileSystems[slot] === current {
+                        poolFileSystems[slot] = nil
                     }
-                    client = mainClient
+                    fileSystem = mainFileSystem
                     continue
                 }
 
@@ -349,7 +342,7 @@ final class ThumbnailLoader {
     private func makePhotoThumbnail(
         _ item: SMBItem,
         entry: ThumbnailEntry,
-        client: SMB2Manager,
+        fileSystem: any RemoteFileSystem,
         cacheURL: URL
     ) async throws -> UIImage {
         let size = item.size ?? 0
@@ -365,7 +358,7 @@ final class ThumbnailLoader {
            entry.image == nil {
             // Grab the header first and show its embedded preview right away, then
             // fetch the rest (without re-reading the header) for the sharp version.
-            data = try await Self.download(client: client, path: item.path, range: 0..<Self.previewByteCount)
+            data = try await fileSystem.read(item.path, range: 0..<Self.previewByteCount)
 
             if let preview = await ThumbnailRenderer.embeddedPreview(from: data),
                entry.image == nil,
@@ -374,13 +367,13 @@ final class ThumbnailLoader {
                 entry.isPreview = true
             }
 
-            let rest = try await Self.download(client: client, path: item.path, range: Int64(data.count)..<size)
+            let rest = try await fileSystem.read(item.path, range: Int64(data.count)..<size)
             data.append(rest)
         } else if size > 0 {
-            data = try await Self.download(client: client, path: item.path, range: 0..<size)
+            data = try await fileSystem.read(item.path, range: 0..<size)
         } else {
             // Size unknown: read up to the limit.
-            data = try await Self.download(client: client, path: item.path, range: 0..<Self.imageMaxBytes)
+            data = try await fileSystem.read(item.path, range: 0..<Self.imageMaxBytes)
         }
 
         // Decoding a partial JPEG "succeeds" with the missing rows left gray.
@@ -394,11 +387,10 @@ final class ThumbnailLoader {
         return image
     }
 
-    private func makeVideoThumbnail(_ item: SMBItem, client: SMB2Manager, cacheURL: URL) async throws -> UIImage {
+    private func makeVideoThumbnail(_ item: SMBItem, fileSystem: any RemoteFileSystem, cacheURL: URL) async throws -> UIImage {
         var size = item.size ?? 0
         if size <= 0 {
-            let attributes = try await client.attributesOfItem(atPath: item.path)
-            size = (attributes[.fileSizeKey] as? Int64) ?? 0
+            size = try await fileSystem.size(of: item.path)
         }
         guard size > 0 else {
             throw SMBStoreError.thumbnailGenerationFailed
@@ -409,7 +401,7 @@ final class ThumbnailLoader {
         if MediaFileTypes.avFoundationVideoExtensions.contains(MediaFileTypes.fileExtension(item.name)) {
             do {
                 return try await ThumbnailRenderer.makeVideoThumbnail(
-                    client: client,
+                    fileSystem: fileSystem,
                     path: item.path,
                     fileSize: size,
                     cacheURL: cacheURL
@@ -421,7 +413,7 @@ final class ThumbnailLoader {
         }
 
         let frame = try await VLCFrameGrabber.frame(
-            client: client,
+            fileSystem: fileSystem,
             path: item.path,
             fileSize: size,
             maxPixelSize: ThumbnailRenderer.maxPixelSize
@@ -436,24 +428,6 @@ final class ThumbnailLoader {
         // Only hold it on the entry while a tile shows it; prefetched images wait
         // in the memory cache.
         entry.storedImage = entry.viewerCount > 0 ? image : nil
-    }
-
-    /// Reads a byte range, stopping early (and throwing) if the task is cancelled.
-    private static func download(client: SMB2Manager, path: String, range: Range<Int64>) async throws -> Data {
-        guard !range.isEmpty else { return Data() }
-
-        let flag = CancellationFlag()
-        let data = try await withTaskCancellationHandler {
-            try await client.contents(atPath: path, range: range, progress: { _, _ in
-                !flag.isCancelled
-            })
-        } onCancel: {
-            flag.cancel()
-        }
-
-        // An aborted read returns what it had so far, so don't trust it.
-        try Task.checkCancellation()
-        return data
     }
 
     private static func memoryCost(of image: UIImage) -> Int {
@@ -479,30 +453,5 @@ final class ThumbnailLoader {
         cacheDirectoryURL
             .appendingPathComponent(key)
             .appendingPathExtension("thumb")
-    }
-}
-
-/// A flag a non-async callback (AMSMB2's progress handler) can check to see if
-/// the task that started the read was cancelled.
-private nonisolated final class CancellationFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
-
-    var isCancelled: Bool { lock.withLock { cancelled } }
-
-    func cancel() { lock.withLock { cancelled = true } }
-}
-
-private extension Error {
-    /// True for errors that mean the connection itself is gone, rather than
-    /// something wrong with this one file.
-    var isConnectionFailure: Bool {
-        guard let posix = self as? POSIXError else { return false }
-        switch posix.code {
-        case .ENOTCONN, .ECONNRESET, .ECONNABORTED, .EPIPE, .ETIMEDOUT, .ENETDOWN, .ENETUNREACH, .EHOSTUNREACH, .EIO:
-            return true
-        default:
-            return false
-        }
     }
 }

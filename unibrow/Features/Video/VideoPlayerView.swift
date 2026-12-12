@@ -30,7 +30,7 @@ struct VideoPlayerView: View {
 }
 
 /// Full-screen video player backed by VLC. The video streams straight off the
-/// SMB share (see `SMBFileInputStream`), so playback starts right away and
+/// server (see `RemoteFileInputStream`), so playback starts right away and
 /// formats like MKV and AVI work too.
 struct VLCVideoPlayerView: View {
     let smbStore: SMBStore
@@ -322,8 +322,8 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     }
 
     private let player = VLCMediaPlayer()
-    private var makeStream: (() throws -> SMBFileInputStream)?
-    private var currentStream: SMBFileInputStream?
+    private var makeStream: (() throws -> RemoteFileInputStream)?
+    private var currentStream: RemoteFileInputStream?
     private var pollTimer: Timer?
     private var hasStarted = false
     private var isBuffering = true
@@ -339,7 +339,7 @@ final class VLCPlayerModel: NSObject, ObservableObject {
 
     /// Starts playback. `makeStream` is called again for a replay, because VLC
     /// closes the stream when a video finishes and a closed stream can't reopen.
-    func start(makeStream: @escaping () throws -> SMBFileInputStream) {
+    func start(makeStream: @escaping () throws -> RemoteFileInputStream) {
         self.makeStream = makeStream
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)

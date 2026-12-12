@@ -230,7 +230,7 @@ private struct RemoteFolderScreen: View {
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
 
-    @State private var entries: [RemoteEntry]?
+    @State private var entries: [RemoteFileEntry]?
     @State private var loadError: String?
     @State private var isSending = false
     @State private var showingNewFolder = false
