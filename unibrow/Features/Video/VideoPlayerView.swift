@@ -117,10 +117,46 @@ struct VideoPlayerView: View {
                 .lineLimit(1)
 
             Spacer(minLength: 0)
+
+            if !model.subtitleTracks.isEmpty {
+                subtitleMenu
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
+
+    private var subtitleMenu: some View {
+        Menu {
+            Picker(
+                "Subtitles",
+                selection: Binding(
+                    get: { model.selectedSubtitleID ?? Self.subtitlesOffTag },
+                    set: { id in
+                        model.selectSubtitle(id: id == Self.subtitlesOffTag ? nil : id)
+                        scheduleHideControls()
+                    }
+                )
+            ) {
+                Text("Off").tag(Self.subtitlesOffTag)
+                ForEach(model.subtitleTracks) { track in
+                    Text(track.name).tag(track.id)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: model.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        // Keep the controls up while the menu is open.
+        .simultaneousGesture(TapGesture().onEnded { hideControlsTask?.cancel() })
+        .accessibilityLabel("Subtitles")
+    }
+
+    private static let subtitlesOffTag = "\u{0}off"
 
     private var transportButtons: some View {
         HStack(spacing: 56) {
@@ -247,6 +283,13 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     @Published private(set) var currentMs = 0
     @Published private(set) var lengthMs = 0
     @Published private(set) var errorMessage: String?
+    @Published private(set) var subtitleTracks: [SubtitleTrack] = []
+    @Published private(set) var selectedSubtitleID: String?
+
+    struct SubtitleTrack: Identifiable, Equatable {
+        let id: String
+        let name: String
+    }
 
     var fraction: Double {
         lengthMs > 0 ? min(max(Double(currentMs) / Double(lengthMs), 0), 1) : 0
@@ -257,6 +300,9 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     private var pollTimer: Timer?
     private var hasStarted = false
     private var isBuffering = true
+    /// Set when subtitles are off (from the setting or the menu), so tracks
+    /// that show up later, or after a replay, stay off too.
+    private var wantsSubtitlesOff = SubtitleDefault.current == .off
 
     override init() {
         super.init()
@@ -307,6 +353,37 @@ final class VLCPlayerModel: NSObject, ObservableObject {
         currentMs = Int(fraction * Double(lengthMs))
     }
 
+    /// Shows the subtitle track with `id`, or turns subtitles off for nil.
+    func selectSubtitle(id: String?) {
+        wantsSubtitlesOff = id == nil
+        if let id, let track = player.textTracks.first(where: { $0.trackId == id }) {
+            track.isSelectedExclusively = true
+        } else {
+            player.deselectAllTextTracks()
+        }
+        refreshSubtitleTracks()
+    }
+
+    fileprivate func refreshSubtitleTracks() {
+        let tracks = player.textTracks
+        if wantsSubtitlesOff, tracks.contains(where: \.isSelected) {
+            player.deselectAllTextTracks()
+        }
+        subtitleTracks = tracks.enumerated().map { index, track in
+            SubtitleTrack(id: track.trackId, name: Self.displayName(of: track, number: index + 1))
+        }
+        selectedSubtitleID = wantsSubtitlesOff ? nil : tracks.first(where: \.isSelected)?.trackId
+    }
+
+    private static func displayName(of track: VLCMediaPlayer.Track, number: Int) -> String {
+        let name = track.trackName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty { return name }
+        if let language = track.language, !language.isEmpty {
+            return Locale.current.localizedString(forLanguageCode: language) ?? language
+        }
+        return "Track \(number)"
+    }
+
     private func playFromBeginning() {
         guard let makeStream else { return }
         do {
@@ -319,6 +396,8 @@ final class VLCPlayerModel: NSObject, ObservableObject {
             isBuffering = true
             currentMs = 0
             errorMessage = nil
+            subtitleTracks = []
+            selectedSubtitleID = nil
             player.media = media
             player.play()
         } catch {
@@ -359,6 +438,29 @@ extension VLCPlayerModel: VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerBufferingChanged(_ progress: Float) {
         Task { @MainActor in
             self.isBuffering = progress < 1
+        }
+    }
+
+    nonisolated func mediaPlayerTrackAdded(_ trackId: String, with trackType: VLCMedia.TrackType) {
+        refreshSubtitles(ifType: trackType)
+    }
+
+    nonisolated func mediaPlayerTrackRemoved(_ trackId: String, with trackType: VLCMedia.TrackType) {
+        refreshSubtitles(ifType: trackType)
+    }
+
+    nonisolated func mediaPlayerTrackUpdated(_ trackId: String, with trackType: VLCMedia.TrackType) {
+        refreshSubtitles(ifType: trackType)
+    }
+
+    nonisolated func mediaPlayerTrackSelected(_ trackType: VLCMedia.TrackType, selectedId: String, unselectedId: String) {
+        refreshSubtitles(ifType: trackType)
+    }
+
+    private nonisolated func refreshSubtitles(ifType trackType: VLCMedia.TrackType) {
+        guard trackType == .text else { return }
+        Task { @MainActor in
+            self.refreshSubtitleTracks()
         }
     }
 }
