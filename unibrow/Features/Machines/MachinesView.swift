@@ -125,17 +125,17 @@ private struct MachineRow: View {
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 10) {
-                    if machine.smb != nil {
-                        ServiceStatusLabel(
-                            title: shareSummary,
-                            reachability: status.status(of: machine, .smb)
-                        )
-                    }
                     if machine.ssh != nil {
                         ServiceStatusLabel(
                             title: "SSH",
                             // A connection open right now beats a check from earlier.
                             reachability: sshPool.isConnected(machine.id) ? .online : status.status(of: machine, .ssh)
+                        )
+                    }
+                    if machine.smb != nil {
+                        ServiceStatusLabel(
+                            title: shareSummary,
+                            reachability: status.status(of: machine, .smb)
                         )
                     }
                 }
