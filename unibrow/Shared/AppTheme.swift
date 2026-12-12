@@ -6,6 +6,7 @@ import UIKit
 enum AppTheme: String, CaseIterable, Identifiable {
     case classic
     case midnight
+    case violet
     case forest
     case ember
     case rose
@@ -22,6 +23,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .classic: "Classic"
         case .midnight: "Midnight"
+        case .violet: "Violet"
         case .forest: "Forest"
         case .ember: "Ember"
         case .rose: "Rose"
@@ -39,6 +41,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .classic: .systemBlue
         case .midnight: UIColor(hex: 0x7C8CFF)
+        case .violet: UIColor(hex: 0xB07CFF)
         case .forest: UIColor(hex: 0x34C77B)
         case .ember: UIColor(hex: 0xFF8A3D)
         case .rose: UIColor(hex: 0xFF5C8A)
@@ -54,6 +57,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .classic: UIColor(hex: 0x000000)
         case .midnight: UIColor(hex: 0x11142A)
+        case .violet: UIColor(hex: 0x170F22)
         case .forest: UIColor(hex: 0x0E1714)
         case .ember: UIColor(hex: 0x1B1311)
         case .rose: UIColor(hex: 0x1B1118)
@@ -67,6 +71,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .classic: UIColor(hex: 0xE6E6E6)
         case .midnight: UIColor(hex: 0xC9D1F5)
+        case .violet: UIColor(hex: 0xE0D2F7)
         case .forest: UIColor(hex: 0xBEE3CC)
         case .ember: UIColor(hex: 0xF0D8C8)
         case .rose: UIColor(hex: 0xF3D3E0)
