@@ -1,10 +1,70 @@
 import SwiftUI
 
-/// Settings → Terminal.
+/// Settings → Terminal: links to its three pages.
 struct TerminalSettingsView: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
-    @Environment(\.appTheme) private var theme
     @State private var knownHostCount = SSHKnownHostsStore.count
+    private var preferences = StoredTerminalPreferences()
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    TerminalAppearanceSettingsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(preferences.value.fontFamily.title) · \(preferences.value.fontSize) pt")
+                    } label: {
+                        Label("Appearance", systemImage: "textformat")
+                    }
+                }
+            } footer: {
+                Text("The font, cursor, bell and scrollback.")
+            }
+
+            Section {
+                NavigationLink {
+                    SnippetsSettingsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(snippetsStore.snippets.count)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Snippets", systemImage: "curlybraces")
+                    }
+                }
+            } footer: {
+                Text("Commands you run with one tap from the snippets panel in a terminal.")
+            }
+
+            Section {
+                NavigationLink {
+                    KnownHostsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(knownHostCount)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Known Hosts", systemImage: "key")
+                    }
+                }
+            } footer: {
+                Text("The keys of machines you've trusted. SSH and SFTP check each machine against its key every time they connect.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Terminal")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            knownHostCount = SSHKnownHostsStore.count
+        }
+    }
+}
+
+/// Settings → Terminal → Appearance: a live preview, then the font, cursor and
+/// behavior options. Open terminals pick up changes right away.
+struct TerminalAppearanceSettingsView: View {
+    @Environment(\.appTheme) private var theme
     private var preferences = StoredTerminalPreferences()
 
     var body: some View {
@@ -72,43 +132,10 @@ struct TerminalSettingsView: View {
             } footer: {
                 Text("The bell rings when a program wants your attention, like when Tab has nothing to complete. Copy on Select copies text as soon as you select it. Scrollback is how many lines you can scroll back through.")
             }
-
-            Section {
-                NavigationLink {
-                    SnippetsSettingsView()
-                } label: {
-                    LabeledContent {
-                        Text("\(snippetsStore.snippets.count)")
-                            .monospacedDigit()
-                    } label: {
-                        Label("Snippets", systemImage: "curlybraces")
-                    }
-                }
-            } footer: {
-                Text("Commands you run with one tap from the snippets panel in a terminal.")
-            }
-
-            Section {
-                NavigationLink {
-                    KnownHostsView()
-                } label: {
-                    LabeledContent {
-                        Text("\(knownHostCount)")
-                            .monospacedDigit()
-                    } label: {
-                        Label("Known Hosts", systemImage: "key")
-                    }
-                }
-            } footer: {
-                Text("The keys of machines you've trusted. SSH and SFTP check each machine against its key every time they connect.")
-            }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Terminal")
+        .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            knownHostCount = SSHKnownHostsStore.count
-        }
     }
 }
 
