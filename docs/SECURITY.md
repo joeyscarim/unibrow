@@ -1,6 +1,8 @@
 # Privacy & Security
 
-Unibrow is designed as a **local-first** file browser. All file access goes directly between your iPhone and your SMB server. There is no cloud backend, analytics SDK, or third-party file relay.
+Unibrow is designed as a **local-first** file browser and terminal. All file access goes directly between your iPhone and your machines, over SMB or SSH. There is no cloud backend, analytics SDK, or third-party file relay.
+
+The app has a plain-language version of this page at Settings → About → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
 
 ```
 ┌─────────────┐     SMB (optional SMB3 encryption)     ┌─────────────┐
@@ -9,7 +11,7 @@ Unibrow is designed as a **local-first** file browser. All file access goes dire
 └─────────────┘                                        └─────────────┘
        │
        ▼
- Local only: Keychain · encrypted thumbnail cache · temp video files
+ Local only: Keychain · encrypted thumbnail cache
 ```
 
 ---
@@ -20,6 +22,17 @@ Unibrow is designed as a **local-first** file browser. All file access goes dire
 
 - File listings, thumbnails, images, and videos are fetched over **SMB2/3** using [AMSMB2](https://github.com/amosavian/AMSMB2) (libsmb2).
 - The app talks **only** to servers you configure. No other network endpoints are used for file access.
+
+### SSH and SFTP
+
+The terminal, SFTP browsing in Files, and Copy To use SSH via [Citadel](https://github.com/orlandos-nl/Citadel). SSH is always encrypted.
+
+- **Host keys** are trusted on first use: the first connection to a `host:port` shows the server's key fingerprint to accept. Accepted keys are kept in UserDefaults (`ssh_known_hosts`; they're public). A changed key shows a warning, and the app connects only if you choose **Trust New Key**.
+- **One connection per machine** is shared by Terminal, Files and Copy To, and closes 20 seconds after the last one stops using it.
+
+### Status checks
+
+The Machines tab shows whether each service is up by opening a TCP connection to its port (445 for SMB, the SSH port for SSH) and closing it. It doesn't sign in or send anything.
 
 ### Optional SMB3 encryption
 
@@ -108,16 +121,14 @@ While browsing, decrypted thumbnails (and the cache key) also live in memory for
 
 ---
 
-## Temporary video files
+## Video playback
 
-Video playback requires a **local file** for `AVPlayer`. When you open a video:
+Videos are **streamed** from the server; nothing is written to disk.
 
-1. The full file is downloaded from SMB to `tmp/SMBTempVideos/`
-2. File protection **`.completeUnlessOpen`** is applied after download
-3. The file is **deleted** when you close the player or leave the view
-4. Leftover temp files from crashes are **swept on app launch**
+- **Apple's player** reads through `RemoteAssetResourceLoader`: AVFoundation asks for byte ranges and the app reads them over the open SMB or SFTP connection, keeping recent blocks in memory.
+- **VLC** reads through `RemoteFileInputStream`, which streams the file and keeps only the last ~16 MB in memory.
 
-This is the **most sensitive on-disk exposure** in the app: a full video exists locally until playback ends. Thumbnails and images do not persist full originals to disk in the same way.
+Earlier versions downloaded the whole video to `tmp/SMBTempVideos/` first. Leftovers from those versions are still **swept on app launch**.
 
 ---
 
@@ -138,7 +149,8 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 | SMB and SSH passwords | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlocked` |
 | Thumbnail cache key | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlockedThisDeviceOnly` |
 | Thumbnail blobs | Caches | AES-GCM + `.complete` |
-| Temp videos (during playback) | tmp | `.completeUnlessOpen`, deleted on close |
+| Video being played | Memory only | Not written to disk |
+| SSH host keys (public) | UserDefaults | Standard app sandbox |
 | Hide hidden files preference | UserDefaults | Non-sensitive |
 | Backup file (Settings → Backups) | Wherever you save it in Files | Plain JSON with machines and snippets. **No passwords** |
 
@@ -158,11 +170,11 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - Encrypting thumbnail cache on disk with a per-install Keychain key
 - Optional SMB3 encryption for network transport
 - No third-party servers or telemetry for file access
-- Cleaning up temp videos after playback
+- Streaming videos and images without writing them to disk
 
 ### What it does not protect against
 
-- **Device unlocked + app in use** — decrypted thumbnails, full images in RAM, and temp videos are accessible to the running app
+- **Device unlocked + app in use** — decrypted thumbnails and the image or video being viewed are in memory, and there's no app-level passcode
 - **Jailbroken or compromised devices** — sandbox and encryption assumptions weaken
 - **Shoulder surfing** — no app-level PIN beyond the device passcode
 - **Server-side access** — anyone with access to the SMB share sees the same files
@@ -178,7 +190,10 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrow/Security/ThumbnailCacheEncryption.swift` | AES-GCM key generation and Keychain storage |
 | `unibrow/Security/ProtectedFileStorage.swift` | File protection classes, encrypted thumbnail I/O |
 | `unibrow/Security/KeychainService.swift` | SMB password Keychain access |
-| `unibrow/SMB/SMBStore.swift` | SMB connection, encryption flag, cache and temp file handling |
+| `unibrow/SMB/SMBStore.swift` | SMB connection, encryption flag, cache handling |
+| `unibrow/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
+| `unibrow/Features/Files/SendTo/DirectTransferScripts.swift` | The scripts behind direct copying |
+| `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
 | `unibrow/SMB/SavedConnection.swift` | Per-connection `useEncryption` preference |
 
 ---

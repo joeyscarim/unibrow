@@ -35,6 +35,12 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
+                    SecurityView()
+                } label: {
+                    Label("Security", systemImage: "lock.shield")
+                }
+
+                NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
                     Label("Open Source Packages", systemImage: "shippingbox")
