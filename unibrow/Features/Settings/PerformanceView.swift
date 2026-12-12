@@ -54,6 +54,14 @@ struct PerformanceView: View {
                 )
             }
 
+            Section("Photos") {
+                DocRow(
+                    title: "Next and Previous Ready",
+                    detail: "Opening a photo shows its thumbnail right away while the full photo downloads. Then the photos either side load, so swiping is usually instant. Photos further away are let go, so a big folder uses no more memory than a small one.",
+                    systemImage: "photo.stack"
+                )
+            }
+
             Section("Videos") {
                 DocRow(
                     title: "Plays While It Loads",
@@ -101,7 +109,7 @@ struct PerformanceView: View {
                 )
                 DocRow(
                     title: "Full-Size Photos",
-                    detail: "Opening a photo downloads the whole file before it shows. Very large photos and RAW files take a moment.",
+                    detail: "A photo is downloaded in full before it's sharp, so very large photos and RAW files take a moment.",
                     systemImage: "photo.badge.arrow.down"
                 )
             } header: {

@@ -1,14 +1,34 @@
 import SwiftUI
 import UIKit
 
+/// Full-screen photos you swipe through. Only the photo you're on and the ones
+/// either side of it are downloaded and kept: the current one first, then the
+/// next, then the previous. Photos further away are let go, so memory and data
+/// stay the same however big the folder is.
 struct ImageGalleryView: View {
     let smbStore: SMBStore
     let allItems: [SMBItem]
     let selectedItem: SMBItem
 
+    /// Longest side of a photo as shown, in pixels. Covers a 12MP iPhone photo
+    /// at full size; bigger ones are scaled down to keep memory in check.
+    private nonisolated static let maxPixelSize = 4096
+
     @Environment(\.dismiss) private var dismiss
     @State private var loadedImages: [String: UIImage] = [:]
-    @State private var selectedIndex: Int = 0
+    @State private var failedPaths: Set<String> = []
+    /// Downloads under way, so swiping back and forth doesn't start one twice.
+    @State private var loads: [String: Task<Void, Never>] = [:]
+    @State private var selectedIndex: Int
+
+    init(smbStore: SMBStore, allItems: [SMBItem], selectedItem: SMBItem) {
+        self.smbStore = smbStore
+        self.allItems = allItems
+        self.selectedItem = selectedItem
+        // Start on the tapped photo, so the first download is the right one.
+        let images = allItems.filter { !$0.isDirectory && smbStore.isImageFile($0.name) }
+        _selectedIndex = State(initialValue: images.firstIndex { $0.path == selectedItem.path } ?? 0)
+    }
     @State private var dismissDragOffset: CGFloat = 0
 
     private var imageItems: [SMBItem] {
@@ -43,7 +63,8 @@ struct ImageGalleryView: View {
                     PagingImageViewer(
                         items: imageItems,
                         selectedIndex: $selectedIndex,
-                        loadedImages: $loadedImages,
+                        loadedImages: loadedImages,
+                        failedPaths: failedPaths,
                         smbStore: smbStore,
                         onDismissDrag: { offset in
                             dismissDragOffset = offset
@@ -58,12 +79,12 @@ struct ImageGalleryView: View {
                             }
                         }
                     )
-                    .onAppear {
-                        if let index = imageItems.firstIndex(where: { $0.path == selectedItem.path }) {
-                            selectedIndex = index
-                        } else {
-                            selectedIndex = 0
-                        }
+                    .task(id: safeSelectedIndex) {
+                        await loadAround(safeSelectedIndex)
+                    }
+                    .onDisappear {
+                        loads.values.forEach { $0.cancel() }
+                        loads.removeAll()
                     }
                 }
             }
@@ -93,12 +114,83 @@ struct ImageGalleryView: View {
             }
         }
     }
+
+    /// The photos either side of `index`, and `index` itself.
+    private func window(around index: Int) -> [Int] {
+        [index, index + 1, index - 1].filter { imageItems.indices.contains($0) }
+    }
+
+    /// Lets go of photos outside the window, then loads the current photo, the
+    /// next and the previous, one after another so the current one isn't
+    /// sharing the connection. Swiping again cancels the wait, not a download
+    /// still in the window.
+    private func loadAround(_ index: Int) async {
+        let items = imageItems
+        let keep = Set(window(around: index).map { items[$0].path })
+
+        loadedImages = loadedImages.filter { keep.contains($0.key) }
+        for (path, task) in loads where !keep.contains(path) {
+            task.cancel()
+            loads[path] = nil
+        }
+
+        for i in window(around: index) {
+            if Task.isCancelled { return }
+            let item = items[i]
+            if loadedImages[item.path] != nil || failedPaths.contains(item.path) { continue }
+
+            let task = loads[item.path] ?? {
+                let task = Task { await load(item) }
+                loads[item.path] = task
+                return task
+            }()
+            await task.value
+        }
+    }
+
+    private func load(_ item: SMBItem) async {
+        defer { loads[item.path] = nil }
+        do {
+            let data = try await smbStore.loadFileData(path: item.path)
+            let image = await Self.displayImage(from: data)
+            guard !Task.isCancelled else { return }
+            if let image {
+                loadedImages[item.path] = image
+            } else {
+                failedPaths.insert(item.path)
+            }
+        } catch {
+            if !Task.isCancelled {
+                failedPaths.insert(item.path)
+            }
+        }
+    }
+
+    /// Decodes the photo off the main thread, upright and no bigger than
+    /// `maxPixelSize`, so swiping to it doesn't stall while it decodes.
+    private static func displayImage(from data: Data) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  CGImageSourceGetCount(source) > 0
+            else { return nil }
+            let options = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ] as CFDictionary
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+            let image = UIImage(cgImage: cgImage)
+            return image.preparingForDisplay() ?? image
+        }.value
+    }
 }
 
 private struct PagingImageViewer: View {
     let items: [SMBItem]
     @Binding var selectedIndex: Int
-    @Binding var loadedImages: [String: UIImage]
+    let loadedImages: [String: UIImage]
+    let failedPaths: Set<String>
     let smbStore: SMBStore
     let onDismissDrag: (CGFloat) -> Void
     let onDismissDragEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
@@ -113,7 +205,10 @@ private struct PagingImageViewer: View {
             HStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     ZStack {
-                        if let image = loadedImages[item.path] {
+                        if abs(index - selectedIndex) > 1 {
+                            // Far from the current photo: nothing to show or load.
+                            Color.clear
+                        } else if let image = loadedImages[item.path] {
                             ZoomablePagedImageView(
                                 image: image,
                                 currentScale: scaleBinding(for: index),
@@ -127,21 +222,7 @@ private struct PagingImageViewer: View {
                                         pageDragOffset = 0
                                         return
                                     }
-
-                                    let threshold = width * 0.2
-                                    let predictedThreshold = width * 0.35
-                                    var newIndex = selectedIndex
-
-                                    if translation < -threshold || predicted < -predictedThreshold {
-                                        newIndex = min(selectedIndex + 1, items.count - 1)
-                                    } else if translation > threshold || predicted > predictedThreshold {
-                                        newIndex = max(selectedIndex - 1, 0)
-                                    }
-
-                                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                        selectedIndex = newIndex
-                                        pageDragOffset = 0
-                                    }
+                                    finishPageDrag(translation, predicted, width: width)
                                 },
                                 onDismissDrag: { translation in
                                     guard currentScale <= 1.01 else { return }
@@ -154,11 +235,11 @@ private struct PagingImageViewer: View {
                                 }
                             )
                         } else {
-                            ProgressView()
-                                .tint(.white)
-                                .task {
-                                    await loadImage(for: item)
-                                }
+                            LoadingPhotoView(
+                                entry: smbStore.thumbnails.entry(for: item),
+                                failed: failedPaths.contains(item.path)
+                            )
+                            .gesture(placeholderDrag(width: width))
                         }
                     }
                     .frame(width: width, height: proxy.size.height)
@@ -183,18 +264,74 @@ private struct PagingImageViewer: View {
         )
     }
 
-    private func loadImage(for item: SMBItem) async {
-        if loadedImages[item.path] != nil { return }
+    /// Moves to the next or previous photo if the swipe went far enough.
+    private func finishPageDrag(_ translation: CGFloat, _ predicted: CGFloat, width: CGFloat) {
+        let threshold = width * 0.2
+        let predictedThreshold = width * 0.35
+        var newIndex = selectedIndex
 
-        do {
-            let data = try await smbStore.loadFileData(path: item.path)
-            if let image = UIImage(data: data) {
-                await MainActor.run {
-                    loadedImages[item.path] = image
+        if translation < -threshold || predicted < -predictedThreshold {
+            newIndex = min(selectedIndex + 1, items.count - 1)
+        } else if translation > threshold || predicted > predictedThreshold {
+            newIndex = max(selectedIndex - 1, 0)
+        }
+
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            selectedIndex = newIndex
+            pageDragOffset = 0
+        }
+    }
+
+    /// Swiping (or pulling down to close) works on a photo that's still loading too.
+    private func placeholderDrag(width: CGFloat) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                let t = value.translation
+                if t.height > 0 && t.height > abs(t.width) {
+                    onDismissDrag(t.height)
+                } else if abs(t.width) > abs(t.height) {
+                    pageDragOffset = t.width
                 }
             }
-        } catch {
+            .onEnded { value in
+                let t = value.translation
+                if t.height > 0 && t.height > abs(t.width) {
+                    onDismissDragEnded(t.height, value.predictedEndTranslation.height)
+                } else {
+                    finishPageDrag(t.width, value.predictedEndTranslation.width, width: width)
+                }
+            }
+    }
+}
+
+/// A photo that's still downloading: its thumbnail if there is one, with a
+/// spinner, or a note if it couldn't be opened.
+private struct LoadingPhotoView: View {
+    let entry: ThumbnailEntry
+    let failed: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let thumbnail = entry.image, !entry.isPreview {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFit()
+                    .opacity(failed ? 0.4 : 1)
+            }
+            if failed {
+                Label("Couldn't Open Photo", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+            } else {
+                ProgressView()
+                    .tint(.white)
+                    .controlSize(.large)
+            }
         }
+        .contentShape(Rectangle())
     }
 }
 

@@ -23,6 +23,14 @@ The app has a plain-language version of this page at Settings → Docs → Perfo
 - **Caching:** thumbnails are at most 480 px on the long side, decoded off the main thread, and written to an encrypted disk cache. Memory holds up to 128 MB (`NSCache`), and each entry is pinned only while a tile shows it.
 - **Redraws:** each tile observes its own `ThumbnailEntry`, so a thumbnail arriving redraws one tile, not the folder.
 
+## Full-screen photos
+
+`ImageGalleryView`.
+
+- Only the current photo and one either side are downloaded and kept. They load one after another, current first, then next, then previous, so the current photo doesn't share the connection. Photos outside that window are released, and their downloads cancelled.
+- While a photo downloads, its grid thumbnail shows with a spinner, and it can still be swiped past.
+- Photos are decoded off the main thread, upright, at most 4096 px on the long side (a 12MP iPhone photo at full size).
+
 ## Video playback
 
 - **Apple's player:** `RemoteAssetResourceLoader.Configuration.playback`, 1 MB blocks, the last 16 blocks kept (LRU), concurrent requests for the same block share one read. Data is handed to AVFoundation after each block so playback starts before a large range finishes.
@@ -45,4 +53,4 @@ The app has a plain-language version of this page at Settings → Docs → Perfo
 ## Known limits
 
 - Everything is bound by the network to the machine.
-- Opening a photo full-screen downloads the whole file first (`ImageGalleryView.loadImage`).
+- A full-screen photo is downloaded whole before it's sharp; very large photos and RAW files take a moment.
