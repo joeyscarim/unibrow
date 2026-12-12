@@ -33,13 +33,27 @@ struct MediaGalleryGrid: View {
 
         ScrollView {
             LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(media) { item in
+                ForEach(Array(media.enumerated()), id: \.element.id) { index, item in
                     Button {
                         onSelect(item)
                     } label: {
-                        GalleryTile(item: item, isVideo: smbStore.isVideoFile(item.name))
+                        GalleryTile(
+                            entry: smbStore.thumbnails.entry(for: item),
+                            item: item,
+                            isVideo: smbStore.isVideoFile(item.name)
+                        )
                     }
                     .buttonStyle(.plain)
+                    .onAppear {
+                        // Warm up the next few rows (and a couple behind, for
+                        // scrolling back up) while this one is on screen.
+                        smbStore.thumbnails.prefetch(
+                            around: index,
+                            in: media,
+                            ahead: columnCount * 4,
+                            behind: columnCount * 2
+                        )
+                    }
                 }
             }
 
@@ -73,10 +87,12 @@ struct MediaGalleryGrid: View {
     }
 }
 
-/// One square, center-cropped thumbnail. Loads its thumbnail when it scrolls into view.
+/// One square, center-cropped thumbnail. Loads its thumbnail when it scrolls into
+/// view, and only redraws when its own thumbnail changes.
 private struct GalleryTile: View {
     @EnvironmentObject private var smbStore: SMBStore
 
+    let entry: ThumbnailEntry
     let item: SMBItem
     let isVideo: Bool
 
@@ -84,12 +100,12 @@ private struct GalleryTile: View {
         Color(white: 0.12)
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image = smbStore.thumbnail(for: item) {
+                if let image = entry.image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
-                } else if smbStore.thumbnailFailed(for: item) {
+                } else if entry.failed {
                     Image(systemName: isVideo ? "film" : "photo")
                         .font(.title2)
                         .foregroundStyle(.secondary)
@@ -111,8 +127,10 @@ private struct GalleryTile: View {
             .contentShape(Rectangle())
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
-            .task(id: item.id) {
-                await smbStore.loadThumbnail(for: item)
+            .onAppear { smbStore.thumbnails.didAppear(entry) }
+            .onDisappear { smbStore.thumbnails.didDisappear(entry) }
+            .task(id: entry.id) {
+                await smbStore.thumbnails.load(item)
             }
     }
 }

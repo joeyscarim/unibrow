@@ -1,6 +1,6 @@
 import Foundation
 
-enum ProtectedFileStorage {
+nonisolated enum ProtectedFileStorage {
     static let fileProtection: FileProtectionType = .completeUnlessOpen
     static let thumbnailCacheProtection: FileProtectionType = .complete
     static let tempVideoDirectoryName = "SMBTempVideos"

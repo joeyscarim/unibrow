@@ -12,16 +12,17 @@ import AMSMB2
 /// VLC calls `read` and the seek property from its own input thread and expects
 /// them to block, so each read waits on a semaphore for the async SMB read.
 nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
-    private static let chunkSize: Int64 = 2 * 1024 * 1024
+    private let chunkSize: Int64
     /// How many chunks past the current one to fetch in the background.
-    private static let readAheadChunks: Int64 = 2
-    /// Chunks kept around the read position (behind plus ahead), ~16MB.
+    private let readAheadChunks: Int64
+    /// Chunks kept around the read position (behind plus ahead), ~16MB for playback.
     private static let maxCachedChunks = 8
     private static let readTimeout: DispatchTimeInterval = .seconds(30)
 
     private let client: SMB2Manager
     private let path: String
     private let fileSize: Int64
+    private let sharedChunks: SharedChunks?
 
     private let lock = NSLock()
     private var offset: Int64 = 0
@@ -37,10 +38,22 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         var task: Task<Void, Never>?
     }
 
-    init(client: SMB2Manager, path: String, fileSize: Int64) {
+    /// The defaults suit playback. Grabbing a single frame for a thumbnail wants
+    /// small chunks and no read-ahead, so it doesn't pull megabytes it won't use.
+    init(
+        client: SMB2Manager,
+        path: String,
+        fileSize: Int64,
+        chunkSize: Int64 = 2 * 1024 * 1024,
+        readAheadChunks: Int64 = 2,
+        sharedChunks: SharedChunks? = nil
+    ) {
         self.client = client
+        self.sharedChunks = sharedChunks
         self.path = path
         self.fileSize = fileSize > 0 ? fileSize : .max
+        self.chunkSize = max(chunkSize, 64 * 1024)
+        self.readAheadChunks = max(readAheadChunks, 0)
         super.init(data: Data())
     }
 
@@ -111,7 +124,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         guard streamStatus == .open else { return -1 }
         guard start < fileSize else { return 0 }
 
-        let index = start / Self.chunkSize
+        let index = start / chunkSize
         let chunk: Data
         do {
             chunk = try loadChunk(index)
@@ -125,7 +138,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
 
         prefetch(after: index)
 
-        let offsetInChunk = Int(start - index * Self.chunkSize)
+        let offsetInChunk = Int(start - index * chunkSize)
         guard offsetInChunk < chunk.count else { return 0 } // past the real end of file
 
         let count = min(len, chunk.count - offsetInChunk)
@@ -162,8 +175,8 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         lock.withLock {
             guard status == .open else { return }
 
-            for next in (index + 1)...(index + Self.readAheadChunks) {
-                guard next * Self.chunkSize < fileSize else { break }
+            for next in stride(from: index + 1, through: index + readAheadChunks, by: 1) {
+                guard next * chunkSize < fileSize else { break }
                 if chunks[next] == nil && pending[next] == nil {
                     _ = startFetch(next)
                 }
@@ -184,17 +197,24 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         let pendingChunk = PendingChunk()
         pending[index] = pendingChunk
 
-        let lower = index * Self.chunkSize
-        let upper = min(lower + Self.chunkSize, fileSize)
+        let lower = index * chunkSize
+        let upper = min(lower + chunkSize, fileSize)
         let client = client
         let path = path
+        let sharedChunks = sharedChunks
 
         pendingChunk.task = Task.detached(priority: .userInitiated) { [weak self] in
             let result: Result<Data, Error>
-            do {
-                result = .success(try await client.contents(atPath: path, range: lower..<upper))
-            } catch {
-                result = .failure(error)
+            if let shared = sharedChunks?[index] {
+                result = .success(shared)
+            } else {
+                do {
+                    let data = try await client.contents(atPath: path, range: lower..<upper)
+                    sharedChunks?[index] = data
+                    result = .success(data)
+                } catch {
+                    result = .failure(error)
+                }
             }
 
             if let self {
@@ -213,6 +233,18 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         }
 
         return pendingChunk
+    }
+}
+
+/// Chunks of one file shared by several streams over it (each opened with the
+/// same chunk size), so a second pass over the file doesn't read it again.
+nonisolated final class SharedChunks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var chunks: [Int64: Data] = [:]
+
+    subscript(index: Int64) -> Data? {
+        get { lock.withLock { chunks[index] } }
+        set { lock.withLock { chunks[index] = newValue } }
     }
 }
 

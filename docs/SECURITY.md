@@ -54,7 +54,9 @@ Connection metadata (name, host, share, username, encryption preference) is stor
 
 ## Thumbnail cache
 
-Thumbnails are downsampled to **200px** max and cached on disk to avoid re-downloading from SMB.
+Thumbnails are downsampled to **480px** max and cached on disk to avoid re-downloading from SMB.
+
+Video thumbnails are made by reading only the byte ranges AVFoundation needs, in memory. No video data is written to disk for them.
 
 ### Encryption at rest
 
@@ -78,6 +80,7 @@ The key is:
 - **Per install** — `WhenUnlockedThisDeviceOnly`, not synced via iCloud Keychain
 - **Automatic** — users never see or manage it
 - **One key at a time** — clear cache removes cached files **and** the Keychain key; the next thumbnail generates a fresh key (not a pile of old keys)
+- **Held in memory while the app runs** — after the first Keychain read, so loading a folder of cached thumbnails doesn't make one Keychain call per thumbnail. Clearing the cache drops the in-memory copy too
 
 ### Cache file identity
 
@@ -89,7 +92,7 @@ The thumbnail cache directory uses iOS **Data Protection** class **`.complete`**
 
 ### In memory
 
-While browsing, decrypted thumbnails also live in an in-memory `NSCache` for performance. This is expected for any image UI and is only present while the app is running.
+While browsing, decrypted thumbnails (and the cache key) also live in memory for performance. This is expected for any image UI and is only present while the app is running.
 
 ---
 

@@ -2,19 +2,27 @@ import CryptoKit
 import Foundation
 import Security
 
-enum ThumbnailCacheEncryption {
+nonisolated enum ThumbnailCacheEncryption {
     /// One AES key at a time. Created on first encrypt after install or after cache clear.
     /// Clearing the thumbnail cache deletes files and this key; the next thumbnail creates a new key.
 
+    /// The key, kept in memory after the first keychain read so loading a folder of
+    /// cached thumbnails doesn't make one keychain call per thumbnail.
+    private static let keyLock = NSLock()
+    nonisolated(unsafe) private static var cachedKey: SymmetricKey?
+
     static func deleteEncryptionKey() {
-        deleteKeyData(
-            service: KeychainIdentifiers.service,
-            account: KeychainIdentifiers.thumbnailEncryptionAccount
-        )
-        deleteKeyData(
-            service: KeychainIdentifiers.legacyThumbnailService,
-            account: KeychainIdentifiers.legacyThumbnailAccount
-        )
+        keyLock.withLock {
+            cachedKey = nil
+            deleteKeyData(
+                service: KeychainIdentifiers.service,
+                account: KeychainIdentifiers.thumbnailEncryptionAccount
+            )
+            deleteKeyData(
+                service: KeychainIdentifiers.legacyThumbnailService,
+                account: KeychainIdentifiers.legacyThumbnailAccount
+            )
+        }
     }
 
     static func encrypt(_ plaintext: Data) throws -> Data {
@@ -31,14 +39,22 @@ enum ThumbnailCacheEncryption {
     }
 
     private static func symmetricKey() throws -> SymmetricKey {
-        if let keyData = loadKeyData() {
-            return SymmetricKey(data: keyData)
-        }
+        try keyLock.withLock {
+            if let cachedKey {
+                return cachedKey
+            }
 
-        let key = SymmetricKey(size: .bits256)
-        let keyData = key.withUnsafeBytes { Data($0) }
-        try saveKeyData(keyData)
-        return key
+            let key: SymmetricKey
+            if let keyData = loadKeyData() {
+                key = SymmetricKey(data: keyData)
+            } else {
+                key = SymmetricKey(size: .bits256)
+                try saveKeyData(key.withUnsafeBytes { Data($0) })
+            }
+
+            cachedKey = key
+            return key
+        }
     }
 
     private static func loadKeyData() -> Data? {

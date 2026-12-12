@@ -1,6 +1,6 @@
 import Foundation
 
-enum KeychainIdentifiers {
+nonisolated enum KeychainIdentifiers {
     static let service = "com.joeyscarim.unibrow"
     static let thumbnailEncryptionAccount = "thumbnail-cache-encryption-key"
 

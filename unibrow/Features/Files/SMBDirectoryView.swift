@@ -112,17 +112,24 @@ struct SMBDirectoryView: View {
         if showGrid {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 22) {
-                    ForEach(directoryItems) { item in
+                    ForEach(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
                         gridRow(for: item)
+                            .onAppear { prefetchThumbnails(around: index, ahead: 12, behind: 6) }
                     }
                 }
                 .padding(12)
             }
         } else {
-            List(directoryItems) { item in
+            List(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
                 listRow(for: item)
+                    .onAppear { prefetchThumbnails(around: index, ahead: 10, behind: 5) }
             }
         }
+    }
+
+    /// Warms up thumbnails for the files just past (and a few before) the one that appeared.
+    private func prefetchThumbnails(around index: Int, ahead: Int, behind: Int) {
+        smbStore.thumbnails.prefetch(around: index, in: directoryItems, ahead: ahead, behind: behind)
     }
 
     private func loadDirectory() async {
@@ -161,10 +168,6 @@ struct SMBDirectoryView: View {
                 gridCellContent(for: item)
             }
             .buttonStyle(.plain)
-            .task(id: item.id) {
-                guard smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name) else { return }
-                await smbStore.loadThumbnail(for: item)
-            }
         }
     }
 
@@ -228,13 +231,11 @@ struct SMBDirectoryView: View {
         .task(id: item.id) {
             if item.isDirectory {
                 await smbStore.loadFolderItemCount(for: item)
-            } else if smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name) {
-                await smbStore.loadThumbnail(for: item)
             }
         }
     }
 
-    private enum ThumbnailStyle {
+    fileprivate enum ThumbnailStyle {
         case grid
         case list
 
@@ -301,47 +302,17 @@ struct SMBDirectoryView: View {
         if item.isDirectory {
             filesAppFolderIcon(for: item, size: style.folderIconSize)
 
-        } else if let image = smbStore.thumbnail(for: item) {
-            AspectFitThumbnail(
-                image: image,
-                maxWidth: style.containerWidth,
-                maxHeight: style.containerHeight,
-                cornerRadius: style.cornerRadius,
-                showsPlayButton: smbStore.isVideoFile(item.name),
-                playButtonSize: style.playButtonSize
-            )
-
-        } else if smbStore.thumbnailFailed(for: item) {
-            mediaPlaceholder(isVideo: smbStore.isVideoFile(item.name), style: style)
-
         } else if smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name) {
-            ZStack {
-                ProgressView()
-
-                if smbStore.isVideoFile(item.name) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: style.playButtonSize))
-                        .foregroundStyle(.white)
-                        .shadow(radius: style == .grid ? 4 : 2)
-                }
-            }
+            MediaThumbnail(
+                entry: smbStore.thumbnails.entry(for: item),
+                item: item,
+                isVideo: smbStore.isVideoFile(item.name),
+                style: style
+            )
 
         } else {
             DocumentIcon(height: style.documentIconSize)
         }
-    }
-
-    /// Stands in for a photo or video whose thumbnail couldn't be made.
-    private func mediaPlaceholder(isVideo: Bool, style: ThumbnailStyle) -> some View {
-        let width = style == .grid ? 88.0 : 36.0
-        return RoundedRectangle(cornerRadius: style.cornerRadius / 1.5)
-            .fill(Color(white: 0.18))
-            .frame(width: width, height: width * 0.75)
-            .overlay {
-                Image(systemName: isVideo ? "film" : "photo")
-                    .font(.system(size: width * 0.3))
-                    .foregroundStyle(.secondary)
-            }
     }
 
     private func filesAppFolderIcon(for item: SMBItem, size: CGFloat) -> some View {
@@ -393,6 +364,68 @@ struct SMBDirectoryView: View {
 
         // Anything the app can't preview: show its details instead.
         detailsItem = item
+    }
+}
+
+/// A photo or video's thumbnail in the Files grid or list. Loads it while on
+/// screen, and redraws only when its own thumbnail changes.
+private struct MediaThumbnail: View {
+    @EnvironmentObject private var smbStore: SMBStore
+
+    let entry: ThumbnailEntry
+    let item: SMBItem
+    let isVideo: Bool
+    let style: SMBDirectoryView.ThumbnailStyle
+
+    var body: some View {
+        content
+            .onAppear { smbStore.thumbnails.didAppear(entry) }
+            .onDisappear { smbStore.thumbnails.didDisappear(entry) }
+            .task(id: entry.id) {
+                await smbStore.thumbnails.load(item)
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let image = entry.image {
+            AspectFitThumbnail(
+                image: image,
+                maxWidth: style.containerWidth,
+                maxHeight: style.containerHeight,
+                cornerRadius: style.cornerRadius,
+                showsPlayButton: isVideo,
+                playButtonSize: style.playButtonSize
+            )
+
+        } else if entry.failed {
+            placeholder
+
+        } else {
+            ZStack {
+                ProgressView()
+
+                if isVideo {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: style.playButtonSize))
+                        .foregroundStyle(.white)
+                        .shadow(radius: style == .grid ? 4 : 2)
+                }
+            }
+        }
+    }
+
+    /// Stands in for a photo or video whose thumbnail couldn't be made.
+    private var placeholder: some View {
+        let width = style == .grid ? 88.0 : 36.0
+        return RoundedRectangle(cornerRadius: style.cornerRadius / 1.5)
+            .fill(Color(white: 0.18))
+            .frame(width: width, height: width * 0.75)
+            .overlay {
+                Image(systemName: isVideo ? "film" : "photo")
+                    .font(.system(size: width * 0.3))
+                    .foregroundStyle(.secondary)
+            }
     }
 }
 
