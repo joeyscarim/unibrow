@@ -73,7 +73,7 @@ The long-term goal: **one app for all your remote files and shells** — a unifi
 
 - [ ] **SSH terminal** — interactive shell access to remote hosts
 - [ ] **Mosh** — resilient mobile shell sessions over flaky networks
-- [ ] **Jellyfin** — connect to your media server, browse libraries, and stream from your collection
+- [ ] **Jellyfin** — a service on the machine it runs on: a Library tab with posters, seasons and Continue Watching, playback in the existing players, and status on the Machines tab with a Restart Container button over SSH
 - [ ] **SFTP** — browse and transfer files over SSH file transfer
 - [ ] **Search** — find files across connected shares and libraries
 - [ ] **Favorites & recents** — quick access to folders and servers you use often

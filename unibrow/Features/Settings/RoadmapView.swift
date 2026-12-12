@@ -97,7 +97,7 @@ private struct RoadmapArea: Identifiable {
             ),
             RoadmapItem(
                 title: "Jellyfin",
-                detail: "Browse and stream from your Jellyfin media server.",
+                detail: "Add Jellyfin as a service on the machine it runs on. A Library tab shows posters, seasons and Continue Watching, and plays in the existing players. The Machines tab shows whether it's up, with a Restart Container button over SSH when it isn't.",
                 systemImage: "tv"
             ),
         ]),
