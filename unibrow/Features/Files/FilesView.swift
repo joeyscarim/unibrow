@@ -144,28 +144,7 @@ private struct FilesMachineRow: View {
                     ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
                 }
 
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        ForEach(protocols, id: \.self) { name in
-                            Text(name)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(.quaternary, in: Capsule())
-                        }
-                    }
-                    // The tags always show in full; a long address shortens instead.
-                    .fixedSize()
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Connects over \(protocols.joined(separator: " and "))")
-
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
+                TaggedAddressLine(tags: protocols, address: subtitle)
             }
         }
     }

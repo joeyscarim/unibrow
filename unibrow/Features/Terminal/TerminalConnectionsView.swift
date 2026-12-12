@@ -45,9 +45,7 @@ struct TerminalConnectionsView: View {
                                                 )
                                             }
 
-                                            Text(connection.displayAddress)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                            TaggedAddressLine(tags: ["SSH"], address: connection.displayAddress)
                                         }
                                     }
                                 }
