@@ -188,7 +188,7 @@ final class FileTransfer: ObservableObject {
                     guard !Task.isCancelled else { return }
                     failuresInARow += 1
                     if failuresInARow >= 5 {
-                        self?.phase = .failed("Lost touch with the computer sending it, so it may still be going. "
+                        self?.phase = .failed("Lost touch with the computer copying it, so it may still be going. "
                                               + SSHSession.describe(error))
                         return
                     }

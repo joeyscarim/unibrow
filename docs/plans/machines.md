@@ -3,7 +3,7 @@
 Status: in progress. Steps 1–5 are done: the shared file-system layer, the
 model with storage and migration, the Machines tab (Files and Terminal list
 machines), SFTP places in Files, and one shared SSH connection per machine.
-Step 6 is done too: "Send to…" goes straight from the source machine when it
+Step 6 is done too: "Copy to…" goes straight from the source machine when it
 can, and through the phone otherwise. Several addresses (step 7) are next.
 
 ## Why
@@ -14,7 +14,7 @@ them. That causes:
 
 - Duplicate setup and edits. Change the Mac's address or password and it has
   to be fixed in two places.
-- "Send to…" lists SSH connections rather than computers.
+- "Copy to…" lists SSH connections rather than computers.
 - No direct machine-to-machine transfers. To run `rsync`/`scp` on the source
   computer, the app has to know that *this* SMB share and *that* SSH login are
   the same machine, and where the share lives on that machine's disk.
@@ -69,7 +69,7 @@ the everyday tabs; Machines is mostly setup.
   (SFTP)**, so a machine can be in Files only by its shares, only over SFTP,
   or both.
 - Where a machine appears follows from those: Files if SMB is on or SSH's
-  "Use in Files" is, Terminal if SSH's "Use in Terminal" is. Send To lists
+  "Use in Files" is, Terminal if SSH's "Use in Terminal" is. Copy To lists
   every machine with SSH.
 - Machines hidden from a tab by the earlier per-tab "Show In" switches keep
   that: the hidden tab's SSH switch starts off, and shares hidden from Files
@@ -85,7 +85,7 @@ opening one each.
 
 Built as `SSHConnectionPool` (`unibrow/SSH/`):
 
-- Terminal, Files and Send To each take a lease on the machine's connection
+- Terminal, Files and Copy To each take a lease on the machine's connection
   and open their own channel on it (a shell, or SFTP). Leaving one closes only
   its channel.
 - The connection closes 20 seconds after the last lease is released, so going
@@ -168,9 +168,9 @@ protocol RemoteFileSystem {
 ```
 
 - SMB: wraps `SMB2Manager` (AMSMB2), as `SMBStore` does today.
-- SFTP: wraps Citadel's `SFTPClient` (built in "Send to…").
+- SFTP: wraps Citadel's `SFTPClient` (built in "Copy to…").
 - Transfers become "copy from one `RemoteFileSystem` to another", so SMB→SFTP,
-  SFTP→SMB, SMB→SMB and SFTP→SFTP all work. Send To can then target an SMB
+  SFTP→SMB, SMB→SMB and SFTP→SFTP all work. Copy To can then target an SMB
   share as well as an SSH machine.
 - Thumbnails, both video players, the image viewer and Get Info already work
   through byte-range reads, so they work over SFTP once they use this layer.
@@ -198,7 +198,7 @@ protocol RemoteFileSystem {
      home folder for a Mac's user share) and the answer is saved. It can also
      be typed in under the share in the machine form.
    - Signing in: the source uses its own keys, or
-     `~/.ssh/unibrow_transfers_ed25519`. If it can't sign in, Send To offers to
+     `~/.ssh/unibrow_transfers_ed25519`. If it can't sign in, Copy To offers to
      create that key on the source and add it to the destination's
      `~/.ssh/authorized_keys` (both over the SSH logins the app already has).
      First contact accepts the destination's host key (`accept-new`).
@@ -243,7 +243,7 @@ Built in `unibrow/Machines/MachineMigration.swift` and
 ## Order of work
 
 1. ✓ Shared `RemoteFileSystem` layer (SMB + SFTP), with Files browsing on top.
-   `unibrow/RemoteFiles/`: browsing, thumbnails, both players and Send To's
+   `unibrow/RemoteFiles/`: browsing, thumbnails, both players and Copy To's
    SFTP listing all go through it.
 2. ✓ Machine model, storage, Keychain re-keying and migration.
    `unibrow/Machines/`.
@@ -253,7 +253,7 @@ Built in `unibrow/Machines/MachineMigration.swift` and
 4. ✓ Files shows each machine's places: its SMB shares, then its SSH home
    folder over SFTP (or the SSH "Files Start In" folder). One place opens
    straight in.
-5. ✓ Terminal, Files and Send To share one SSH connection per machine.
+5. ✓ Terminal, Files and Copy To share one SSH connection per machine.
 6. ✓ Direct transfers (an ssh pipe run on the source machine; see Transfers).
    Doesn't need step 7: machines on the same home network reach each other
    at the address they already have.

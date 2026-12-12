@@ -121,7 +121,7 @@ struct SendToSheet: View {
 
     private var machineList: some View {
         List {
-            Section("Sending") {
+            Section("Copying") {
                 HStack(spacing: 12) {
                     Image(systemName: "doc.fill")
                         .font(.title2)
@@ -143,7 +143,7 @@ struct SendToSheet: View {
                     ContentUnavailableView(
                         "No Machines with SSH",
                         systemImage: "apple.terminal",
-                        description: Text("Turn on SSH for a machine in the Machines tab to send files to it.")
+                        description: Text("Turn on SSH for a machine in the Machines tab to copy files to it.")
                     )
                 } else {
                     ForEach(destinations) { connection in
@@ -163,16 +163,16 @@ struct SendToSheet: View {
                     }
                 }
             } header: {
-                Text("Send To")
+                Text("Copy To")
             } footer: {
                 if let source = sourceMachineAndPlace?.0, source.ssh != nil {
-                    Text("\(source.name) sends the file straight to the machine you pick, over SSH, and it keeps going if you close the app. If it can't, the file goes through this phone instead.")
+                    Text("\(source.name) copies the file straight to the machine you pick, over SSH, and it keeps going if you close the app. If it can't, the copy goes through this phone instead. The original stays where it is.")
                 } else {
-                    Text("Files are sent over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the transfer finishes.")
+                    Text("Files are copied over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the copy finishes. The original stays where it is.")
                 }
             }
         }
-        .navigationTitle("Send To")
+        .navigationTitle("Copy To")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -397,8 +397,8 @@ final class SendToCoordinator: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 stage = .problem(DirectProblem(
-                    title: "Couldn't Set Up Direct Transfers",
-                    message: SSHSession.describe(error) + " You can send it through this phone instead."
+                    title: "Couldn't Set Up Direct Copying",
+                    message: SSHSession.describe(error) + " You can copy it through this phone instead."
                 ))
             }
         }
@@ -413,7 +413,7 @@ final class SendToCoordinator: ObservableObject {
                 if case .share(let share) = source.place { shareName = share.displayName } else { shareName = "the share" }
                 stage = .problem(DirectProblem(
                     title: "Where Is “\(shareName)” on \(name)?",
-                    message: "To send directly, Unibrow needs the folder the share is in on \(name). Add it under the share in Machines → \(name), or send it through this phone."
+                    message: "To copy directly, Unibrow needs the folder the share is in on \(name). Add it under the share in Machines → \(name), or copy it through this phone."
                 ))
                 return
             }
@@ -423,7 +423,7 @@ final class SendToCoordinator: ObservableObject {
             guard !Task.isCancelled else { return }
             stage = .problem(DirectProblem(
                 title: "Couldn't Reach \(name)",
-                message: SSHSession.describe(error) + " You can send it through this phone instead."
+                message: SSHSession.describe(error) + " You can copy it through this phone instead."
             ))
         }
     }
@@ -505,7 +505,7 @@ final class SendToCoordinator: ObservableObject {
         guard result["source"]?.first == "ok" else {
             stage = .problem(DirectProblem(
                 title: "Couldn't Find the File on \(sourceName)",
-                message: "Looked for it at \(path). If that's the wrong folder for the share, change it in Machines → \(sourceName). Or send it through this phone."
+                message: "Looked for it at \(path). If that's the wrong folder for the share, change it in Machines → \(sourceName). Or copy it through this phone."
                     + (isMac ? "\n\n" + Self.macDiskAccessHint : "")
             ))
             return
@@ -517,21 +517,21 @@ final class SendToCoordinator: ObservableObject {
         case "nossh":
             stage = .problem(DirectProblem(
                 title: "\(sourceName) Doesn't Have SSH",
-                message: "The ssh command isn't installed on \(sourceName), so it can't send files itself. You can send it through this phone."
+                message: "The ssh command isn't installed on \(sourceName), so it can't copy files itself. You can copy it through this phone."
             ))
         default:
             let detail = result["detail"]?.last { !$0.isEmpty } ?? ""
             if !afterSetUp, detail.localizedCaseInsensitiveContains("permission denied") {
                 stage = .problem(DirectProblem(
-                    title: "Send Directly from \(sourceName)?",
-                    message: "\(sourceName) can send this straight to \(destinationName): faster, and it keeps going if you close the app. First it needs to be able to sign in there.\n\nSet Up makes a key on \(sourceName) (~/.ssh/unibrow_transfers_ed25519) and adds it to ~/.ssh/authorized_keys on \(destinationName). Remove that line to undo it.",
+                    title: "Copy Directly from \(sourceName)?",
+                    message: "\(sourceName) can copy this straight to \(destinationName): faster, and it keeps going if you close the app. First it needs to be able to sign in there.\n\nSet Up makes a key on \(sourceName) (~/.ssh/unibrow_transfers_ed25519) and adds it to ~/.ssh/authorized_keys on \(destinationName). Remove that line to undo it.",
                     offersSetUp: true
                 ))
             } else {
                 stage = .problem(DirectProblem(
                     title: afterSetUp ? "\(sourceName) Still Can't Sign In" : "\(sourceName) Can't Reach \(destinationName)",
                     message: (detail.isEmpty ? "" : "\(detail)\n\n")
-                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?"). You can send it through this phone instead."
+                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?"). You can copy it through this phone instead."
                 ))
             }
         }
@@ -735,7 +735,7 @@ private struct RemoteFolderScreen: View {
                 isSending = false
             }
         } label: {
-            Label("Send Here", systemImage: "paperplane.fill")
+            Label("Copy Here", systemImage: "doc.on.doc.fill")
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -858,9 +858,9 @@ private struct TransferProgressView: View {
 
     private var title: String {
         switch transfer.phase {
-        case .running: "Sending…"
-        case .finished: "Sent"
-        case .failed: "Couldn't Send"
+        case .running: "Copying…"
+        case .finished: "Copied"
+        case .failed: "Couldn't Copy"
         case .cancelled: "Cancelled"
         }
     }
@@ -869,7 +869,7 @@ private struct TransferProgressView: View {
     private var statusIcon: some View {
         switch transfer.phase {
         case .running:
-            Image(systemName: "paperplane.circle.fill").foregroundStyle(.tint)
+            Image(systemName: "doc.on.doc.fill").foregroundStyle(.tint)
         case .finished:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed:
@@ -902,7 +902,7 @@ private struct TransferProgressView: View {
             }
             return text
         case .finished:
-            return "\(total) sent."
+            return "\(total) copied."
         case .failed(let message):
             return message
         case .cancelled:
@@ -941,7 +941,7 @@ private struct DirectWorkingView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Send To")
+        .navigationTitle("Copy To")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -983,7 +983,7 @@ private struct DirectProblemView: View {
             VStack(spacing: 10) {
                 if problem.offersSetUp {
                     Button(action: setUp) {
-                        Text("Set Up and Send Directly")
+                        Text("Set Up and Copy Directly")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
@@ -992,7 +992,7 @@ private struct DirectProblemView: View {
                 }
 
                 Button(action: sendThroughPhone) {
-                    Text("Send Through This Phone")
+                    Text("Copy Through This Phone")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -1005,7 +1005,7 @@ private struct DirectProblemView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Send To")
+        .navigationTitle("Copy To")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

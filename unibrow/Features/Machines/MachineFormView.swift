@@ -275,7 +275,7 @@ struct MachineFormView: View {
         } footer: {
             if smbEnabled {
                 Text(sshEnabled
-                     ? "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files. With SSH on, this machine sends files from a share straight to other machines; the share's folder on this machine is found the first time, or type it in."
+                     ? "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files. With SSH on, this machine copies files from a share straight to other machines; the share's folder on this machine is found the first time, or type it in."
                      : "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files.")
             }
         }
@@ -390,8 +390,8 @@ struct MachineFormView: View {
         } footer: {
             if sshEnabled {
                 Text(sshUseInFiles
-                    ? "Files opens your home folder over SFTP unless you enter another, like /mnt/media or ~/Movies. Send To can copy files to any machine with SSH."
-                    : "Send To can copy files to any machine with SSH.")
+                    ? "Files opens your home folder over SFTP unless you enter another, like /mnt/media or ~/Movies. Copy To can copy files to any machine with SSH."
+                    : "Copy To can copy files to any machine with SSH.")
             }
         }
     }

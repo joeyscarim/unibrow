@@ -31,11 +31,11 @@ When disabled, SMB traffic on your LAN is not encrypted at the SMB layer (creden
 
 **Recommendation:** Enable SMB3 encryption for connections over untrusted networks. On a trusted home LAN, leaving it off is a common tradeoff for compatibility.
 
-### Direct transfers (Send To)
+### Direct transfers (Copy To)
 
-When the machine a file is on has SSH, Send To runs the copy **on that machine**: it signs in to the destination with `ssh` and sends the file there, without the file passing through the phone. The phone only starts it and checks progress, over the SSH logins you've already saved.
+When the machine a file is on has SSH, Copy To runs the copy **on that machine**: it signs in to the destination with `ssh` and sends the file there, without the file passing through the phone. The phone only starts it and checks progress, over the SSH logins you've already saved.
 
-- **Keys.** If the source machine can't already sign in to the destination, Send To offers to set it up. Only when you tap **Set Up and Send Directly**, it creates a key on the source machine at `~/.ssh/unibrow_transfers_ed25519` (no passphrase, so it can run unattended) and adds its public half to `~/.ssh/authorized_keys` on the destination, with the comment `unibrow transfers from <machine>`. The private key never leaves the source machine and is never on the phone. To undo it, delete that line from `authorized_keys` (and the key files on the source).
+- **Keys.** If the source machine can't already sign in to the destination, Copy To offers to set it up. Only when you tap **Set Up and Copy Directly**, it creates a key on the source machine at `~/.ssh/unibrow_transfers_ed25519` (no passphrase, so it can run unattended) and adds its public half to `~/.ssh/authorized_keys` on the destination, with the comment `unibrow transfers from <machine>`. The private key never leaves the source machine and is never on the phone. To undo it, delete that line from `authorized_keys` (and the key files on the source).
 - **What the key allows.** It's a normal SSH key for your user on the destination, not restricted to file copies, so anyone with access to your user on the source machine can also sign in to the destination. Only set it up between machines you trust equally.
 - **Host keys.** The first time the source machine connects to a destination, it accepts and remembers the destination's host key (`StrictHostKeyChecking=accept-new`). After that, a changed key stops the transfer.
 - **Leftovers.** A transfer's log and status live in `~/.cache/unibrow-transfers` on the source machine, removed when the phone sees it finish and cleared after 7 days otherwise. Half-sent files are hidden (`.name.unibrow-partial`) and deleted if the copy doesn't finish.

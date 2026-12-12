@@ -534,7 +534,7 @@ extension View {
                 Button {
                     sendTo(item)
                 } label: {
-                    Label("Send To…", systemImage: "paperplane")
+                    Label("Copy To…", systemImage: "doc.on.doc")
                 }
             }
 

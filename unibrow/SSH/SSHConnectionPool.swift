@@ -18,7 +18,7 @@ final class SSHConnectionPool: ObservableObject {
     enum Purpose: String, CaseIterable {
         case terminal = "Terminal"
         case files = "Files"
-        case sendTo = "Send To"
+        case sendTo = "Copy To"
     }
 
     /// How long a connection stays open with no users.
