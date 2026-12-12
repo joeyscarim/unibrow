@@ -16,7 +16,7 @@ struct MachineRowLabel<Labels: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ConnectionIconView(icon: icon, size: 34)
+            ConnectionIconView(icon: icon, size: 44)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
