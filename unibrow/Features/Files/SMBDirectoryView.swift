@@ -161,8 +161,12 @@ struct SMBDirectoryView: View {
         smbStore.thumbnails.prefetch(around: index, in: directoryItems, ahead: ahead, behind: behind)
     }
 
+    /// Lists the folder. The first time, the spinner shows until it's ready.
+    /// After that (coming back from a subfolder, a photo or a video, which runs
+    /// this again) the listing stays up and is refreshed in place, so the
+    /// scroll position is kept.
     private func loadDirectory() async {
-        isContentReady = false
+        let isRefresh = isContentReady
 
         do {
             let items = try await smbStore.directoryItems(at: path)
@@ -177,6 +181,8 @@ struct SMBDirectoryView: View {
             guard !Task.isCancelled else { return }
             // Only happens while leaving, after the place has disconnected.
             if case SMBStoreError.notConnected = error { return }
+            // A refresh that fails leaves what's already shown.
+            if isRefresh { return }
             previewError = error.localizedDescription
             isContentReady = true
         }
