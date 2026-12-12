@@ -3,7 +3,7 @@ import AVKit
 import Combine
 
 /// Apple's own video player, streaming off the share through
-/// `SMBVideoResourceLoader`. Calls `onUnsupported` if AVFoundation can't play
+/// `SMBAssetResourceLoader`. Calls `onUnsupported` if AVFoundation can't play
 /// the file, so the caller can switch to VLC.
 struct NativeVideoPlayerView: View {
     let smbStore: SMBStore
@@ -66,7 +66,7 @@ final class NativePlayerModel: ObservableObject {
     @Published private(set) var isUnsupported = false
     @Published private(set) var errorMessage: String?
 
-    private var loader: SMBVideoResourceLoader?
+    private var loader: SMBAssetResourceLoader?
     private var statusObservation: AnyCancellable?
 
     func load(item: SMBItem, store: SMBStore) async {
@@ -109,7 +109,7 @@ final class NativePlayerModel: ObservableObject {
     func stop() {
         player?.pause()
         statusObservation = nil
-        loader?.cancelAll()
+        loader?.invalidate()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 

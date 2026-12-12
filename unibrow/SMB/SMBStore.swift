@@ -271,11 +271,14 @@ final class SMBStore: ObservableObject {
     }
 
     /// Feeds Apple's player the video straight off the share.
-    func makeVideoResourceLoader(for item: SMBItem) throws -> SMBVideoResourceLoader {
+    func makeVideoResourceLoader(for item: SMBItem) throws -> SMBAssetResourceLoader {
         guard let client else {
             throw SMBStoreError.notConnected
         }
-        return SMBVideoResourceLoader(client: client, path: item.path, fileSize: item.size ?? 0)
+        let path = item.path
+        return SMBAssetResourceLoader(fileName: item.name, fileSize: item.size ?? 0, configuration: .playback) { range in
+            try await client.contents(atPath: path, range: range)
+        }
     }
 
     /// A stream that reads the video straight off the share for VLC to play.

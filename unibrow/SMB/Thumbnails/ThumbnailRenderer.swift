@@ -146,7 +146,7 @@ nonisolated enum ThumbnailRenderer {
         fileSize: Int64,
         cacheURL: URL
     ) async throws -> UIImage {
-        let loader = SMBAssetResourceLoader(fileName: path, fileSize: fileSize) { range in
+        let loader = SMBAssetResourceLoader(fileName: path, fileSize: fileSize, configuration: .thumbnail) { range in
             try await client.contents(atPath: path, range: range)
         }
         defer { loader.invalidate() }
