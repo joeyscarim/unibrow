@@ -2,9 +2,8 @@
 
 Status: in progress. Steps 1–5 are done: the shared file-system layer, the
 model with storage and migration, the Machines tab (Files and Terminal list
-machines), SFTP places in Files, and one shared SSH connection per machine. "Send to…" (SMB → SFTP through the phone) is
-being built first on top of the current separate Files and Terminal lists, and
-is meant to carry over to this model unchanged.
+machines), SFTP places in Files, and one shared SSH connection per machine.
+"Send to…" copies through the phone; direct transfers (step 6) are next.
 
 ## Why
 
@@ -229,14 +228,16 @@ Built in `unibrow/Machines/MachineMigration.swift` and
 2. ✓ Machine model, storage, Keychain re-keying and migration.
    `unibrow/Machines/`.
 3. ✓ Machines tab (with reachability status) plus the machine form. Files and
-   Terminal read from it, + in each opens the form with that service on.
+   Terminal read from it; machines are added only in the Machines tab.
    Migration on; backups are version 2.
 4. ✓ Files shows each machine's places: its SMB shares, then its SSH home
    folder over SFTP (or the SSH "Files Start In" folder). One place opens
    straight in.
 5. ✓ Terminal, Files and Send To share one SSH connection per machine.
-6. Multiple addresses with automatic choice.
-7. Direct `rsync` transfers.
+6. Direct `rsync` transfers. Doesn't need step 7: machines on the same home
+   network reach each other at the address they already have.
+7. Multiple addresses with automatic choice (e.g. home and Tailscale). Direct
+   transfers then pick whichever address the source machine can reach.
 
 ## Open questions
 
