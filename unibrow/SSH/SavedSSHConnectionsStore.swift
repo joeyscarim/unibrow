@@ -26,6 +26,17 @@ final class SavedSSHConnectionsStore: ObservableObject {
         connections[index] = connection
     }
 
+    /// Adds connections from a backup, skipping any already here. Backups carry
+    /// no passwords, so a password already in this device's Keychain is kept.
+    /// Returns how many were added.
+    @discardableResult
+    func restore(_ restored: [SavedSSHConnection]) -> Int {
+        let existing = Set(connections.map(\.id))
+        let new = restored.filter { !existing.contains($0.id) }
+        if !new.isEmpty { connections.append(contentsOf: new) }
+        return new.count
+    }
+
     func delete(_ connection: SavedSSHConnection) {
         KeychainService.deletePassword(account: connection.keychainAccount)
         connections.removeAll { $0.id == connection.id }

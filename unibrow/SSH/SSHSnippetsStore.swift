@@ -76,6 +76,33 @@ final class SSHSnippetsStore: ObservableObject {
         folders.removeAll { $0.id == folder.id }
     }
 
+    // MARK: Backup
+
+    /// Adds folders and snippets from a backup, skipping any already here.
+    /// Returns how many snippets were added.
+    @discardableResult
+    func restore(snippets restoredSnippets: [SSHSnippet], folders restoredFolders: [SnippetFolder]) -> Int {
+        let existingFolders = Set(folders.map(\.id))
+        let newFolders = restoredFolders.filter { !existingFolders.contains($0.id) }
+        if !newFolders.isEmpty {
+            folders = (folders + newFolders)
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+
+        let folderIDs = Set(folders.map(\.id))
+        let existingSnippets = Set(snippets.map(\.id))
+        let newSnippets = restoredSnippets
+            .filter { !existingSnippets.contains($0.id) }
+            .map { snippet in
+                // A snippet whose folder isn't in the backup goes to the top level.
+                var snippet = snippet
+                if let folderID = snippet.folderID, !folderIDs.contains(folderID) { snippet.folderID = nil }
+                return snippet
+            }
+        if !newSnippets.isEmpty { snippets.append(contentsOf: newSnippets) }
+        return newSnippets.count
+    }
+
     // MARK: Persistence
 
     private func save<T: Encodable>(_ value: T, forKey key: String) {

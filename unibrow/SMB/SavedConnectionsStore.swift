@@ -24,6 +24,15 @@ final class SavedConnectionsStore: ObservableObject {
         connections[index] = connection
     }
 
+    /// Adds connections from a backup, skipping any already here. Returns how many were added.
+    @discardableResult
+    func restore(_ restored: [SavedConnection]) -> Int {
+        let existing = Set(connections.map(\.id))
+        let new = restored.filter { !existing.contains($0.id) }
+        if !new.isEmpty { connections.append(contentsOf: new) }
+        return new.count
+    }
+
     func delete(at offsets: IndexSet) {
         connections.remove(atOffsets: offsets)
     }

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var showingClearThumbnailCacheConfirmation = false
     @State private var thumbnailCacheSize = "—"
     @State private var isClearingCache = false
+    @AppStorage(SubtitleDefault.storageKey) private var subtitleDefault = SubtitleDefault.automatic.rawValue
 
     var body: some View {
         List {
@@ -21,6 +22,22 @@ struct SettingsView: View {
                     Label("Hide Hidden Files", systemImage: "eye.slash")
                 }
             }
+
+            Section {
+                Picker(selection: $subtitleDefault) {
+                    ForEach(SubtitleDefault.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                } label: {
+                    Label("Subtitles", systemImage: "captions.bubble")
+                }
+            } header: {
+                Text("Video Player")
+            } footer: {
+                Text("Automatic shows the subtitles a video marks as default. You can still turn them on or off from the player.")
+            }
+
+            BackupSection()
 
             Section("Storage") {
                 HStack {
