@@ -1,0 +1,149 @@
+import Foundation
+
+/// One computer, with the ways the app can reach it: SMB file sharing, SSH
+/// (which also gives SFTP), or both. Files and Terminal both list machines,
+/// so a computer is set up once. See `docs/plans/machines.md`.
+///
+/// Passwords aren't stored here; they live in the Keychain (see
+/// `MachinesStore`).
+struct Machine: Identifiable, Codable, Equatable, Hashable {
+    let id: UUID
+    var name: String
+    var icon: ConnectionIcon?
+    /// Local/Remote tag. nil means work it out from the address.
+    var location: ConnectionLocationSetting?
+    /// Hostnames or IP addresses, in the order to try. Only the first is used
+    /// for now; trying several (home and Tailscale) comes later.
+    var addresses: [String]
+    var smb: SMBService?
+    var ssh: SSHService?
+    /// Lets a machine be hidden from a tab it would otherwise appear in.
+    var showInFiles: Bool
+    var showInTerminal: Bool
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        icon: ConnectionIcon? = nil,
+        location: ConnectionLocationSetting? = nil,
+        addresses: [String],
+        smb: SMBService? = nil,
+        ssh: SSHService? = nil,
+        showInFiles: Bool = true,
+        showInTerminal: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.location = location
+        self.addresses = addresses
+        self.smb = smb
+        self.ssh = ssh
+        self.showInFiles = showInFiles
+        self.showInTerminal = showInTerminal
+    }
+
+    /// The address used to connect.
+    var host: String {
+        addresses.first ?? ""
+    }
+
+    var displayIcon: ConnectionIcon {
+        icon ?? (smb == nil && ssh != nil ? .terminalDefault : .filesDefault)
+    }
+
+    /// Shown in Files: it has file sharing or SSH (for SFTP), and isn't hidden.
+    var appearsInFiles: Bool {
+        showInFiles && (smb != nil || ssh != nil)
+    }
+
+    /// Shown in Terminal: it has SSH, and isn't hidden.
+    var appearsInTerminal: Bool {
+        showInTerminal && ssh != nil
+    }
+
+    var locationSetting: ConnectionLocationSetting {
+        location ?? .automatic
+    }
+
+    // Decoded by hand so fields added later can be missing from saved data.
+    private enum CodingKeys: String, CodingKey {
+        case id, name, icon, location, addresses, smb, ssh, showInFiles, showInTerminal
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        icon = try? container.decodeIfPresent(ConnectionIcon.self, forKey: .icon)
+        location = try? container.decodeIfPresent(ConnectionLocationSetting.self, forKey: .location)
+        addresses = try container.decodeIfPresent([String].self, forKey: .addresses) ?? []
+        smb = try container.decodeIfPresent(SMBService.self, forKey: .smb)
+        ssh = try container.decodeIfPresent(SSHService.self, forKey: .ssh)
+        showInFiles = try container.decodeIfPresent(Bool.self, forKey: .showInFiles) ?? true
+        showInTerminal = try container.decodeIfPresent(Bool.self, forKey: .showInTerminal) ?? true
+    }
+}
+
+/// SMB file sharing on a machine: one login, any number of shares.
+struct SMBService: Codable, Equatable, Hashable {
+    var username: String
+    var useEncryption: Bool
+    var shares: [SMBShare]
+    /// Where the password was kept before machines existed. Used only if the
+    /// machine's own Keychain item is missing.
+    var legacyPasswordAccount: String?
+
+    init(username: String, useEncryption: Bool = false, shares: [SMBShare] = [], legacyPasswordAccount: String? = nil) {
+        self.username = username
+        self.useEncryption = useEncryption
+        self.shares = shares
+        self.legacyPasswordAccount = legacyPasswordAccount
+    }
+}
+
+/// One shared folder on a machine, e.g. "media".
+struct SMBShare: Identifiable, Codable, Equatable, Hashable {
+    /// Kept from the old Files connection when migrated, so cached thumbnails
+    /// (keyed by this ID) stay valid.
+    let id: UUID
+    /// The share's name on the server.
+    var name: String
+    /// What the old Files connection was called, when that said more than the
+    /// share name (e.g. "NAS Movies" for share "media").
+    var label: String?
+    /// Where the share lives on the machine's own disk, e.g. "/Users/joey".
+    /// Lets transfers run directly on the machine later.
+    var localPath: String?
+
+    init(id: UUID = UUID(), name: String, label: String? = nil, localPath: String? = nil) {
+        self.id = id
+        self.name = name
+        self.label = label
+        self.localPath = localPath
+    }
+
+    var displayName: String {
+        label ?? name
+    }
+}
+
+/// SSH on a machine. Also gives SFTP, for browsing files and Send To.
+struct SSHService: Codable, Equatable, Hashable {
+    static let defaultPort = 22
+
+    var port: Int
+    var username: String
+    /// Where SFTP browsing opens. nil means the home folder.
+    var startFolder: String?
+    /// Where the password was kept before machines existed. Used only if the
+    /// machine's own Keychain item is missing.
+    var legacyPasswordAccount: String?
+
+    init(port: Int = SSHService.defaultPort, username: String, startFolder: String? = nil, legacyPasswordAccount: String? = nil) {
+        self.port = port
+        self.username = username
+        self.startFolder = startFolder
+        self.legacyPasswordAccount = legacyPasswordAccount
+    }
+}

@@ -1,6 +1,7 @@
 # Plan: Machines
 
-Status: in progress. Step 1 (shared file-system layer) is done. "Send to…" (SMB → SFTP through the phone) is
+Status: in progress. Steps 1 (shared file-system layer) and 2 (model, storage
+and migration, not switched on yet) are done. "Send to…" (SMB → SFTP through the phone) is
 being built first on top of the current separate Files and Terminal lists, and
 is meant to carry over to this model unchanged.
 
@@ -162,24 +163,40 @@ protocol RemoteFileSystem {
 
 ## Migration
 
-- Group existing Files and Terminal connections into machines by matching
-  address (case-insensitive, `smb://` stripped). Unmatched ones become their
-  own machine.
-- Keep names and icons. If an SMB and an SSH connection merge and their names
-  differ, use the SSH name and keep the other as an alias in the share name.
-- Move Keychain items carefully: SMB passwords are keyed by
-  `host|share|username`, SSH by `ssh|<id>`. Re-key both to the machine and
-  service (e.g. `machine|<id>|smb`), and delete the old items only after the
-  new ones are confirmed saved.
-- Keep the old UserDefaults keys for one release so a rollback still works.
+Built in `unibrow/Machines/MachineMigration.swift` and
+`MachinesStore.migrateIfNeeded`. It runs once, when the Machines tab ships
+(step 3); running it earlier would lose edits made in the old screens.
+
+- Addresses are matched after trimming, lowercasing and removing `smb://`,
+  `ssh://`, `sftp://` and trailing slashes.
+- Files connections with the same address and username become one machine
+  with several shares. If two of them have different saved passwords, one is
+  out of date, so they stay separate machines rather than guessing.
+- A Terminal connection joins the machine with its address that has no SSH
+  yet; otherwise it becomes its own machine (e.g. a second login as root).
+- Naming: the Terminal name if there is one (it named the computer), else the
+  Files name for a single share, else the address. Each share keeps its old
+  Files name as a label when that says something new. Icon: the Terminal one
+  if set, else the Files one.
+- Share IDs are the old Files connection IDs, so cached thumbnails stay valid.
+- Passwords are copied to `machine|<id>|smb` and `machine|<id>|ssh` and read
+  back to check. The old items (`host|share|username`, `ssh|<id>`) stay as a
+  fallback: if a machine's own item is missing, the old one is used and copied
+  over. An old item is removed when the machine gets a new password, turns the
+  service off or is deleted (unless another machine still points at it).
+- The old UserDefaults keys are left untouched, so a rollback still works.
+- `machines_migration_v1_done` is set only after the machines are saved and
+  read back.
 
 ## Order of work
 
 1. ✓ Shared `RemoteFileSystem` layer (SMB + SFTP), with Files browsing on top.
    `unibrow/RemoteFiles/`: browsing, thumbnails, both players and Send To's
    SFTP listing all go through it.
-2. Machine model, storage, Keychain re-keying and migration.
+2. ✓ Machine model, storage, Keychain re-keying and migration.
+   `unibrow/Machines/`. Tested in a Mac harness; not wired into the app yet.
 3. Machines tab plus the machine form. Files and Terminal read from it.
+   Switch on the migration; backups gain machines (version 2).
 4. Files shows each machine's places (SMB shares and SFTP Home folder).
 5. Terminal and Files share one SSH connection per machine.
 6. Multiple addresses with automatic choice.
