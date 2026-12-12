@@ -1,7 +1,8 @@
 # Plan: Machines
 
-Status: in progress. Steps 1 (shared file-system layer) and 2 (model, storage
-and migration, not switched on yet) are done. "Send to…" (SMB → SFTP through the phone) is
+Status: in progress. Steps 1–3 are done: the shared file-system layer, the
+model with storage and migration, and the Machines tab (Files and Terminal now
+list machines). "Send to…" (SMB → SFTP through the phone) is
 being built first on top of the current separate Files and Terminal lists, and
 is meant to carry over to this model unchanged.
 
@@ -164,8 +165,7 @@ protocol RemoteFileSystem {
 ## Migration
 
 Built in `unibrow/Machines/MachineMigration.swift` and
-`MachinesStore.migrateIfNeeded`. It runs once, when the Machines tab ships
-(step 3); running it earlier would lose edits made in the old screens.
+`MachinesStore.migrateIfNeeded`. It runs once at launch, from step 3 on.
 
 - Addresses are matched after trimming, lowercasing and removing `smb://`,
   `ssh://`, `sftp://` and trailing slashes.
@@ -179,6 +179,13 @@ Built in `unibrow/Machines/MachineMigration.swift` and
   Files name as a label when that says something new. Icon: the Terminal one
   if set, else the Files one.
 - Share IDs are the old Files connection IDs, so cached thumbnails stay valid.
+- Machine IDs reuse an old connection ID (the SSH one if any, else the first
+  share's), so restoring a pre-machines backup twice, or onto a device that
+  already migrated, adds nothing twice.
+- If the old saved data can't be read, migration doesn't run and isn't marked
+  done, rather than finishing with connections missing.
+- Backups are version 2 (machines). Version 1 backups still restore, merged
+  the same way.
 - Passwords are copied to `machine|<id>|smb` and `machine|<id>|ssh` and read
   back to check. The old items (`host|share|username`, `ssh|<id>`) stay as a
   fallback: if a machine's own item is missing, the old one is used and copied
@@ -194,9 +201,11 @@ Built in `unibrow/Machines/MachineMigration.swift` and
    `unibrow/RemoteFiles/`: browsing, thumbnails, both players and Send To's
    SFTP listing all go through it.
 2. ✓ Machine model, storage, Keychain re-keying and migration.
-   `unibrow/Machines/`. Tested in a Mac harness; not wired into the app yet.
-3. Machines tab plus the machine form. Files and Terminal read from it.
-   Switch on the migration; backups gain machines (version 2).
+   `unibrow/Machines/`.
+3. ✓ Machines tab (with reachability status) plus the machine form. Files and
+   Terminal read from it, + in each opens the form with that service on.
+   Migration on; backups are version 2. For now Files lists only machines
+   with SMB; SSH-only machines join in step 4.
 4. Files shows each machine's places (SMB shares and SFTP Home folder).
 5. Terminal and Files share one SSH connection per machine.
 6. Multiple addresses with automatic choice.

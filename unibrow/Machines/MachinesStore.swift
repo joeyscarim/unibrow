@@ -69,6 +69,11 @@ final class MachinesStore: ObservableObject {
         "machine|\(machineID.uuidString)|\(kind.rawValue)"
     }
 
+    /// The password for the machine with this ID, or "" if there's none.
+    func password(forMachineID id: Machine.ID, kind: PasswordKind) -> String {
+        machine(withID: id).map { password(for: $0, kind: kind) } ?? ""
+    }
+
     /// The machine's password for `kind`, or "" if none is saved.
     func password(for machine: Machine, kind: PasswordKind) -> String {
         let account = Self.passwordAccount(for: machine.id, kind: kind)
@@ -167,6 +172,67 @@ final class MachinesStore: ObservableObject {
         guard save() else { return false }
         defaults.set(true, forKey: Self.migrationKey)
         return true
+    }
+
+    /// Where the old Files and Terminal screens saved their connections. Left
+    /// in place after migrating, so going back to an older build still works.
+    static let legacySMBKey = "saved_connections"
+    static let legacySSHKey = "saved_ssh_connections"
+
+    /// Runs the migration on the connections the old screens saved. If either
+    /// list is there but can't be read, nothing happens, so a bad read can't
+    /// mark the migration done with connections missing.
+    func migrateLegacyConnectionsIfNeeded() {
+        guard !defaults.bool(forKey: Self.migrationKey) else { return }
+        guard let smb = Self.decodeLegacy([SavedConnection].self, key: Self.legacySMBKey, from: defaults),
+              let ssh = Self.decodeLegacy([SavedSSHConnection].self, key: Self.legacySSHKey, from: defaults) else {
+            return
+        }
+        migrateIfNeeded(smb: smb, ssh: ssh)
+    }
+
+    private static func decodeLegacy<T: Decodable & RangeReplaceableCollection>(
+        _ type: T.Type, key: String, from defaults: UserDefaults
+    ) -> T? {
+        guard let data = defaults.data(forKey: key) else { return T() }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    // MARK: Backups
+
+    /// Adds machines from a backup, skipping any already here (same ID).
+    /// Backups have no passwords; a machine deleted and restored on the same
+    /// device needs its password again. Returns how many were added.
+    @discardableResult
+    func restore(_ restored: [Machine]) -> Int {
+        let existing = Set(machines.map(\.id))
+        let new = restored.filter { !existing.contains($0.id) }
+        guard !new.isEmpty else { return 0 }
+        machines.append(contentsOf: new)
+        save()
+        return new.count
+    }
+
+    /// Restores a backup made before machines existed, by merging its
+    /// connections the same way the migration does. The old Keychain items on
+    /// this device, if any, are used as a fallback for passwords.
+    @discardableResult
+    func restoreLegacy(smb: [SavedConnection], ssh: [SavedSSHConnection]) -> Int {
+        let migrated = MachineMigration.machines(smb: smb, ssh: ssh) { [passwords] account in
+            passwords.password(for: account)
+        }
+        return restore(migrated)
+    }
+
+    /// The machines as they go into a backup: without pointers to this
+    /// device's old Keychain items, which mean nothing elsewhere.
+    var machinesForBackup: [Machine] {
+        machines.map { machine in
+            var machine = machine
+            machine.smb?.legacyPasswordAccount = nil
+            machine.ssh?.legacyPasswordAccount = nil
+            return machine
+        }
     }
 
     // MARK: Storage

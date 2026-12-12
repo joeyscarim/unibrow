@@ -13,6 +13,11 @@ struct ContentView: View {
                     Label("Terminal", systemImage: "apple.terminal")
                 }
 
+            MachinesView()
+                .tabItem {
+                    Label("Machines", systemImage: "server.rack")
+                }
+
             NavigationStack {
                 SettingsView()
             }

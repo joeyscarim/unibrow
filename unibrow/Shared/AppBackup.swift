@@ -2,36 +2,36 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Everything a backup file holds: saved connections and terminal snippets.
+/// Everything a backup file holds: machines and terminal snippets.
 ///
 /// Passwords are left out on purpose. The file is plain JSON that may end up in
 /// iCloud Drive or be shared, so after a restore you enter passwords again
 /// (unless this device's Keychain still has them).
+///
+/// Version 1 (before machines) had separate Files and Terminal connections
+/// instead; those are still read and turned into machines on restore.
 struct AppBackup: Codable {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var version: Int
     var createdAt: Date
-    var smbConnections: [SavedConnection]
-    var sshConnections: [SavedSSHConnection]
+    var machines: [Machine]?
+    /// Version 1 only.
+    var smbConnections: [SavedConnection]?
+    /// Version 1 only.
+    var sshConnections: [SavedSSHConnection]?
     var snippetFolders: [SnippetFolder]
     var snippets: [SSHSnippet]
 
     init(
-        smbConnections: [SavedConnection],
-        sshConnections: [SavedSSHConnection],
+        machines: [Machine],
         snippetFolders: [SnippetFolder],
         snippets: [SSHSnippet],
         createdAt: Date = .now
     ) {
         version = Self.currentVersion
         self.createdAt = createdAt
-        self.smbConnections = smbConnections.map { connection in
-            var connection = connection
-            connection.password = ""
-            return connection
-        }
-        self.sshConnections = sshConnections
+        self.machines = machines
         self.snippetFolders = snippetFolders
         self.snippets = snippets
     }

@@ -1,13 +1,13 @@
 import SwiftUI
 import Combine
 
-/// Long-press a file → Send to…: pick an SSH connection, browse to a folder
+/// Long-press a file → Send to…: pick a machine with SSH, browse to a folder
 /// over SFTP, and copy the file there (through the phone).
 struct SendToSheet: View {
     let item: SMBItem
 
     @EnvironmentObject private var smbStore: SMBStore
-    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var coordinator: SendToCoordinator
     @State private var path: [SendToRoute] = []
@@ -33,7 +33,7 @@ struct SendToSheet: View {
                                 folder: route.folder
                             )
                             .environmentObject(smbStore)
-                            .environmentObject(sshConnectionsStore)
+                            .environmentObject(machinesStore)
                         }
                 }
             }
@@ -62,6 +62,11 @@ struct SendToSheet: View {
         }
     }
 
+    /// Every machine with SSH, including ones hidden from the Terminal tab.
+    private var destinations: [SavedSSHConnection] {
+        machinesStore.machines.compactMap(\.sshConnection)
+    }
+
     private var machineList: some View {
         List {
             Section("Sending") {
@@ -82,14 +87,14 @@ struct SendToSheet: View {
             }
 
             Section {
-                if sshConnectionsStore.connections.isEmpty {
+                if destinations.isEmpty {
                     ContentUnavailableView(
-                        "No SSH Connections",
+                        "No Machines with SSH",
                         systemImage: "apple.terminal",
-                        description: Text("Add a connection in the Terminal tab to send files to that computer.")
+                        description: Text("Turn on SSH for a machine in the Machines tab to send files to it.")
                     )
                 } else {
-                    ForEach(sshConnectionsStore.connections) { connection in
+                    ForEach(destinations) { connection in
                         NavigationLink(value: SendToRoute(connection: connection, folder: nil)) {
                             HStack(spacing: 12) {
                                 ConnectionIconView(icon: connection.displayIcon, size: 34)
@@ -112,7 +117,7 @@ struct SendToSheet: View {
             } header: {
                 Text("Send To")
             } footer: {
-                Text("Files are sent over SFTP using the connection's SSH login. They pass through this phone, so keep the app open until the transfer finishes.")
+                Text("Files are sent over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the transfer finishes.")
             }
         }
         .navigationTitle("Send To")
@@ -228,7 +233,7 @@ private struct RemoteFolderScreen: View {
     let folder: String?
 
     @EnvironmentObject private var smbStore: SMBStore
-    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
 
     @State private var entries: [RemoteFileEntry]?
     @State private var loadError: String?
@@ -263,7 +268,7 @@ private struct RemoteFolderScreen: View {
             .task(id: session.state) {
                 switch session.state {
                 case .idle:
-                    session.connect(password: sshConnectionsStore.password(for: session.connection))
+                    session.connect(password: machinesStore.password(forMachineID: session.connection.id, kind: .ssh))
                 case .connected:
                     await load()
                 default:
@@ -294,7 +299,7 @@ private struct RemoteFolderScreen: View {
                 Text(message)
             } actions: {
                 Button("Try Again") {
-                    session.connect(password: sshConnectionsStore.password(for: session.connection))
+                    session.connect(password: machinesStore.password(forMachineID: session.connection.id, kind: .ssh))
                 }
             }
 

@@ -1,53 +1,55 @@
 import SwiftUI
 
+/// The Terminal tab: machines with SSH.
 struct TerminalConnectionsView: View {
-    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
-    @State private var connectionToEdit: SavedSSHConnection?
+    @State private var editing: MachineSheet?
+    @State private var addingMachine = false
+
+    private var machines: [Machine] {
+        machinesStore.machines.filter(\.appearsInTerminal)
+    }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             List {
-                Section("Saved Connections") {
-                    if sshConnectionsStore.connections.isEmpty {
-                        ContentUnavailableView(
-                            "No Connections",
-                            systemImage: "apple.terminal",
-                            description: Text("Tap + to add an SSH connection.")
-                        )
-                    } else {
-                        ForEach(sshConnectionsStore.connections) { connection in
-                            NavigationLink(value: connection) {
-                                HStack(spacing: 12) {
-                                    ConnectionIconView(icon: connection.displayIcon, size: 34)
+                if machines.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Machines", systemImage: "apple.terminal")
+                    } description: {
+                        Text("Tap + to add a computer or server with SSH.")
+                    }
+                } else {
+                    Section {
+                        ForEach(machines) { machine in
+                            if let connection = machine.sshConnection {
+                                NavigationLink(value: connection) {
+                                    HStack(spacing: 12) {
+                                        ConnectionIconView(icon: machine.displayIcon, size: 34)
 
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack(spacing: 6) {
-                                            Text(connection.name)
-                                            ConnectionLocationBadge(
-                                                host: connection.host,
-                                                setting: connection.location ?? .automatic
-                                            )
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack(spacing: 6) {
+                                                Text(machine.name)
+                                                ConnectionLocationBadge(
+                                                    host: machine.host,
+                                                    setting: machine.locationSetting
+                                                )
+                                            }
+
+                                            Text(connection.displayAddress)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
                                         }
-
-                                        Text(connection.displayAddress)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
                                     }
                                 }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    sshConnectionsStore.delete(connection)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-
-                                Button {
-                                    connectionToEdit = connection
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button {
+                                        editing = .edit(machine)
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
                                 }
                             }
                         }
@@ -58,19 +60,29 @@ struct TerminalConnectionsView: View {
             .navigationTitle("Terminal")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        AddSSHConnectionView()
+                    Button {
+                        addingMachine = true
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .accessibilityLabel("Add Machine")
                 }
             }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
-                SSHSessionView(session: sessionRegistry.session(for: connection))
+                SSHSessionView(session: sessionRegistry.session(for: connection) {
+                    machinesStore.password(forMachineID: connection.id, kind: .ssh)
+                })
             }
-            .sheet(item: $connectionToEdit) { connection in
+            .sheet(item: $editing) { sheet in
                 NavigationStack {
-                    AddSSHConnectionView(connectionToEdit: connection)
+                    if case .edit(let machine) = sheet {
+                        MachineFormView(machine: machine)
+                    }
+                }
+            }
+            .sheet(isPresented: $addingMachine) {
+                NavigationStack {
+                    MachineFormView(preset: .ssh)
                 }
             }
         }
@@ -79,9 +91,4 @@ struct TerminalConnectionsView: View {
             sessionRegistry.closeSessions(keeping: Set(path.map(\.id)))
         }
     }
-}
-
-#Preview {
-    TerminalConnectionsView()
-        .environmentObject(SavedSSHConnectionsStore())
 }

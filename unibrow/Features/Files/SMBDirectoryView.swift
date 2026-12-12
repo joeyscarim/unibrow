@@ -20,7 +20,7 @@ struct SMBDirectoryView: View {
     @State private var selectedImageItem: SMBItem?
     @State private var detailsItem: SMBItem?
     @State private var sendItem: SMBItem?
-    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @State private var isGallery = false
     @AppStorage(FilesSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
@@ -93,7 +93,7 @@ struct SMBDirectoryView: View {
             .sheet(item: $sendItem) { item in
                 SendToSheet(item: item)
                     .environmentObject(smbStore)
-                    .environmentObject(sshConnectionsStore)
+                    .environmentObject(machinesStore)
             }
             .sheet(item: $detailsItem) { item in
                 let isMedia = smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name)

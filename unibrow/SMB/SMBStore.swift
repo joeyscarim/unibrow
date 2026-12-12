@@ -45,7 +45,7 @@ final class SMBStore: ObservableObject {
         ProtectedFileStorage.sweepStaleTempVideos()
     }
 
-    func connect(using savedConnection: SavedConnection) async throws {
+    func connect(using savedConnection: SavedConnection, password: String) async throws {
         if isActiveConnection(savedConnection) {
             return
         }
@@ -54,14 +54,11 @@ final class SMBStore: ObservableObject {
         let cleanedShare = savedConnection.share.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedUsername = savedConnection.username.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let keychainAccount = "\(cleanedHost)|\(cleanedShare)|\(cleanedUsername)"
-        let resolvedPassword = KeychainService.loadPassword(account: keychainAccount)
-
         let connection = SMBConnection(
             host: cleanedHost,
             share: cleanedShare,
             username: cleanedUsername,
-            password: resolvedPassword,
+            password: password,
             useEncryption: savedConnection.useEncryption
         )
 

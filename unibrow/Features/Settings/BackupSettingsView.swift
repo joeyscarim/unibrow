@@ -1,11 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → Backups: save connections and snippets to a file in Files, and
+/// Settings → Backups: save machines and snippets to a file in Files, and
 /// restore them from one.
 struct BackupSettingsView: View {
-    @EnvironmentObject private var savedConnectionsStore: SavedConnectionsStore
-    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
 
     @State private var exportDocument: BackupDocument?
@@ -27,7 +26,7 @@ struct BackupSettingsView: View {
                     Label("Restore from Backup", systemImage: "square.and.arrow.down")
                 }
             } footer: {
-                Text("Saves your connections and snippets to a file. Passwords aren't included, so you may need to enter them again after restoring.")
+                Text("Saves your machines and snippets to a file. Passwords aren't included, so you may need to enter them again after restoring.")
             }
         }
         .listStyle(.insetGrouped)
@@ -61,8 +60,7 @@ struct BackupSettingsView: View {
 
     private func export() {
         let backup = AppBackup(
-            smbConnections: savedConnectionsStore.connections,
-            sshConnections: sshConnectionsStore.connections,
+            machines: machinesStore.machinesForBackup,
             snippetFolders: snippetsStore.folders,
             snippets: snippetsStore.snippets
         )
@@ -85,15 +83,15 @@ struct BackupSettingsView: View {
             return
         }
 
-        let connections = savedConnectionsStore.restore(backup.smbConnections)
-            + sshConnectionsStore.restore(backup.sshConnections)
+        let machines = machinesStore.restore(backup.machines ?? [])
+            + machinesStore.restoreLegacy(smb: backup.smbConnections ?? [], ssh: backup.sshConnections ?? [])
         let snippets = snippetsStore.restore(snippets: backup.snippets, folders: backup.snippetFolders)
 
         let text: String
-        if connections == 0 && snippets == 0 {
+        if machines == 0 && snippets == 0 {
             text = "Everything in this backup is already here."
         } else {
-            text = "Added \(Self.count(connections, "connection")) and \(Self.count(snippets, "snippet")). Anything already here was left as is."
+            text = "Added \(Self.count(machines, "machine")) and \(Self.count(snippets, "snippet")). Anything already here was left as is."
         }
         message = BackupMessage(title: "Backup Restored", text: text)
     }

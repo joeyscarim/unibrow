@@ -52,9 +52,10 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         icon ?? (smb == nil && ssh != nil ? .terminalDefault : .filesDefault)
     }
 
-    /// Shown in Files: it has file sharing or SSH (for SFTP), and isn't hidden.
+    /// Shown in Files: it has file sharing and isn't hidden. (SFTP places for
+    /// SSH-only machines come in a later step.)
     var appearsInFiles: Bool {
-        showInFiles && (smb != nil || ssh != nil)
+        showInFiles && smb != nil
     }
 
     /// Shown in Terminal: it has SSH, and isn't hidden.
@@ -64,6 +65,43 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
 
     var locationSetting: ConnectionLocationSetting {
         location ?? .automatic
+    }
+
+    /// e.g. `nas.local` or `joey@macbook.local:2222`, for list rows.
+    var displayAddress: String {
+        sshConnection?.displayAddress ?? host
+    }
+
+    /// This machine's SSH login in the shape the terminal and SFTP code use.
+    /// Its ID is the machine's.
+    var sshConnection: SavedSSHConnection? {
+        guard let ssh else { return nil }
+        return SavedSSHConnection(
+            id: id,
+            name: name,
+            host: host,
+            port: ssh.port,
+            username: ssh.username,
+            icon: icon,
+            location: location
+        )
+    }
+
+    /// One share in the shape Files' SMB code uses. Its ID is the share's,
+    /// which also names its thumbnail cache.
+    func smbConnection(for share: SMBShare) -> SavedConnection? {
+        guard let smb else { return nil }
+        return SavedConnection(
+            id: share.id,
+            name: share.displayName,
+            host: host,
+            share: share.name,
+            username: smb.username,
+            password: "",
+            useEncryption: smb.useEncryption,
+            icon: icon,
+            location: location
+        )
     }
 
     // Decoded by hand so fields added later can be missing from saved data.

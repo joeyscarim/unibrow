@@ -69,6 +69,7 @@ enum MachineMigration {
             if let index = drafts.firstIndex(where: { $0.host == host && $0.ssh == nil }) {
                 drafts[index].ssh = service
                 drafts[index].sshName = connection.name
+                drafts[index].sshID = connection.id
                 // The Terminal icon was picked for the computer itself, so it wins.
                 drafts[index].icon = connection.icon ?? drafts[index].icon
                 drafts[index].location = drafts[index].location ?? connection.location
@@ -78,7 +79,8 @@ enum MachineMigration {
                     icon: connection.icon,
                     location: connection.location,
                     ssh: service,
-                    sshName: connection.name
+                    sshName: connection.name,
+                    sshID: connection.id
                 ))
             }
         }
@@ -119,6 +121,7 @@ enum MachineMigration {
         var smbConnections: [SavedConnection] = []
         var ssh: SSHService?
         var sshName: String?
+        var sshID: UUID?
 
         func machine() -> Machine {
             let name = machineName()
@@ -131,7 +134,11 @@ enum MachineMigration {
                 let label = oldName.isEmpty || oldName == name || oldName == shareName ? nil : oldName
                 return SMBShare(id: connection.id, name: shareName, label: label)
             }
+            // Reuse an old connection's ID, so migrating the same connections
+            // again (e.g. restoring an old backup twice) gives the same machine.
+            let id = sshID ?? smbConnections.first?.id ?? UUID()
             return Machine(
+                id: id,
                 name: name,
                 icon: icon,
                 location: location,

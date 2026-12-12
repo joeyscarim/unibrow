@@ -2,8 +2,20 @@ import SwiftUI
 
 struct ConnectionFilesView: View {
     @EnvironmentObject private var smbStore: SMBStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.filesNavigateToDepth) private var navigateToDepth
-    let connection: SavedConnection
+    let machine: Machine
+    let share: SMBShare
+
+    private var connection: SavedConnection {
+        machine.smbConnection(for: share)
+            ?? SavedConnection(id: share.id, name: share.displayName, host: machine.host, share: share.name, username: "", password: "")
+    }
+
+    /// The machine's name when it has one share, else the share's.
+    private var title: String {
+        (machine.smb?.shares.count ?? 0) > 1 ? share.displayName : machine.name
+    }
 
     @State private var showGrid = true
     @State private var phase: ConnectionPhase = .connecting
@@ -24,7 +36,7 @@ struct ConnectionFilesView: View {
             case .connected:
                 SMBDirectoryView(
                     path: "/",
-                    title: connection.name,
+                    title: title,
                     showGrid: $showGrid
                 )
                 .navigationDestination(for: SMBDirectoryDestination.self) { destination in
@@ -35,7 +47,7 @@ struct ConnectionFilesView: View {
                     )
                     // Pushed folders don't always inherit this view's
                     // environment, so hand the breadcrumb its values directly.
-                    .environment(\.filesRootTitle, connection.name)
+                    .environment(\.filesRootTitle, title)
                     .environment(\.filesNavigateToDepth, navigateToDepth)
                 }
 
@@ -47,7 +59,7 @@ struct ConnectionFilesView: View {
                 )
             }
         }
-        .environment(\.filesRootTitle, connection.name)
+        .environment(\.filesRootTitle, title)
         .task(id: connection.id) {
             if smbStore.isActiveConnection(connection) {
                 phase = .connected
@@ -57,7 +69,10 @@ struct ConnectionFilesView: View {
             phase = .connecting
 
             do {
-                try await smbStore.connect(using: connection)
+                try await smbStore.connect(
+                    using: connection,
+                    password: machinesStore.password(for: machine, kind: .smb)
+                )
                 guard !Task.isCancelled else { return }
                 phase = .connected
             } catch {

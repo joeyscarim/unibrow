@@ -7,15 +7,14 @@ import Combine
 final class SSHSessionRegistry: ObservableObject {
     private var sessions: [UUID: SSHSession] = [:]
 
-    func session(for connection: SavedSSHConnection) -> SSHSession {
+    /// The open session for this connection, or a new one. `password` is only
+    /// read when a new session is made.
+    func session(for connection: SavedSSHConnection, password: () -> String) -> SSHSession {
         if let existing = sessions[connection.id] {
             return existing
         }
 
-        let session = SSHSession(
-            connection: connection,
-            password: KeychainService.loadPassword(account: connection.keychainAccount)
-        )
+        let session = SSHSession(connection: connection, password: password())
         sessions[connection.id] = session
         return session
     }

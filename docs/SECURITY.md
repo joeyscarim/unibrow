@@ -37,18 +37,20 @@ When disabled, SMB traffic on your LAN is not encrypted at the SMB layer (creden
 
 ### Passwords → Keychain
 
-SMB passwords are stored in the iOS **Keychain** under service ID **`com.joeyscarim.unibrow`**, not in plaintext in app preferences.
+Machine passwords (file sharing and SSH) are stored in the iOS **Keychain** under service ID **`com.joeyscarim.unibrow`**, not in plaintext in app preferences.
 
-- Saved on **Test Connection** and **Save Connection**
-- Loaded when connecting to a saved share
-- Keyed by `host|share|username`
+- Keyed by machine and service: `machine|<id>|smb` and `machine|<id>|ssh`
+- Saved when you save a machine with a new or changed password
+- Loaded when connecting
 
-Connection metadata (name, host, share, username, encryption preference) is stored in **UserDefaults**. New saves write an empty string for the password field in that JSON blob — the real secret lives only in Keychain.
+Machine details (name, address, shares, usernames, ports, encryption preference) are stored in **UserDefaults** without passwords.
+
+Before the Machines tab, passwords were keyed by `host|share|username` (Files) and `ssh|<id>` (Terminal). Migration copies each one to the machine's own item and reads it back to check it; the old item stays as a fallback until the machine gets a new password, turns that service off or is deleted.
 
 ### What you should know
 
 - Passwords use Keychain accessibility **`WhenUnlocked`** (available while the device is unlocked).
-- Deleting a connection from the list does **not** currently remove its Keychain password entry (orphaned credentials may remain until overwritten by a new connection with the same host/share/username).
+- Deleting a machine, or turning off its file sharing or SSH, removes the matching Keychain passwords.
 
 ---
 
@@ -122,13 +124,13 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 
 | Data | Location | Protection |
 |------|----------|------------|
-| Saved connections (no password) | UserDefaults | Standard app sandbox |
-| SMB passwords | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlocked` |
+| Machines (no passwords) | UserDefaults | Standard app sandbox |
+| SMB and SSH passwords | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlocked` |
 | Thumbnail cache key | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlockedThisDeviceOnly` |
 | Thumbnail blobs | Caches | AES-GCM + `.complete` |
 | Temp videos (during playback) | tmp | `.completeUnlessOpen`, deleted on close |
 | Hide hidden files preference | UserDefaults | Non-sensitive |
-| Backup file (Settings → Backups) | Wherever you save it in Files | Plain JSON with connections and snippets. **No passwords** |
+| Backup file (Settings → Backups) | Wherever you save it in Files | Plain JSON with machines and snippets. **No passwords** |
 
 ---
 
