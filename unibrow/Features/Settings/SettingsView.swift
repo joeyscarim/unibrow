@@ -29,6 +29,12 @@ struct SettingsView: View {
 
             Section("About") {
                 NavigationLink {
+                    RoadmapView()
+                } label: {
+                    Label("Roadmap", systemImage: "map")
+                }
+
+                NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
                     Label("Open Source Packages", systemImage: "shippingbox")
