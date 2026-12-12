@@ -71,8 +71,10 @@ struct ServiceStatusLabel: View {
         HStack(spacing: 5) {
             Group {
                 if reachability == .checking {
+                    // Grey, not the theme's accent: a green spinner reads as "online".
                     ProgressView()
                         .controlSize(.mini)
+                        .tint(.secondary)
                 } else {
                     Circle()
                         .fill(color)
