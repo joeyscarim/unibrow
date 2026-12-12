@@ -145,12 +145,6 @@ private struct FilesMachineRow: View {
                 }
 
                 HStack(spacing: 6) {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
                     HStack(spacing: 4) {
                         ForEach(protocols, id: \.self) { name in
                             Text(name)
@@ -165,6 +159,12 @@ private struct FilesMachineRow: View {
                     .fixedSize()
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Connects over \(protocols.joined(separator: " and "))")
+
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
         }
