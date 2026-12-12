@@ -15,7 +15,7 @@ struct ContentView: View {
 
             MachinesView()
                 .tabItem {
-                    Label("Machines", systemImage: "server.rack")
+                    Label("Machines", systemImage: "externaldrive")
                 }
 
             NavigationStack {

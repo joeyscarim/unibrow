@@ -164,7 +164,7 @@ struct SnippetsSettingsView: View {
                     Menu {
                         SnippetScopePicker(machineID: scopeBinding(for: folder))
                     } label: {
-                        Label("Show On", systemImage: "server.rack")
+                        Label("Show On", systemImage: "externaldrive")
                     }
                     Button(role: .destructive) {
                         snippetsStore.deleteFolder(folder)

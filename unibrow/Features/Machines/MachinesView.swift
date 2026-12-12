@@ -14,7 +14,7 @@ struct MachinesView: View {
             List {
                 if machinesStore.machines.isEmpty {
                     ContentUnavailableView {
-                        Label("No Machines", systemImage: "server.rack")
+                        Label("No Machines", systemImage: "externaldrive")
                     } description: {
                         Text("Add a computer, NAS or server, then turn on file sharing, SSH or both.")
                     } actions: {

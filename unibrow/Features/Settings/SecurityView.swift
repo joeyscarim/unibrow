@@ -91,7 +91,7 @@ struct SecurityView: View {
                 SecurityRow(
                     title: "The Machines Themselves",
                     detail: "Anyone who can sign in to one of your machines can see the same files you can.",
-                    systemImage: "server.rack"
+                    systemImage: "externaldrive"
                 )
                 SecurityRow(
                     title: "Jailbroken Devices",
