@@ -35,6 +35,9 @@ final class SFTPSession: ObservableObject {
     private var client: SSHClient?
     private(set) var sftp: SFTPClient?
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
+    /// The connection attempt in progress. The session owns it rather than the
+    /// screen, so a view update or leaving the screen can't strand it halfway.
+    private var connectTask: Task<Void, Never>?
 
     init(connection: SavedSSHConnection) {
         self.connection = connection
@@ -42,10 +45,14 @@ final class SFTPSession: ObservableObject {
 
     // MARK: - Connection
 
-    func connect(password: String) async {
+    /// Starts connecting unless already connecting or connected.
+    func connect(password: String) {
         guard state != .connecting, state != .connected else { return }
         state = .connecting
+        connectTask = Task { await performConnect(password: password) }
+    }
 
+    private func performConnect(password: String) async {
         let validator = TOFUHostKeyValidator(host: connection.host, port: connection.port) { [weak self] challenge in
             await self?.askToTrust(challenge) ?? false
         }
@@ -62,6 +69,7 @@ final class SFTPSession: ObservableObject {
             let sftp = try await client.openSFTP()
             let home = (try? await sftp.getRealPath(atPath: ".")) ?? "/"
 
+            // Cancelled only by `disconnect`, which has already reset the state.
             guard !Task.isCancelled else {
                 try? await sftp.close()
                 try? await client.close()
@@ -73,11 +81,15 @@ final class SFTPSession: ObservableObject {
             homePath = home
             state = .connected
         } catch {
+            guard !Task.isCancelled else { return }
             state = .failed(SSHSession.describe(error))
         }
+        connectTask = nil
     }
 
     func disconnect() {
+        connectTask?.cancel()
+        connectTask = nil
         resolveHostKey(trusted: false)
         let sftp = sftp
         let client = client

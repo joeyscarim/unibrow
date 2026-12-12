@@ -263,7 +263,7 @@ private struct RemoteFolderScreen: View {
             .task(id: session.state) {
                 switch session.state {
                 case .idle:
-                    await session.connect(password: sshConnectionsStore.password(for: session.connection))
+                    session.connect(password: sshConnectionsStore.password(for: session.connection))
                 case .connected:
                     await load()
                 default:
@@ -294,7 +294,7 @@ private struct RemoteFolderScreen: View {
                 Text(message)
             } actions: {
                 Button("Try Again") {
-                    Task { await session.connect(password: sshConnectionsStore.password(for: session.connection)) }
+                    session.connect(password: sshConnectionsStore.password(for: session.connection))
                 }
             }
 
