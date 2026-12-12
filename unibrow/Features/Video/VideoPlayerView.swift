@@ -130,11 +130,9 @@ struct VLCVideoPlayerView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                    .playerCircleButton()
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
             .accessibilityLabel("Close")
 
             Text(item.name)
@@ -172,11 +170,9 @@ struct VLCVideoPlayerView: View {
             .pickerStyle(.inline)
         } label: {
             Image(systemName: model.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
+                .playerCircleButton()
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
+        .buttonStyle(.plain)
         // Keep the controls up while the menu is open.
         .simultaneousGesture(TapGesture().onEnded { hideControlsTask?.cancel() })
         .accessibilityLabel("Subtitles")
@@ -502,4 +498,19 @@ private struct VLCVideoSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView { view }
     func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+
+private extension View {
+    /// A 44 pt glass circle with a white symbol, the same size as the system
+    /// close button the other full-screen viewers use in their toolbars. (The
+    /// `.glass` button style pads around the label, which made these bigger.)
+    func playerCircleButton() -> some View {
+        self
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(), in: Circle())
+    }
 }
