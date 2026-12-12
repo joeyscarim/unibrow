@@ -40,6 +40,8 @@ struct SSHSessionView: View {
             // Breathing room around the text; the backdrop fills it with the terminal color.
             .padding(.horizontal, 6)
             .padding(.top, 4)
+            // Keeps the last line off the key bar when the keyboard is up.
+            .padding(.bottom, 10)
             .background { keyboardBackdrop }
             .overlay {
                 statusOverlay
