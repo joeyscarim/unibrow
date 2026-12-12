@@ -5,21 +5,25 @@ import UIKit
 /// instead of the folder icon.
 struct EditSnippetFolderView: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
+    @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.dismiss) private var dismiss
 
     private let folderToEdit: SnippetFolder?
 
     @State private var name: String
     @State private var emoji: String?
+    @State private var machineID: UUID?
     @State private var isPickingEmoji = false
     @FocusState private var isNameFocused: Bool
 
     private static let suggestions = ["🐧", "🍎", "🪟", "🎮", "🐳", "🔧", "📦", "🖥️", "🌐", "🔒", "📊", "⭐️"]
 
-    init(folderToEdit: SnippetFolder? = nil) {
+    /// - Parameter machineID: For a new folder, the machine it starts limited to.
+    init(folderToEdit: SnippetFolder? = nil, machineID: UUID? = nil) {
         self.folderToEdit = folderToEdit
         _name = State(initialValue: folderToEdit?.name ?? "")
         _emoji = State(initialValue: folderToEdit?.emoji)
+        _machineID = State(initialValue: folderToEdit == nil ? machineID : folderToEdit?.machineID)
     }
 
     private var trimmedName: String {
@@ -83,6 +87,14 @@ struct EditSnippetFolderView: View {
             } footer: {
                 Text("Tap the icon to pick any emoji, or use one of these.")
             }
+
+            Section {
+                SnippetScopePicker(machineID: $machineID)
+            } footer: {
+                Text(machineID == nil
+                     ? "The folder and its snippets show in every machine's terminal."
+                     : "The folder and its snippets show only in this machine's terminal.")
+            }
         }
         .navigationTitle(folderToEdit == nil ? "New Folder" : "Edit Folder")
         .navigationBarTitleDisplayMode(.inline)
@@ -128,11 +140,39 @@ struct EditSnippetFolderView: View {
         if var folder = folderToEdit {
             folder.name = trimmedName
             folder.emoji = emoji
+            folder.machineID = machineID
             snippetsStore.updateFolder(folder)
         } else {
-            snippetsStore.addFolder(named: trimmedName, emoji: emoji)
+            snippetsStore.addFolder(named: trimmedName, emoji: emoji, machineID: machineID)
         }
         dismiss()
+    }
+}
+
+/// "Show On": every machine, or one machine with SSH in Terminal. A machine
+/// that's since been deleted or taken out of Terminal stays listed while picked.
+struct SnippetScopePicker: View {
+    @Binding var machineID: UUID?
+    @EnvironmentObject private var machinesStore: MachinesStore
+
+    var body: some View {
+        Picker("Show On", selection: $machineID) {
+            Text("All Machines").tag(UUID?.none)
+            ForEach(machinesStore.machines.filter { $0.appearsInTerminal || $0.id == machineID }) { machine in
+                Text(machine.name).tag(UUID?.some(machine.id))
+            }
+            if let machineID, machinesStore.machine(withID: machineID) == nil {
+                Text("Deleted Machine").tag(UUID?.some(machineID))
+            }
+        }
+    }
+}
+
+extension MachinesStore {
+    /// "All Machines", the machine's name, or "Deleted Machine".
+    func snippetScopeName(_ machineID: UUID?) -> String {
+        guard let machineID else { return "All Machines" }
+        return machine(withID: machineID)?.name ?? "Deleted Machine"
     }
 }
 

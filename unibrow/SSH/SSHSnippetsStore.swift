@@ -16,8 +16,46 @@ final class SSHSnippetsStore: ObservableObject {
     private let foldersKey = "ssh_snippet_folders"
 
     init() {
+        // Read before loading: assigning `snippets` saves them, which drops
+        // the old per-snippet machines.
+        let oldScopes = Self.oldSnippetScopes(forKey: snippetsKey)
         snippets = load(forKey: snippetsKey)
         folders = load(forKey: foldersKey)
+        moveMachineFromSnippetsToFolders(oldScopes)
+    }
+
+    // MARK: Machines on folders, not snippets
+
+    /// For a short while each snippet could be limited to a machine; now
+    /// folders are. This is where those snippets were and which machine they had.
+    private struct OldScope: Decodable {
+        let folderID: UUID?
+        let machineID: UUID?
+    }
+
+    private static func oldSnippetScopes(forKey key: String) -> [OldScope] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let old = try? JSONDecoder().decode([OldScope].self, from: data),
+              old.contains(where: { $0.machineID != nil })
+        else { return [] }
+        return old
+    }
+
+    /// A folder takes the machine when all of its snippets had the same one.
+    /// Otherwise the snippets show everywhere again. Saving drops the old
+    /// field, so this only does anything once.
+    private func moveMachineFromSnippetsToFolders(_ old: [OldScope]) {
+        guard !old.isEmpty else { return }
+        folders = folders.map { folder in
+            var folder = folder
+            let machines = Set(old.filter { $0.folderID == folder.id }.map(\.machineID))
+            if folder.machineID == nil, machines.count == 1, let only = machines.first, let only {
+                folder.machineID = only
+            }
+            return folder
+        }
+        // Re-save the snippets without the old field.
+        snippets = snippets
     }
 
     // MARK: Snippets
@@ -26,18 +64,10 @@ final class SSHSnippetsStore: ObservableObject {
         snippets.filter { $0.folderID == folderID }
     }
 
-    /// The snippets in a folder that show on one machine: its own plus the ones for every machine.
-    func snippets(in folderID: UUID?, onMachine machineID: UUID) -> [SSHSnippet] {
-        snippets.filter { $0.folderID == folderID && $0.shows(onMachine: machineID) }
-    }
-
-    /// The folders to list on one machine. A folder whose snippets all belong to
-    /// other machines is hidden; an empty folder still shows so it can be filled.
+    /// The folders that show in one machine's terminal: its own and the ones
+    /// for every machine.
     func folders(onMachine machineID: UUID) -> [SnippetFolder] {
-        folders.filter { folder in
-            let contents = snippets(in: folder.id)
-            return contents.isEmpty || contents.contains { $0.shows(onMachine: machineID) }
-        }
+        folders.filter { $0.shows(onMachine: machineID) }
     }
 
     func add(_ snippet: SSHSnippet) {
@@ -67,14 +97,14 @@ final class SSHSnippetsStore: ObservableObject {
     }
 
     @discardableResult
-    func addFolder(named name: String, emoji: String? = nil) -> SnippetFolder {
-        let folder = SnippetFolder(name: name, emoji: emoji)
+    func addFolder(named name: String, emoji: String? = nil, machineID: UUID? = nil) -> SnippetFolder {
+        let folder = SnippetFolder(name: name, emoji: emoji, machineID: machineID)
         folders.append(folder)
         folders.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return folder
     }
 
-    /// Saves a changed name or emoji.
+    /// Saves a changed name, emoji or machine.
     func updateFolder(_ folder: SnippetFolder) {
         guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         folders[index] = folder

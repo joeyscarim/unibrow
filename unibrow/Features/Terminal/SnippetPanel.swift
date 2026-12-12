@@ -15,8 +15,8 @@ struct SnippetPanel: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
 
-    /// The machine this terminal is connected to: the panel shows its snippets
-    /// and the ones for every machine.
+    /// The machine this terminal is connected to: the panel shows its folders,
+    /// the folders for every machine, and the snippets outside any folder.
     let machineID: UUID
     let actions: SnippetPanelActions
 
@@ -35,8 +35,9 @@ struct SnippetPanel: View {
         .background(theme.terminalBarBackground)
         .environment(\.colorScheme, theme.isDarkTerminal ? .dark : .light)
         .onChange(of: snippetsStore.folders) { _, folders in
-            // The open folder was deleted elsewhere; go back to the top level.
-            if let openFolderID, !folders.contains(where: { $0.id == openFolderID }) {
+            // The open folder was deleted, or moved to another machine; go back
+            // to the top level.
+            if let openFolderID, !folders.contains(where: { $0.id == openFolderID && $0.shows(onMachine: machineID) }) {
                 self.openFolderID = nil
             }
         }
@@ -97,7 +98,7 @@ struct SnippetPanel: View {
     @ViewBuilder
     private var content: some View {
         let folders = openFolderID == nil ? snippetsStore.folders(onMachine: machineID) : []
-        let snippets = snippetsStore.snippets(in: openFolderID, onMachine: machineID)
+        let snippets = snippetsStore.snippets(in: openFolderID)
 
         if folders.isEmpty && snippets.isEmpty {
             emptyState
@@ -144,7 +145,7 @@ struct SnippetPanel: View {
 
                 Spacer()
 
-                Text("\(snippetsStore.snippets(in: folder.id, onMachine: machineID).count)")
+                Text("\(snippetsStore.snippets(in: folder.id).count)")
                     .foregroundStyle(theme.terminalForeground.opacity(0.6))
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -262,14 +263,16 @@ struct SnippetPanel: View {
 
     @ViewBuilder
     private func moveMenu(for snippet: SSHSnippet) -> some View {
-        if !snippetsStore.folders.isEmpty {
+        // Only folders this terminal shows, so the snippet doesn't vanish.
+        let folders = snippetsStore.folders(onMachine: machineID)
+        if !folders.isEmpty {
             Menu {
                 if snippet.folderID != nil {
                     Button("No Folder") {
                         snippetsStore.move(snippet, to: nil)
                     }
                 }
-                ForEach(snippetsStore.folders.filter { $0.id != snippet.folderID }) { folder in
+                ForEach(folders.filter { $0.id != snippet.folderID }) { folder in
                     Button(folder.displayName) {
                         snippetsStore.move(snippet, to: folder.id)
                     }

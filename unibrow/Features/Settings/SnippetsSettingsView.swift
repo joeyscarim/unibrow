@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings → Terminal → Snippets: every snippet and folder in one place, with
-/// which machine each one shows on. Tap a snippet to edit it.
+/// which machine each folder shows on. Tap a snippet to edit it.
 struct SnippetsSettingsView: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @EnvironmentObject private var machinesStore: MachinesStore
@@ -21,16 +21,13 @@ struct SnippetsSettingsView: View {
     }
 
     private func visibleSnippets(in folderID: UUID?) -> [SSHSnippet] {
-        if let filterMachineID {
-            return snippetsStore.snippets(in: folderID, onMachine: filterMachineID)
-        }
-        return snippetsStore.snippets(in: folderID)
+        snippetsStore.snippets(in: folderID)
     }
 
-    /// Every folder, or with a machine filter on, only the folders with something to show.
+    /// Every folder, or with a machine filter on, the folders that machine's terminal shows.
     private var visibleFolders: [SnippetFolder] {
-        guard filterMachineID != nil else { return snippetsStore.folders }
-        return snippetsStore.folders.filter { !visibleSnippets(in: $0.id).isEmpty }
+        guard let filterMachineID else { return snippetsStore.folders }
+        return snippetsStore.folders(onMachine: filterMachineID)
     }
 
     var body: some View {
@@ -49,7 +46,7 @@ struct SnippetsSettingsView: View {
                 NavigationStack {
                     switch editor {
                     case .new(let folderID):
-                        EditSnippetView(folderID: folderID, machineID: filterMachineID)
+                        EditSnippetView(folderID: folderID)
                     case .edit(let snippet):
                         EditSnippetView(snippetToEdit: snippet)
                     }
@@ -59,7 +56,7 @@ struct SnippetsSettingsView: View {
                 NavigationStack {
                     switch folderEditor {
                     case .new:
-                        EditSnippetFolderView()
+                        EditSnippetFolderView(machineID: filterMachineID)
                     case .edit(let folder):
                         EditSnippetFolderView(folderToEdit: folder)
                     }
@@ -90,8 +87,13 @@ struct SnippetsSettingsView: View {
                             snippetRow(snippet)
                         }
                     } header: {
-                        if !folders.isEmpty {
-                            Text("No Folder")
+                        if !snippetsStore.folders.isEmpty {
+                            HStack(spacing: 6) {
+                                Text("No Folder")
+                                CapsuleTag(text: "All Machines")
+                                    .textCase(nil)
+                                    .fixedSize()
+                            }
                         }
                     }
                 }
@@ -142,8 +144,11 @@ struct SnippetsSettingsView: View {
                 snippetRow(snippet)
             }
         } header: {
-            HStack {
+            HStack(spacing: 6) {
                 Text(folder.displayName)
+                CapsuleTag(text: machinesStore.snippetScopeName(folder.machineID))
+                    .textCase(nil)
+                    .fixedSize()
                 Spacer()
                 Menu {
                     Button {
@@ -155,6 +160,11 @@ struct SnippetsSettingsView: View {
                         folderEditor = .edit(folder)
                     } label: {
                         Label("Edit Folder", systemImage: "pencil")
+                    }
+                    Menu {
+                        SnippetScopePicker(machineID: scopeBinding(for: folder))
+                    } label: {
+                        Label("Show On", systemImage: "server.rack")
                     }
                     Button(role: .destructive) {
                         snippetsStore.deleteFolder(folder)
@@ -181,15 +191,11 @@ struct SnippetsSettingsView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        CapsuleTag(text: scopeName(of: snippet))
-                            .fixedSize()
-                        if !snippet.name.isEmpty {
-                            Text(snippet.command)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    if !snippet.name.isEmpty {
+                        Text(snippet.command)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
 
@@ -217,7 +223,6 @@ struct SnippetsSettingsView: View {
             } label: {
                 Label("Edit", systemImage: "pencil")
             }
-            showOnMenu(for: snippet)
             moveMenu(for: snippet)
             Button(role: .destructive) {
                 snippetsStore.delete(snippet)
@@ -229,12 +234,6 @@ struct SnippetsSettingsView: View {
                 .font(.callout.monospaced())
                 .padding()
         }
-    }
-
-    /// "All Machines", the machine's name, or "Deleted Machine".
-    private func scopeName(of snippet: SSHSnippet) -> String {
-        guard let machineID = snippet.machineID else { return "All Machines" }
-        return machinesStore.machine(withID: machineID)?.name ?? "Deleted Machine"
     }
 
     // MARK: Menus
@@ -277,26 +276,13 @@ struct SnippetsSettingsView: View {
         .accessibilityLabel("Add")
     }
 
-    private func showOnMenu(for snippet: SSHSnippet) -> some View {
-        Menu {
-            Picker("Show On", selection: scopeBinding(for: snippet)) {
-                Text("All Machines").tag(UUID?.none)
-                ForEach(machinesStore.machines.filter { $0.appearsInTerminal || $0.id == snippet.machineID }) { machine in
-                    Text(machine.name).tag(UUID?.some(machine.id))
-                }
-            }
-        } label: {
-            Label("Show On", systemImage: "server.rack")
-        }
-    }
-
-    private func scopeBinding(for snippet: SSHSnippet) -> Binding<UUID?> {
+    private func scopeBinding(for folder: SnippetFolder) -> Binding<UUID?> {
         Binding {
-            snippet.machineID
+            folder.machineID
         } set: { machineID in
-            var changed = snippet
+            var changed = folder
             changed.machineID = machineID
-            snippetsStore.update(changed)
+            snippetsStore.updateFolder(changed)
         }
     }
 
