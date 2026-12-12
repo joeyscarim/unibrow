@@ -45,9 +45,36 @@ enum OSLogo: String, Codable, CaseIterable, Hashable, Identifiable {
 
 enum ConnectionIconColor: String, Codable, CaseIterable, Hashable, Identifiable {
     case black, gray, blue, teal, green, yellow, orange, red, pink, purple, indigo
+    /// Purple to blue, like Bazzite's branding.
+    case bazzite
 
     var id: String { rawValue }
 
+    var name: String {
+        rawValue.capitalized
+    }
+
+    /// What tiles and swatches are filled with.
+    var fill: AnyShapeStyle {
+        switch self {
+        case .bazzite:
+            AnyShapeStyle(
+                LinearGradient(
+                    colors: [Self.bazzitePurple, Self.bazziteBlue],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        default:
+            AnyShapeStyle(color.gradient)
+        }
+    }
+
+    // Sampled from bazzite.gg: the logo's purple and the page's blue.
+    private static let bazzitePurple = Color(red: 0x92 / 255, green: 0x4E / 255, blue: 0xDD / 255)
+    private static let bazziteBlue = Color(red: 0x23 / 255, green: 0x56 / 255, blue: 0xB1 / 255)
+
+    /// A single color standing in for this background (the gradient's midpoint for Bazzite).
     var color: Color {
         switch self {
         case .black: Color(white: 0.12)
@@ -61,6 +88,7 @@ enum ConnectionIconColor: String, Codable, CaseIterable, Hashable, Identifiable 
         case .pink: .pink
         case .purple: .purple
         case .indigo: .indigo
+        case .bazzite: Color(red: 0x5A / 255, green: 0x52 / 255, blue: 0xC7 / 255)
         }
     }
 }
@@ -75,13 +103,13 @@ struct ConnectionIconView: View {
             switch icon {
             case .symbol(let name, let color):
                 RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                    .fill(color.color.gradient)
+                    .fill(color.fill)
                 Image(systemName: name)
                     .font(.system(size: size * 0.5, weight: .medium))
                     .foregroundStyle(.white)
             case .logo(let logo, let color):
                 RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                    .fill(color.color.gradient)
+                    .fill(color.fill)
                 logo.image
                     .resizable()
                     .scaledToFit()
@@ -105,7 +133,7 @@ struct ConnectionIconView: View {
         ConnectionIconView(icon: .terminalDefault)
         ConnectionIconView(icon: .logo(.apple, color: .black))
         ConnectionIconView(icon: .logo(.linux, color: .yellow))
-        ConnectionIconView(icon: .logo(.bazzite, color: .purple))
+        ConnectionIconView(icon: .logo(.bazzite, color: .bazzite))
         ConnectionIconView(icon: .symbol(name: "server.rack", color: .blue))
         ConnectionIconView(icon: .emoji("🍓"))
         ConnectionIconView(icon: .emoji("🍓"), size: 80)

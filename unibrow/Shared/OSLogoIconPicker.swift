@@ -98,7 +98,7 @@ struct IconColorGrid: View {
                     selection = color
                 } label: {
                     Circle()
-                        .fill(color.color.gradient)
+                        .fill(color.fill)
                         .frame(width: 32, height: 32)
                         .overlay {
                             if color == selection {
@@ -109,7 +109,7 @@ struct IconColorGrid: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(color.rawValue.capitalized)
+                .accessibilityLabel(color.name)
                 .accessibilityAddTraits(color == selection ? .isSelected : [])
             }
         }
