@@ -7,7 +7,7 @@ struct SnippetPanelActions {
     var addSnippet: (_ folderID: UUID?) -> Void
     var editSnippet: (SSHSnippet) -> Void
     var addFolder: () -> Void
-    var renameFolder: (SnippetFolder) -> Void
+    var editFolder: (SnippetFolder) -> Void
 }
 
 /// Shown in place of the keyboard: folders and snippets, tap one to run it.
@@ -53,7 +53,7 @@ struct SnippetPanel: View {
                 }
                 .accessibilityLabel("All Snippets")
 
-                Text(openFolder.name)
+                Text(openFolder.displayName)
                     .font(.headline)
                     .lineLimit(1)
             } else {
@@ -132,8 +132,7 @@ struct SnippetPanel: View {
             openFolderID = folder.id
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "folder.fill")
-                    .foregroundStyle(.tint)
+                FolderIcon(folder: folder)
                     .frame(width: 36)
 
                 Text(folder.name)
@@ -161,17 +160,17 @@ struct SnippetPanel: View {
                 Label("Delete", systemImage: "trash")
             }
             Button {
-                actions.renameFolder(folder)
+                actions.editFolder(folder)
             } label: {
-                Label("Rename", systemImage: "pencil")
+                Label("Edit", systemImage: "pencil")
             }
             .tint(.gray)
         }
         .contextMenu {
             Button {
-                actions.renameFolder(folder)
+                actions.editFolder(folder)
             } label: {
-                Label("Rename", systemImage: "pencil")
+                Label("Edit", systemImage: "pencil")
             }
             Button(role: .destructive) {
                 snippetsStore.deleteFolder(folder)
@@ -268,13 +267,29 @@ struct SnippetPanel: View {
                     }
                 }
                 ForEach(snippetsStore.folders.filter { $0.id != snippet.folderID }) { folder in
-                    Button(folder.name) {
+                    Button(folder.displayName) {
                         snippetsStore.move(snippet, to: folder.id)
                     }
                 }
             } label: {
                 Label("Move to Folder", systemImage: "folder")
             }
+        }
+    }
+}
+
+/// A folder's emoji, or the folder icon if it has none.
+private struct FolderIcon: View {
+    let folder: SnippetFolder
+
+    var body: some View {
+        if let emoji = folder.emoji {
+            Text(emoji)
+                .font(.title2)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "folder.fill")
+                .foregroundStyle(.tint)
         }
     }
 }

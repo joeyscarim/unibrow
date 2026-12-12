@@ -9,7 +9,6 @@ struct SSHSessionView: View {
     @State private var newSnippet: NewSnippetRequest?
     @State private var snippetToEdit: SSHSnippet?
     @State private var folderPrompt: FolderPrompt?
-    @State private var folderName = ""
 
     var body: some View {
         terminal
@@ -27,8 +26,7 @@ struct SSHSessionView: View {
             .modifier(SnippetSheets(
                 newSnippet: $newSnippet,
                 snippetToEdit: $snippetToEdit,
-                folderPrompt: $folderPrompt,
-                folderName: $folderName
+                folderPrompt: $folderPrompt
             ))
             .hostKeyTrustAlert(challenge: session.pendingHostKey) { trusted in
                 session.resolveHostKey(trusted: trusted)
@@ -93,13 +91,11 @@ struct SSHSessionView: View {
             },
             addFolder: { [weak keyboard] in
                 keyboard?.hide()
-                folderName = ""
                 folderPrompt = .new
             },
-            renameFolder: { [weak keyboard] folder in
+            editFolder: { [weak keyboard] folder in
                 keyboard?.hide()
-                folderName = folder.name
-                folderPrompt = .rename(folder)
+                folderPrompt = .edit(folder)
             }
         )
         let store = snippetsStore
@@ -154,33 +150,23 @@ private struct NewSnippetRequest: Identifiable {
     let folderID: UUID?
 }
 
-/// The folder-name prompt: creating a folder or renaming one.
+/// The folder sheet: creating a folder or editing one.
 private enum FolderPrompt: Identifiable {
     case new
-    case rename(SnippetFolder)
+    case edit(SnippetFolder)
 
     var id: String {
         switch self {
         case .new: "new"
-        case .rename(let folder): folder.id.uuidString
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .new: "New Folder"
-        case .rename: "Rename Folder"
+        case .edit(let folder): folder.id.uuidString
         }
     }
 }
 
 private struct SnippetSheets: ViewModifier {
-    @EnvironmentObject private var snippetsStore: SSHSnippetsStore
-
     @Binding var newSnippet: NewSnippetRequest?
     @Binding var snippetToEdit: SSHSnippet?
     @Binding var folderPrompt: FolderPrompt?
-    @Binding var folderName: String
 
     func body(content: Content) -> some View {
         content
@@ -194,31 +180,16 @@ private struct SnippetSheets: ViewModifier {
                     EditSnippetView(snippetToEdit: snippet)
                 }
             }
-            .alert(
-                folderPrompt?.title ?? "",
-                isPresented: Binding(
-                    get: { folderPrompt != nil },
-                    set: { if !$0 { folderPrompt = nil } }
-                ),
-                presenting: folderPrompt
-            ) { prompt in
-                TextField("Folder name", text: $folderName)
-                Button("Cancel", role: .cancel) { }
-                Button("Save") {
-                    save(prompt)
+            .sheet(item: $folderPrompt) { prompt in
+                NavigationStack {
+                    switch prompt {
+                    case .new:
+                        EditSnippetFolderView()
+                    case .edit(let folder):
+                        EditSnippetFolderView(folderToEdit: folder)
+                    }
                 }
             }
-    }
-
-    private func save(_ prompt: FolderPrompt) {
-        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        switch prompt {
-        case .new:
-            snippetsStore.addFolder(named: name)
-        case .rename(let folder):
-            snippetsStore.renameFolder(folder, to: name)
-        }
     }
 }
 

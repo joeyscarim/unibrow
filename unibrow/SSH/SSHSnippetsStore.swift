@@ -53,16 +53,17 @@ final class SSHSnippetsStore: ObservableObject {
     }
 
     @discardableResult
-    func addFolder(named name: String) -> SnippetFolder {
-        let folder = SnippetFolder(name: name)
+    func addFolder(named name: String, emoji: String? = nil) -> SnippetFolder {
+        let folder = SnippetFolder(name: name, emoji: emoji)
         folders.append(folder)
         folders.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return folder
     }
 
-    func renameFolder(_ folder: SnippetFolder, to name: String) {
+    /// Saves a changed name or emoji.
+    func updateFolder(_ folder: SnippetFolder) {
         guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[index].name = name
+        folders[index] = folder
         folders.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

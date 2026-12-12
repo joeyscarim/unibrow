@@ -69,7 +69,7 @@ struct EditSnippetView: View {
                     Picker("Folder", selection: $folderID) {
                         Text("None").tag(UUID?.none)
                         ForEach(snippetsStore.folders) { folder in
-                            Text(folder.name).tag(UUID?.some(folder.id))
+                            Text(folder.displayName).tag(UUID?.some(folder.id))
                         }
                     }
                 }

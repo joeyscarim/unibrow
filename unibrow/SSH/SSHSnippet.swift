@@ -36,9 +36,19 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
 struct SnippetFolder: Identifiable, Codable, Equatable, Hashable {
     let id: UUID
     var name: String
+    /// Shown instead of the folder icon when set. Optional so folders saved
+    /// before emoji existed still decode.
+    var emoji: String?
 
-    init(id: UUID = UUID(), name: String) {
+    init(id: UUID = UUID(), name: String, emoji: String? = nil) {
         self.id = id
         self.name = name
+        self.emoji = emoji
+    }
+
+    /// The name with its emoji in front, e.g. "🐧 Bazzite", for plain-text lists.
+    var displayName: String {
+        guard let emoji else { return name }
+        return "\(emoji) \(name)"
     }
 }
