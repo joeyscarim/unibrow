@@ -10,6 +10,8 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
     var username: String
     /// Optional so connections saved before icons existed still decode.
     var icon: ConnectionIcon?
+    /// Local/Remote tag. Optional so older saved connections still decode.
+    var location: ConnectionLocationSetting?
 
     init(
         id: UUID = UUID(),
@@ -17,7 +19,8 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
         host: String,
         port: Int = SavedSSHConnection.defaultPort,
         username: String,
-        icon: ConnectionIcon? = nil
+        icon: ConnectionIcon? = nil,
+        location: ConnectionLocationSetting? = nil
     ) {
         self.id = id
         self.name = name
@@ -25,6 +28,7 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
         self.port = port
         self.username = username
         self.icon = icon
+        self.location = location
     }
 
     var displayIcon: ConnectionIcon {

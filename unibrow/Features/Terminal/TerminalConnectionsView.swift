@@ -23,7 +23,13 @@ struct TerminalConnectionsView: View {
                                     ConnectionIconView(icon: connection.displayIcon, size: 34)
 
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(connection.name)
+                                        HStack(spacing: 6) {
+                                            Text(connection.name)
+                                            ConnectionLocationBadge(
+                                                host: connection.host,
+                                                setting: connection.location ?? .automatic
+                                            )
+                                        }
 
                                         Text(connection.displayAddress)
                                             .font(.caption)

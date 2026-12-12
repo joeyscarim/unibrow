@@ -1,13 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Shown when tapping a file the app can't preview: what it is, how big, and where it lives.
+/// What a file or folder is, how big, and where it lives. Opens from a long
+/// press → Get Info, or when tapping a file the app can't preview.
 struct FileDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let item: SMBItem
     /// The server and share, e.g. "nas.local/media".
     let server: String
+    /// Shown in the header for photos and videos that have one.
+    var thumbnail: UIImage? = nil
+    /// For folders, e.g. "12 items".
+    var itemCount: String? = nil
+    /// Adds a note that the app can't open this kind of file.
+    var showsCantPreviewNote = false
 
     @State private var copiedPath = false
 
@@ -18,7 +25,13 @@ struct FileDetailsSheet: View {
 
                 Section("Info") {
                     LabeledContent("Kind", value: kind)
-                    LabeledContent("Size", value: sizeText)
+                    if item.isDirectory {
+                        if let itemCount {
+                            LabeledContent("Contains", value: itemCount)
+                        }
+                    } else {
+                        LabeledContent("Size", value: sizeText)
+                    }
                     if let modified = item.modificationDate {
                         LabeledContent("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
                     }
@@ -52,10 +65,12 @@ struct FileDetailsSheet: View {
                               systemImage: copiedPath ? "checkmark" : "doc.on.doc")
                     }
                 } footer: {
-                    Text("Unibrow can't preview this kind of file yet.")
+                    if showsCantPreviewNote {
+                        Text("Unibrow can't preview this kind of file yet.")
+                    }
                 }
             }
-            .navigationTitle("File Info")
+            .navigationTitle(item.isDirectory ? "Folder Info" : "File Info")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -70,7 +85,7 @@ struct FileDetailsSheet: View {
     private var header: some View {
         Section {
             VStack(spacing: 12) {
-                DocumentIcon(height: 84)
+                headerIcon
                     .padding(.top, 4)
 
                 Text(item.name)
@@ -84,9 +99,28 @@ struct FileDetailsSheet: View {
         .listRowBackground(Color.clear)
     }
 
+    @ViewBuilder
+    private var headerIcon: some View {
+        if item.isDirectory {
+            Image("FolderIconFull")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+        } else if let thumbnail {
+            Image(uiImage: thumbnail)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 200, maxHeight: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        } else {
+            DocumentIcon(height: 84)
+        }
+    }
+
     // MARK: Formatting
 
     private var kind: String {
+        if item.isDirectory { return "Folder" }
         let ext = (item.name as NSString).pathExtension
         guard !ext.isEmpty else { return "Document" }
         if let type = UTType(filenameExtension: ext), let description = type.localizedDescription {

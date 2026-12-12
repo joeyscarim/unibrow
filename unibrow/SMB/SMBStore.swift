@@ -262,6 +262,22 @@ final class SMBStore: ObservableObject {
         return try await client.contents(atPath: path)
     }
 
+    /// Reads part of a file, e.g. a chunk to send elsewhere.
+    func readFile(_ item: SMBItem, range: Range<Int64>) async throws -> Data {
+        guard let client else {
+            throw SMBStoreError.notConnected
+        }
+        return try await client.contents(atPath: item.path, range: range)
+    }
+
+    /// Feeds Apple's player the video straight off the share.
+    func makeVideoResourceLoader(for item: SMBItem) throws -> SMBVideoResourceLoader {
+        guard let client else {
+            throw SMBStoreError.notConnected
+        }
+        return SMBVideoResourceLoader(client: client, path: item.path, fileSize: item.size ?? 0)
+    }
+
     /// A stream that reads the video straight off the share for VLC to play.
     func makeVideoStream(for item: SMBItem) throws -> SMBFileInputStream {
         guard let client else {
@@ -272,6 +288,11 @@ final class SMBStore: ObservableObject {
 
     func isImageFile(_ name: String) -> Bool {
         MediaFileTypes.isImage(name)
+    }
+
+    /// Videos AVFoundation can read: Apple's player tries these first.
+    func canPlayNatively(_ name: String) -> Bool {
+        MediaFileTypes.avFoundationVideoExtensions.contains(MediaFileTypes.fileExtension(name))
     }
 
     func isVideoFile(_ name: String) -> Bool {

@@ -15,6 +15,7 @@ struct AddConnectionView: View {
     @State private var password = ""
     @State private var useEncryption = false
     @State private var icon = ConnectionIcon.filesDefault
+    @State private var location = ConnectionLocationSetting.automatic
     @State private var isChoosingIcon = false
 
     @State private var resultMessage = ""
@@ -35,6 +36,7 @@ struct AddConnectionView: View {
             _password = State(initialValue: KeychainService.loadPassword(account: account))
             _useEncryption = State(initialValue: connection.useEncryption)
             _icon = State(initialValue: connection.displayIcon)
+            _location = State(initialValue: connection.location ?? .automatic)
         } else {
             originalKeychainAccount = nil
         }
@@ -72,6 +74,8 @@ struct AddConnectionView: View {
                         .submitLabel(.next)
                         .onSubmit { focusedField = .host }
                 }
+
+                ConnectionLocationPicker(setting: $location, host: host)
             }
 
             Section("SMB Server") {
@@ -135,6 +139,15 @@ struct AddConnectionView: View {
         .connectionFormTitle(isEditing ? "Edit Connection" : "Add Connection", systemImage: "folder.fill")
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
+            // Editing opens in a sheet, which needs its own way out.
+            if isEditing {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) {
+                        dismiss()
+                    }
+                }
+            }
+
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button {
@@ -197,7 +210,8 @@ struct AddConnectionView: View {
             username: trimmedUsername,
             password: "",
             useEncryption: useEncryption,
-            icon: icon
+            icon: icon,
+            location: location == .automatic ? nil : location
         )
 
         if let originalKeychainAccount, originalKeychainAccount != keychainAccount {

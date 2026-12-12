@@ -19,7 +19,10 @@ struct SMBDirectoryView: View {
     @State private var previewError = ""
     @State private var selectedImageItem: SMBItem?
     @State private var detailsItem: SMBItem?
+    @State private var sendItem: SMBItem?
+    @EnvironmentObject private var sshConnectionsStore: SavedSSHConnectionsStore
     @State private var isGallery = false
+    @AppStorage(FilesSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
     private let columns = Array(
         repeating: GridItem(.flexible(minimum: 90, maximum: 120), spacing: 12, alignment: .top),
@@ -32,14 +35,21 @@ struct SMBDirectoryView: View {
 
             if isContentReady {
                 if isGallery {
-                    MediaGalleryGrid(items: directoryItems, onSelect: handleTap)
+                    MediaGalleryGrid(items: directoryItems, onSelect: handleTap, onShowInfo: { detailsItem = $0 }, onSendTo: { sendItem = $0 })
                 } else {
                     browserContent
                 }
+            } else {
+                // Carries on from the "connecting" spinner while the folder
+                // listing loads, so there's no blank gap in between.
+                ProgressView()
+                    .accessibilityLabel("Loading")
             }
         }
             .safeAreaInset(edge: .top, spacing: 0) {
-                FilesBreadcrumbBar(path: path)
+                if showBreadcrumbs {
+                    FilesBreadcrumbBar(path: path)
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsGalleryButton {
@@ -80,8 +90,20 @@ struct SMBDirectoryView: View {
                     selectedItem: tappedItem
                 )
             }
+            .sheet(item: $sendItem) { item in
+                SendToSheet(item: item)
+                    .environmentObject(smbStore)
+                    .environmentObject(sshConnectionsStore)
+            }
             .sheet(item: $detailsItem) { item in
-                FileDetailsSheet(item: item, server: smbStore.connectionSummary)
+                let isMedia = smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name)
+                FileDetailsSheet(
+                    item: item,
+                    server: smbStore.connectionSummary,
+                    thumbnail: smbStore.thumbnails.entry(for: item).image,
+                    itemCount: item.isDirectory ? smbStore.folderItemCountLabel(for: item.path) : nil,
+                    showsCantPreviewNote: !item.isDirectory && !isMedia
+                )
             }
             .fullScreenCover(item: $selectedVideoItem) { tappedItem in
                 VideoPlayerView(
@@ -158,6 +180,7 @@ struct SMBDirectoryView: View {
                 gridCellContent(for: item)
             }
             .buttonStyle(.plain)
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
             .task(id: item.id) {
                 await smbStore.loadFolderItemCount(for: item)
             }
@@ -168,6 +191,7 @@ struct SMBDirectoryView: View {
                 gridCellContent(for: item)
             }
             .buttonStyle(.plain)
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
         }
     }
 
@@ -177,6 +201,7 @@ struct SMBDirectoryView: View {
             NavigationLink(value: SMBDirectoryDestination(path: item.path, title: item.name)) {
                 listRowContent(for: item)
             }
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
         } else {
             Button {
                 handleTap(on: item)
@@ -184,6 +209,7 @@ struct SMBDirectoryView: View {
                 listRowContent(for: item)
             }
             .buttonStyle(.plain)
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
         }
     }
 
@@ -481,5 +507,45 @@ private struct FolderItemCountLabel: View {
             .font(.caption)
             .foregroundStyle(label == nil ? .clear : .secondary)
             .accessibilityLabel(label ?? "Loading item count")
+    }
+}
+
+extension View {
+    /// Long-press menu on a file or folder: Get Info, Send To (files only),
+    /// and copying its name or path.
+    func itemContextMenu(
+        for item: SMBItem,
+        showInfo: @escaping (SMBItem) -> Void,
+        sendTo: ((SMBItem) -> Void)? = nil
+    ) -> some View {
+        contextMenu {
+            Button {
+                showInfo(item)
+            } label: {
+                Label("Get Info", systemImage: "info.circle")
+            }
+
+            if let sendTo, !item.isDirectory {
+                Button {
+                    sendTo(item)
+                } label: {
+                    Label("Send To…", systemImage: "paperplane")
+                }
+            }
+
+            Divider()
+
+            Button {
+                UIPasteboard.general.string = item.name
+            } label: {
+                Label("Copy Name", systemImage: "doc.on.doc")
+            }
+
+            Button {
+                UIPasteboard.general.string = item.path.hasPrefix("/") ? item.path : "/" + item.path
+            } label: {
+                Label("Copy Path", systemImage: "folder")
+            }
+        }
     }
 }

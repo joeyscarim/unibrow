@@ -30,6 +30,12 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     private var lastError: Error?
     private var chunks: [Int64: Data] = [:]
     private var pending: [Int64: PendingChunk] = [:]
+    /// Set when the player is closing, so a read waiting on the network gives up.
+    private var isCancelled = false
+    /// VLC only keeps an unretained pointer to the stream, and it calls `close`
+    /// from its own thread some time after playback is stopped. The stream holds
+    /// itself from `open` to `close` so it's still alive when that happens.
+    private var keepAlive: SMBFileInputStream?
 
     /// One in-flight SMB read that any number of readers can wait on.
     private final class PendingChunk: @unchecked Sendable {
@@ -61,17 +67,34 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
 
     override func open() {
         lock.withLock {
-            if status == .notOpen { status = .open }
+            if status == .notOpen {
+                status = .open
+                keepAlive = self
+            }
         }
     }
 
     override func close() {
-        let toCancel: [PendingChunk] = lock.withLock {
+        let (toCancel, released): ([PendingChunk], SMBFileInputStream?) = lock.withLock {
             status = .closed
+            isCancelled = true
             chunks.removeAll()
             let inFlight = Array(pending.values)
             pending.removeAll()
-            return inFlight
+            let released = keepAlive
+            keepAlive = nil
+            return (inFlight, released)
+        }
+        toCancel.forEach { $0.task?.cancel() }
+        _ = released // dropped here, outside the lock
+    }
+
+    /// Makes any read in progress fail right away, so VLC can stop quickly
+    /// instead of waiting on the network. VLC still calls `close` afterwards.
+    func cancel() {
+        let toCancel: [PendingChunk] = lock.withLock {
+            isCancelled = true
+            return Array(pending.values)
         }
         toCancel.forEach { $0.task?.cancel() }
     }
@@ -120,8 +143,8 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
     override func read(_ buffer: UnsafeMutablePointer<UInt8>, maxLength len: Int) -> Int {
         guard len > 0 else { return 0 }
 
-        let start: Int64 = lock.withLock { offset }
-        guard streamStatus == .open else { return -1 }
+        let (start, canRead): (Int64, Bool) = lock.withLock { (offset, status == .open && !isCancelled) }
+        guard canRead else { return -1 }
         guard start < fileSize else { return 0 }
 
         let index = start / chunkSize
@@ -163,8 +186,11 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
         if let cached { return cached }
         guard let waiter else { throw SMBStreamTimeoutError() }
 
-        guard waiter.done.wait(timeout: .now() + Self.readTimeout) == .success else {
-            throw SMBStreamTimeoutError()
+        // Wait in short slices so a cancel (the player closing) is noticed quickly.
+        let deadline = DispatchTime.now() + Self.readTimeout
+        while waiter.done.wait(timeout: .now() + .milliseconds(200)) == .timedOut {
+            if lock.withLock({ isCancelled }) { throw CancellationError() }
+            if DispatchTime.now() >= deadline { throw SMBStreamTimeoutError() }
         }
         // Pass the signal on so anyone else waiting on this chunk wakes too.
         waiter.done.signal()
@@ -173,7 +199,7 @@ nonisolated final class SMBFileInputStream: InputStream, @unchecked Sendable {
 
     private func prefetch(after index: Int64) {
         lock.withLock {
-            guard status == .open else { return }
+            guard status == .open, !isCancelled else { return }
 
             for next in stride(from: index + 1, through: index + readAheadChunks, by: 1) {
                 guard next * chunkSize < fileSize else { break }

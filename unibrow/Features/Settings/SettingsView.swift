@@ -1,25 +1,17 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject private var smbStore: SMBStore
-
-    @State private var showingClearThumbnailCacheConfirmation = false
-    @State private var thumbnailCacheSize = "—"
-    @State private var isClearingCache = false
     @AppStorage(SubtitleDefault.storageKey) private var subtitleDefault = SubtitleDefault.automatic.rawValue
 
     var body: some View {
         List {
             Section("General") {
                 AppearanceSettingsRow()
-            }
 
-            Section("Browsing") {
-                Toggle(isOn: Binding(
-                    get: { smbStore.hideHiddenFiles },
-                    set: { smbStore.hideHiddenFiles = $0 }
-                )) {
-                    Label("Hide Hidden Files", systemImage: "eye.slash")
+                NavigationLink {
+                    FilesSettingsView()
+                } label: {
+                    Label("Files", systemImage: "folder")
                 }
             }
 
@@ -39,56 +31,31 @@ struct SettingsView: View {
 
             BackupSection()
 
-            Section("Storage") {
-                HStack {
-                    Label("Thumbnail Cache", systemImage: "internaldrive")
-                    Spacer()
-                    if isClearingCache {
-                        ProgressView()
-                    } else {
-                        Text(thumbnailCacheSize)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Button(role: .destructive) {
-                    showingClearThumbnailCacheConfirmation = true
-                } label: {
-                    Label("Clear Thumbnail Cache", systemImage: "trash")
-                }
-                .disabled(isClearingCache)
-            }
-
             Section("About") {
                 NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
                     Label("Open Source Packages", systemImage: "shippingbox")
                 }
+
+                LabeledContent {
+                    Text(Self.appVersion)
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                } label: {
+                    Label("Version", systemImage: "info.circle")
+                }
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Settings")
-        .task {
-            await refreshCacheSize()
-        }
-        .alert("Clear Thumbnail Cache?", isPresented: $showingClearThumbnailCacheConfirmation) {
-            Button("Clear Cache", role: .destructive) {
-                Task {
-                    isClearingCache = true
-                    await smbStore.clearThumbnailCache()
-                    await refreshCacheSize()
-                    isClearingCache = false
-                }
-            }
-
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("This removes cached image and video thumbnails. They will be regenerated as needed.")
-        }
     }
 
-    private func refreshCacheSize() async {
-        thumbnailCacheSize = await smbStore.formattedThumbnailCacheSize()
+    /// e.g. "1.0 (1)": the marketing version and build number.
+    private static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "\(version) (\(build))"
     }
 }

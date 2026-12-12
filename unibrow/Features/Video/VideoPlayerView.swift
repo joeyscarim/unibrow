@@ -3,10 +3,36 @@ import AVFoundation
 import Combine
 import VLCKit
 
+/// Plays a video from the share. MP4/MOV/M4V use Apple's own player first;
+/// anything it can't handle (other formats, or a codec it can't decode) falls
+/// back to VLC. Both stream straight off the share with nothing saved to disk.
+struct VideoPlayerView: View {
+    let smbStore: SMBStore
+    let item: SMBItem
+
+    @State private var usesVLC: Bool
+
+    init(smbStore: SMBStore, item: SMBItem) {
+        self.smbStore = smbStore
+        self.item = item
+        _usesVLC = State(initialValue: !smbStore.canPlayNatively(item.name))
+    }
+
+    var body: some View {
+        if usesVLC {
+            VLCVideoPlayerView(smbStore: smbStore, item: item)
+        } else {
+            NativeVideoPlayerView(smbStore: smbStore, item: item) {
+                usesVLC = true
+            }
+        }
+    }
+}
+
 /// Full-screen video player backed by VLC. The video streams straight off the
 /// SMB share (see `SMBFileInputStream`), so playback starts right away and
 /// formats like MKV and AVI work too.
-struct VideoPlayerView: View {
+struct VLCVideoPlayerView: View {
     let smbStore: SMBStore
     let item: SMBItem
 
@@ -296,7 +322,8 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     }
 
     private let player = VLCMediaPlayer()
-    private var makeStream: (() throws -> InputStream)?
+    private var makeStream: (() throws -> SMBFileInputStream)?
+    private var currentStream: SMBFileInputStream?
     private var pollTimer: Timer?
     private var hasStarted = false
     private var isBuffering = true
@@ -312,7 +339,7 @@ final class VLCPlayerModel: NSObject, ObservableObject {
 
     /// Starts playback. `makeStream` is called again for a replay, because VLC
     /// closes the stream when a video finishes and a closed stream can't reopen.
-    func start(makeStream: @escaping () throws -> InputStream) {
+    func start(makeStream: @escaping () throws -> SMBFileInputStream) {
         self.makeStream = makeStream
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -327,8 +354,11 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
+        // Unblock any network read first so VLC can stop promptly. The media
+        // is left on the player: VLC finishes stopping (and closes the
+        // stream) on its own thread after this returns.
+        currentStream?.cancel()
         player.stop()
-        player.media = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -387,7 +417,9 @@ final class VLCPlayerModel: NSObject, ObservableObject {
     private func playFromBeginning() {
         guard let makeStream else { return }
         do {
-            guard let media = VLCMedia(stream: try makeStream()) else {
+            let stream = try makeStream()
+            currentStream = stream
+            guard let media = VLCMedia(stream: stream) else {
                 errorMessage = "Couldn't open this video."
                 return
             }

@@ -10,6 +10,8 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
     var useEncryption: Bool
     /// Optional so connections saved before icons existed still decode.
     var icon: ConnectionIcon?
+    /// Local/Remote tag. Optional so older saved connections still decode.
+    var location: ConnectionLocationSetting?
 
     init(
         id: UUID = UUID(),
@@ -19,7 +21,8 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         username: String,
         password: String,
         useEncryption: Bool = false,
-        icon: ConnectionIcon? = nil
+        icon: ConnectionIcon? = nil,
+        location: ConnectionLocationSetting? = nil
     ) {
         self.id = id
         self.name = name
@@ -29,6 +32,7 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         self.password = password
         self.useEncryption = useEncryption
         self.icon = icon
+        self.location = location
     }
 
     var displayIcon: ConnectionIcon {
@@ -45,5 +49,6 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         password = try container.decode(String.self, forKey: .password)
         useEncryption = try container.decodeIfPresent(Bool.self, forKey: .useEncryption) ?? false
         icon = try? container.decodeIfPresent(ConnectionIcon.self, forKey: .icon)
+        location = try? container.decodeIfPresent(ConnectionLocationSetting.self, forKey: .location)
     }
 }

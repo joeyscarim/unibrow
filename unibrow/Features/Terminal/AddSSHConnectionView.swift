@@ -13,6 +13,7 @@ struct AddSSHConnectionView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var icon = ConnectionIcon.terminalDefault
+    @State private var location = ConnectionLocationSetting.automatic
     @State private var isChoosingIcon = false
 
     @State private var errorMessage = ""
@@ -37,6 +38,7 @@ struct AddSSHConnectionView: View {
             _username = State(initialValue: connection.username)
             _password = State(initialValue: KeychainService.loadPassword(account: connection.keychainAccount))
             _icon = State(initialValue: connection.displayIcon)
+            _location = State(initialValue: connection.location ?? .automatic)
         }
     }
 
@@ -59,6 +61,8 @@ struct AddSSHConnectionView: View {
                         .submitLabel(.next)
                         .onSubmit { focusedField = .host }
                 }
+
+                ConnectionLocationPicker(setting: $location, host: host)
             }
 
             Section {
@@ -144,6 +148,15 @@ struct AddSSHConnectionView: View {
             tester.cancel()
         }
         .toolbar {
+            // Editing opens in a sheet, which needs its own way out.
+            if isEditing {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) {
+                        dismiss()
+                    }
+                }
+            }
+
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button {
@@ -206,7 +219,8 @@ struct AddSSHConnectionView: View {
             host: trimmedHost,
             port: parsedPort,
             username: trimmedUsername,
-            icon: icon
+            icon: icon,
+            location: location == .automatic ? nil : location
         )
 
         if isEditing {

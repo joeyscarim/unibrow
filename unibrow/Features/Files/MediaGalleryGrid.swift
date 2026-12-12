@@ -8,6 +8,8 @@ struct MediaGalleryGrid: View {
 
     let items: [SMBItem]
     let onSelect: (SMBItem) -> Void
+    var onShowInfo: (SMBItem) -> Void = { _ in }
+    var onSendTo: ((SMBItem) -> Void)? = nil
 
     @State private var columnCount = 3
 
@@ -44,6 +46,7 @@ struct MediaGalleryGrid: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .itemContextMenu(for: item, showInfo: onShowInfo, sendTo: onSendTo)
                     .onAppear {
                         // Warm up the next few rows (and a couple behind, for
                         // scrolling back up) while this one is on screen.
