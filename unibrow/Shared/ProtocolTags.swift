@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// The row every machine list uses: the name, then a line of labels (the
-/// Local/Remote tag, then each service with its status). An optional address
-/// line can go between them, and an optional detail line under them.
+/// The row every machine list uses, on three lines: the name, the address, then
+/// a line of labels (the Local/Remote tag, then each service with its status).
+/// An optional detail line goes under them.
 struct MachineRowLabel<Labels: View>: View {
     let icon: ConnectionIcon
     let name: String
-    /// Hidden in the machine lists, which show just the name and labels; Known
-    /// Hosts uses it for the fingerprint.
-    var address: String?
+    let address: String
     var detail: String?
     @ViewBuilder let labels: Labels
 
@@ -24,13 +22,11 @@ struct MachineRowLabel<Labels: View>: View {
                 Text(name)
                     .lineLimit(1)
 
-                if let address {
-                    Text(address)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
+                Text(address)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
                 HStack(spacing: 6) {
                     labels
