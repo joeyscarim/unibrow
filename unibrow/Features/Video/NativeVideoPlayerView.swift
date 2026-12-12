@@ -84,8 +84,8 @@ final class NativePlayerModel: ObservableObject {
 
             let playerItem = AVPlayerItem(asset: asset)
             let player = AVPlayer(playerItem: playerItem)
-            // AirPlay video is off unless turned on in Settings → Files.
-            player.allowsExternalPlayback = UserDefaults.standard.bool(forKey: FilesSettingsView.allowAirPlayKey)
+            // AirPlay video is off unless turned on in Settings → Video Player.
+            player.allowsExternalPlayback = UserDefaults.standard.bool(forKey: VideoPlayerSettingsView.allowAirPlayKey)
 
             statusObservation = playerItem.publisher(for: \.status)
                 .receive(on: DispatchQueue.main)

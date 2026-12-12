@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @AppStorage(SubtitleDefault.storageKey) private var subtitleDefault = SubtitleDefault.automatic.rawValue
-
     var body: some View {
         List {
             Section("General") {
@@ -13,20 +11,12 @@ struct SettingsView: View {
                 } label: {
                     Label("Files", systemImage: "folder")
                 }
-            }
 
-            Section {
-                Picker(selection: $subtitleDefault) {
-                    ForEach(SubtitleDefault.allCases) { option in
-                        Text(option.title).tag(option.rawValue)
-                    }
+                NavigationLink {
+                    VideoPlayerSettingsView()
                 } label: {
-                    Label("Subtitles", systemImage: "captions.bubble")
+                    Label("Video Player", systemImage: "play.rectangle")
                 }
-            } header: {
-                Text("Video Player")
-            } footer: {
-                Text("Automatic shows the subtitles a video marks as default. You can still turn them on or off from the player.")
             }
 
             BackupSection()

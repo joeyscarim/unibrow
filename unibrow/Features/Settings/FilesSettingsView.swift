@@ -3,11 +3,9 @@ import SwiftUI
 /// Settings → Files: browsing options and the thumbnail cache.
 struct FilesSettingsView: View {
     static let showBreadcrumbsKey = "files_show_breadcrumbs"
-    static let allowAirPlayKey = "video_allow_airplay"
 
     @EnvironmentObject private var smbStore: SMBStore
     @AppStorage(Self.showBreadcrumbsKey) private var showBreadcrumbs = true
-    @AppStorage(Self.allowAirPlayKey) private var allowAirPlay = false
 
     @State private var showingClearThumbnailCacheConfirmation = false
     @State private var thumbnailCacheSize = "—"
@@ -26,16 +24,6 @@ struct FilesSettingsView: View {
                 Toggle(isOn: $showBreadcrumbs) {
                     Label("Show Breadcrumbs", systemImage: "chevron.forward.2")
                 }
-            }
-
-            Section {
-                Toggle(isOn: $allowAirPlay) {
-                    Label("AirPlay", systemImage: "airplayvideo")
-                }
-            } header: {
-                Text("Video Player")
-            } footer: {
-                Text("Lets Apple's video player send video to an Apple TV or AirPlay display. Videos that play in VLC stay on this device.")
             }
 
             Section("Storage") {
