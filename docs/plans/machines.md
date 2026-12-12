@@ -34,8 +34,9 @@ Machine
 │         └─ name, localPath?    e.g. "joey" → "/Users/joey"
 ├─ ssh: SSHService?             (SSH also gives SFTP)
 │    ├─ port, username, password/key (Keychain)
-│    └─ startFolder?            where SFTP browsing opens
-└─ showInFiles, showInTerminal  (default on; only to hide a machine)
+│    ├─ startFolder?            where SFTP browsing opens
+│    ├─ useInTerminal          listed in Terminal (default on)
+│    └─ useInFiles             home folder is a place in Files over SFTP (default on)
 ```
 
 Notes:
@@ -63,10 +64,16 @@ the everyday tabs; Machines is mostly setup.
 | Terminal | Machines with SSH. |
 | Settings | Unchanged. |
 
-- There's no "use SMB or SFTP" setting: both appear as places, and you pick
-  by tapping where you want to go.
-- Where a machine appears follows from its services (Files needs SMB or SSH,
-  Terminal needs SSH). The show-in toggles only hide it.
+- Both SMB and SFTP appear as places, and you pick by tapping where you want
+  to go. SSH has two switches, **Use in Terminal** and **Use in Files
+  (SFTP)**, so a machine can be in Files only by its shares, only over SFTP,
+  or both.
+- Where a machine appears follows from those: Files if SMB is on or SSH's
+  "Use in Files" is, Terminal if SSH's "Use in Terminal" is. Send To lists
+  every machine with SSH.
+- Machines hidden from a tab by the earlier per-tab "Show In" switches keep
+  that: the hidden tab's SSH switch starts off, and shares hidden from Files
+  get a "Show Shares in Files" switch in the form.
 - The **+** in Files and Terminal stays as a shortcut: it creates a machine
   with that service already turned on, so nobody has to find the Machines tab
   first.
@@ -133,7 +140,8 @@ Machine "Bazzite"
 - Jellyfin browses a library (posters, seasons, continue watching), not
   folders, so it gets its own intent tab: **Files · Terminal · Library ·
   Machines · Settings**, which is the five tabs iOS shows before "More".
-  Machines with Jellyfin appear there, with the same show-in toggle.
+  Machines with Jellyfin appear there, with a "Use in Library" switch like
+  SSH's.
 - Playback reuses the existing players; Jellyfin streams over plain HTTP.
 - With SSH on the same machine: a **Restart container** button when Jellyfin
   is down but SSH is up (`docker restart jellyfin`), and **Show in Files** for

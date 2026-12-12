@@ -17,9 +17,10 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
     var addresses: [String]
     var smb: SMBService?
     var ssh: SSHService?
-    /// Lets a machine be hidden from a tab it would otherwise appear in.
-    var showInFiles: Bool
-    var showInTerminal: Bool
+    /// Only for machines hidden from Files before SSH got its own Files
+    /// switch: keeps their shares hidden. The form shows a switch for it only
+    /// when it's off.
+    var showSharesInFiles: Bool
 
     init(
         id: UUID = UUID(),
@@ -29,8 +30,7 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         addresses: [String],
         smb: SMBService? = nil,
         ssh: SSHService? = nil,
-        showInFiles: Bool = true,
-        showInTerminal: Bool = true
+        showSharesInFiles: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -39,8 +39,7 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         self.addresses = addresses
         self.smb = smb
         self.ssh = ssh
-        self.showInFiles = showInFiles
-        self.showInTerminal = showInTerminal
+        self.showSharesInFiles = showSharesInFiles
     }
 
     /// The address used to connect.
@@ -52,17 +51,16 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         icon ?? (smb == nil && ssh != nil ? .terminalDefault : .filesDefault)
     }
 
-    /// Shown in Files: it has file sharing or SSH (browsed over SFTP), and
-    /// isn't hidden.
+    /// Shown in Files: it has file sharing, or SSH with "Use in Files" on.
     var appearsInFiles: Bool {
-        showInFiles && !places.isEmpty
+        !places.isEmpty
     }
 
     /// Where Files can browse on this machine: each share, then the SSH home
     /// (or start) folder over SFTP.
     var places: [MachinePlace] {
-        var places = (smb?.shares ?? []).map(MachinePlace.share)
-        if let ssh {
+        var places = showSharesInFiles ? (smb?.shares ?? []).map(MachinePlace.share) : []
+        if let ssh, ssh.useInFiles {
             places.append(.sftp(startFolder: ssh.startFolder))
         }
         return places
@@ -81,9 +79,9 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         }
     }
 
-    /// Shown in Terminal: it has SSH, and isn't hidden.
+    /// Shown in Terminal: it has SSH with "Use in Terminal" on.
     var appearsInTerminal: Bool {
-        showInTerminal && ssh != nil
+        ssh?.useInTerminal ?? false
     }
 
     var locationSetting: ConnectionLocationSetting {
@@ -129,7 +127,13 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
 
     // Decoded by hand so fields added later can be missing from saved data.
     private enum CodingKeys: String, CodingKey {
-        case id, name, icon, location, addresses, smb, ssh, showInFiles, showInTerminal
+        case id, name, icon, location, addresses, smb, ssh
+        case showSharesInFiles = "showInFiles"
+    }
+
+    /// Saved by builds before SSH had its own Terminal and Files switches.
+    private enum LegacyKeys: String, CodingKey {
+        case showInTerminal
     }
 
     init(from decoder: Decoder) throws {
@@ -141,8 +145,16 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         addresses = try container.decodeIfPresent([String].self, forKey: .addresses) ?? []
         smb = try container.decodeIfPresent(SMBService.self, forKey: .smb)
         ssh = try container.decodeIfPresent(SSHService.self, forKey: .ssh)
-        showInFiles = try container.decodeIfPresent(Bool.self, forKey: .showInFiles) ?? true
-        showInTerminal = try container.decodeIfPresent(Bool.self, forKey: .showInTerminal) ?? true
+        showSharesInFiles = try container.decodeIfPresent(Bool.self, forKey: .showSharesInFiles) ?? true
+
+        // Before SSH had its own switches, one per tab hid the whole machine
+        // (only those builds saved `showInTerminal`). Carry a hidden tab over
+        // to the SSH switches, so nothing reappears.
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        if let showInTerminal = try legacy.decodeIfPresent(Bool.self, forKey: .showInTerminal) {
+            if !showInTerminal { ssh?.useInTerminal = false }
+            if !showSharesInFiles { ssh?.useInFiles = false }
+        }
     }
 }
 
@@ -195,17 +207,45 @@ struct SSHService: Codable, Equatable, Hashable {
 
     var port: Int
     var username: String
+    /// Opens terminals: the machine is listed in Terminal.
+    var useInTerminal: Bool
+    /// Browsed over SFTP: the machine's home (or start) folder is a place in Files.
+    var useInFiles: Bool
     /// Where SFTP browsing opens. nil means the home folder.
     var startFolder: String?
     /// Where the password was kept before machines existed. Used only if the
     /// machine's own Keychain item is missing.
     var legacyPasswordAccount: String?
 
-    init(port: Int = SSHService.defaultPort, username: String, startFolder: String? = nil, legacyPasswordAccount: String? = nil) {
+    init(
+        port: Int = SSHService.defaultPort,
+        username: String,
+        useInTerminal: Bool = true,
+        useInFiles: Bool = true,
+        startFolder: String? = nil,
+        legacyPasswordAccount: String? = nil
+    ) {
         self.port = port
         self.username = username
+        self.useInTerminal = useInTerminal
+        self.useInFiles = useInFiles
         self.startFolder = startFolder
         self.legacyPasswordAccount = legacyPasswordAccount
+    }
+
+    // Decoded by hand so the switches default to on for saved data without them.
+    private enum CodingKeys: String, CodingKey {
+        case port, username, useInTerminal, useInFiles, startFolder, legacyPasswordAccount
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        port = try container.decodeIfPresent(Int.self, forKey: .port) ?? Self.defaultPort
+        username = try container.decode(String.self, forKey: .username)
+        useInTerminal = try container.decodeIfPresent(Bool.self, forKey: .useInTerminal) ?? true
+        useInFiles = try container.decodeIfPresent(Bool.self, forKey: .useInFiles) ?? true
+        startFolder = try container.decodeIfPresent(String.self, forKey: .startFolder)
+        legacyPasswordAccount = try container.decodeIfPresent(String.self, forKey: .legacyPasswordAccount)
     }
 }
 

@@ -34,8 +34,13 @@ struct MachineFormView: View {
     @State private var sshPassword = ""
     @State private var sshStartFolder = ""
 
-    @State private var showInFiles = true
-    @State private var showInTerminal = true
+    @State private var sshUseInTerminal = true
+    @State private var sshUseInFiles = true
+
+    @State private var showSharesInFiles = true
+    /// Only machines hidden from Files by an older build get a switch for
+    /// their shares; otherwise turning SMB on is what puts them in Files.
+    private let offersSharesSwitch: Bool
 
     /// Passwords as loaded, so saving only writes the ones that changed.
     @State private var loadedPasswords: (smb: String, ssh: String)?
@@ -65,14 +70,14 @@ struct MachineFormView: View {
 
     init(machine: Machine? = nil, preset: Preset = .none) {
         machineToEdit = machine
+        offersSharesSwitch = machine?.showSharesInFiles == false
         var initialShares: [ShareDraft] = []
         if let machine {
             _name = State(initialValue: machine.name)
             _host = State(initialValue: machine.host)
             _icon = State(initialValue: machine.icon)
             _location = State(initialValue: machine.locationSetting)
-            _showInFiles = State(initialValue: machine.showInFiles)
-            _showInTerminal = State(initialValue: machine.showInTerminal)
+            _showSharesInFiles = State(initialValue: machine.showSharesInFiles)
             if let smb = machine.smb {
                 _smbEnabled = State(initialValue: true)
                 _smbUsername = State(initialValue: smb.username)
@@ -86,6 +91,8 @@ struct MachineFormView: View {
                 _sshPort = State(initialValue: String(ssh.port))
                 _sshUsername = State(initialValue: ssh.username)
                 _sshStartFolder = State(initialValue: ssh.startFolder ?? "")
+                _sshUseInTerminal = State(initialValue: ssh.useInTerminal)
+                _sshUseInFiles = State(initialValue: ssh.useInFiles)
             }
         } else {
             _smbEnabled = State(initialValue: preset == .smb)
@@ -104,9 +111,8 @@ struct MachineFormView: View {
     var body: some View {
         Form {
             machineSection
-            smbSection
             sshSection
-            showInSection
+            smbSection
 
             if !errorMessage.isEmpty {
                 Section {
@@ -243,6 +249,10 @@ struct MachineFormView: View {
 
                 Toggle("Use SMB3 Encryption", isOn: $useEncryption)
 
+                if offersSharesSwitch {
+                    Toggle("Show Shares in Files", isOn: $showSharesInFiles)
+                }
+
                 ForEach($shares) { $share in
                     shareRow($share)
                 }
@@ -266,7 +276,7 @@ struct MachineFormView: View {
                 )
             }
         } header: {
-            Text("Files")
+            Text("File Sharing")
         } footer: {
             if smbEnabled {
                 Text("A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files.")
@@ -293,7 +303,7 @@ struct MachineFormView: View {
     private var sshSection: some View {
         Section {
             Toggle(isOn: $sshEnabled.animation()) {
-                Label("SSH", systemImage: "apple.terminal")
+                Label("SSH", systemImage: "lock.shield")
             }
 
             if sshEnabled {
@@ -316,12 +326,22 @@ struct MachineFormView: View {
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
 
-                LabeledContent("Files Start In") {
-                    TextField("Home folder", text: $sshStartFolder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                        .focused($focusedField, equals: .sshStartFolder)
+                Toggle(isOn: $sshUseInTerminal) {
+                    Label("Use in Terminal", systemImage: "apple.terminal")
+                }
+
+                Toggle(isOn: $sshUseInFiles.animation()) {
+                    Label("Use in Files (SFTP)", systemImage: "folder")
+                }
+
+                if sshUseInFiles {
+                    LabeledContent("Files Start In") {
+                        TextField("Home folder", text: $sshStartFolder)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .sshStartFolder)
+                    }
                 }
 
                 if smbEnabled, !trimmed(smbUsername).isEmpty, trimmed(sshUsername).isEmpty {
@@ -344,26 +364,12 @@ struct MachineFormView: View {
                 )
             }
         } header: {
-            Text("Terminal and SFTP")
+            Text("SSH")
         } footer: {
             if sshEnabled {
-                Text("SSH opens a terminal, browses this machine in Files over SFTP, and lets Send To copy files to it. Files starts in your home folder unless you enter another, like /mnt/media or ~/Movies.")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var showInSection: some View {
-        if smbEnabled || sshEnabled {
-            Section {
-                Toggle("Files", isOn: $showInFiles)
-                if sshEnabled {
-                    Toggle("Terminal", isOn: $showInTerminal)
-                }
-            } header: {
-                Text("Show In")
-            } footer: {
-                Text("Turn one off to hide this machine from that tab without turning the service off.")
+                Text(sshUseInFiles
+                    ? "Files opens your home folder over SFTP unless you enter another, like /mnt/media or ~/Movies. Send To can copy files to any machine with SSH."
+                    : "Send To can copy files to any machine with SSH.")
             }
         }
     }
@@ -520,6 +526,8 @@ struct MachineFormView: View {
             ssh = SSHService(
                 port: parsedPort,
                 username: trimmed(sshUsername),
+                useInTerminal: sshUseInTerminal,
+                useInFiles: sshUseInFiles,
                 startFolder: trimmed(sshStartFolder).isEmpty ? nil : trimmed(sshStartFolder),
                 legacyPasswordAccount: machineToEdit?.ssh?.legacyPasswordAccount
             )
@@ -541,8 +549,7 @@ struct MachineFormView: View {
             addresses: addresses,
             smb: smb,
             ssh: ssh,
-            showInFiles: showInFiles,
-            showInTerminal: showInTerminal
+            showSharesInFiles: showSharesInFiles
         )
 
         if isEditing {
