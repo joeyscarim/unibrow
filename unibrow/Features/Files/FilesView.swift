@@ -144,23 +144,28 @@ private struct FilesMachineRow: View {
                     ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
                 }
 
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 HStack(spacing: 6) {
-                    ForEach(protocols, id: \.self) { name in
-                        Text(name)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary, in: Capsule())
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    HStack(spacing: 4) {
+                        ForEach(protocols, id: \.self) { name in
+                            Text(name)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(.quaternary, in: Capsule())
+                        }
                     }
+                    // The tags always show in full; a long address shortens instead.
+                    .fixedSize()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Connects over \(protocols.joined(separator: " and "))")
                 }
-                .padding(.top, 1)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Connects over \(protocols.joined(separator: " and "))")
             }
         }
     }
