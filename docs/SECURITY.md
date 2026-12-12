@@ -2,7 +2,7 @@
 
 Unibrow is designed as a **local-first** file browser and terminal. All file access goes directly between your iPhone and your machines, over SMB or SSH. There is no cloud backend, analytics SDK, or third-party file relay.
 
-The app has a plain-language version of this page at Settings → About → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
+The app has a plain-language version of this page at Settings → Docs → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
 
 ```
 ┌─────────────┐     SMB (optional SMB3 encryption)     ┌─────────────┐

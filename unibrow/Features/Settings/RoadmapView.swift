@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → About → Roadmap: ideas planned for the app, grouped by area.
+/// Settings → Docs → Roadmap: ideas planned for the app, grouped by area.
 /// Nothing here is promised or dated. Keep it in step with `docs/plans/` and
 /// the README's roadmap.
 struct RoadmapView: View {

@@ -1,0 +1,48 @@
+# Performance
+
+How Unibrow stays quick when everything it shows lives on another machine. The rule throughout: read straight from the machine, ask for as little as possible, and do the work off the main thread.
+
+The app has a plain-language version of this page at Settings → Docs → Performance (`unibrow/Features/Settings/PerformanceView.swift`). Keep the two in step.
+
+---
+
+## Browsing
+
+- **Refresh in place.** The first listing of a folder shows a spinner. Coming back to it (from a subfolder, photo or video) refreshes the listing without clearing it, so the scroll position is kept. A failed refresh leaves the old listing up. (`SMBDirectoryView.loadDirectory`)
+- **Status checks** (`MachineStatus.swift`) probe every service of every machine at once in a task group. Each probe is a bare TCP connect with a 3-second timeout; a "waiting" state (refused, no route) fails right away. The previous answer stays visible during a recheck.
+
+## Thumbnails
+
+`ThumbnailLoader`, `ThumbnailLoadLimiter`, `ThumbnailRenderer`, `ThumbnailEntry`.
+
+- **Concurrency:** 3 slots (`ThumbnailLoader.connectionCount`). Over SMB each slot gets its own extra connection, because one AMSMB2 connection has one request in flight at a time; this keeps thumbnails off the connection browsing and playback use. SFTP handles requests in parallel on one connection, so it shares it.
+- **Priority:** on-screen tiles are served before prefetches. A cancelled waiter (tile scrolled away) leaves the queue immediately, and a download under way is dropped too. A queued prefetch is promoted when its tile scrolls into view.
+- **Prefetch:** the list prefetches 10–12 items ahead and 5–6 behind; the gallery grid warms 4 rows ahead and 2 behind.
+- **Photos:** the first 128 KB is read first; if it holds an EXIF-embedded preview JPEG (`ExifThumbnail`), that shows immediately while the full image is downsampled. Images over 50 MB are skipped.
+- **Videos:** a frame about 1 s in. AVFoundation formats go through `RemoteAssetResourceLoader` (512 KB blocks, capped at 64 MB read per video); others go through VLC (`VLCFrameGrabber`) with 512 KB chunks and no read-ahead, sharing chunks between the parse and the grab.
+- **Caching:** thumbnails are at most 480 px on the long side, decoded off the main thread, and written to an encrypted disk cache. Memory holds up to 128 MB (`NSCache`), and each entry is pinned only while a tile shows it.
+- **Redraws:** each tile observes its own `ThumbnailEntry`, so a thumbnail arriving redraws one tile, not the folder.
+
+## Video playback
+
+- **Apple's player:** `RemoteAssetResourceLoader.Configuration.playback`, 1 MB blocks, the last 16 blocks kept (LRU), concurrent requests for the same block share one read. Data is handed to AVFoundation after each block so playback starts before a large range finishes.
+- **VLC:** `RemoteFileInputStream`, 2 MB chunks with background read-ahead, ~16 MB kept around the read position, 30 s read timeout. Cancelling (closing the player) fails pending reads at once.
+- Nothing is written to disk.
+
+## SSH
+
+- **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP and Copy To, each on its own channel. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
+- **SFTP reads** (`SFTPFileSystem`) are split into 64 KB pieces with 8 in flight per read (512 KB). Up to 16 recently read files stay open so block-by-block video reads don't reopen the file.
+- **Terminal resize** is debounced by 0.12 s, so a burst of layout changes (keyboard animating) becomes one resize and one prompt redraw.
+
+## Copying between machines
+
+`FileTransfer`.
+
+- **Direct:** when the source machine has SSH, it sends the file itself; the phone polls progress once a second.
+- **Through the phone:** reads 4 MB chunks, overlapping the next read with the current write; each chunk is written as 512 KB pieces in parallel, since SFTP waits for a reply to every write. The file goes to a hidden partial name and is renamed when complete.
+
+## Known limits
+
+- Everything is bound by the network to the machine.
+- Opening a photo full-screen downloads the whole file first (`ImageGalleryView.loadImage`).

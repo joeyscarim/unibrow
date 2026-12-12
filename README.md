@@ -49,6 +49,8 @@ Unibrow connects your iPhone directly to SMB shares on your network — no cloud
 
 See **[Privacy & Security](docs/SECURITY.md)** for the full threat model, data handling details, and how credentials and caches are protected.
 
+See **[Performance](docs/PERFORMANCE.md)** for how thumbnails, video streaming, SSH connections and copying are kept fast.
+
 ---
 
 ## Tech stack

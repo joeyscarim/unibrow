@@ -27,7 +27,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("About") {
+            Section("Docs") {
                 NavigationLink {
                     RoadmapView()
                 } label: {
@@ -40,6 +40,14 @@ struct SettingsView: View {
                     Label("Security", systemImage: "lock.shield")
                 }
 
+                NavigationLink {
+                    PerformanceView()
+                } label: {
+                    Label("Performance", systemImage: "gauge.with.dots.needle.67percent")
+                }
+            }
+
+            Section("About") {
                 NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
