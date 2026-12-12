@@ -211,6 +211,9 @@ struct SSHService: Codable, Equatable, Hashable {
     var useInTerminal: Bool
     /// Browsed over SFTP: the machine's home (or start) folder is a place in Files.
     var useInFiles: Bool
+    /// The color theme for this machine's terminal (an `AppTheme` raw value).
+    /// nil follows the app's theme.
+    var terminalTheme: String?
     /// Where SFTP browsing opens. nil means the home folder.
     var startFolder: String?
     /// Where the password was kept before machines existed. Used only if the
@@ -222,6 +225,7 @@ struct SSHService: Codable, Equatable, Hashable {
         username: String,
         useInTerminal: Bool = true,
         useInFiles: Bool = true,
+        terminalTheme: String? = nil,
         startFolder: String? = nil,
         legacyPasswordAccount: String? = nil
     ) {
@@ -229,13 +233,14 @@ struct SSHService: Codable, Equatable, Hashable {
         self.username = username
         self.useInTerminal = useInTerminal
         self.useInFiles = useInFiles
+        self.terminalTheme = terminalTheme
         self.startFolder = startFolder
         self.legacyPasswordAccount = legacyPasswordAccount
     }
 
     // Decoded by hand so the switches default to on for saved data without them.
     private enum CodingKeys: String, CodingKey {
-        case port, username, useInTerminal, useInFiles, startFolder, legacyPasswordAccount
+        case port, username, useInTerminal, useInFiles, terminalTheme, startFolder, legacyPasswordAccount
     }
 
     init(from decoder: Decoder) throws {
@@ -244,6 +249,7 @@ struct SSHService: Codable, Equatable, Hashable {
         username = try container.decode(String.self, forKey: .username)
         useInTerminal = try container.decodeIfPresent(Bool.self, forKey: .useInTerminal) ?? true
         useInFiles = try container.decodeIfPresent(Bool.self, forKey: .useInFiles) ?? true
+        terminalTheme = try container.decodeIfPresent(String.self, forKey: .terminalTheme)
         startFolder = try container.decodeIfPresent(String.self, forKey: .startFolder)
         legacyPasswordAccount = try container.decodeIfPresent(String.self, forKey: .legacyPasswordAccount)
     }

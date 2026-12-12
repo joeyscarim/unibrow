@@ -78,7 +78,7 @@ struct AppearanceSettingsView: View {
 
 /// A tiny terminal preview: the theme's background with a prompt in its text
 /// color and a cursor block in its accent.
-private struct ThemeSwatch: View {
+struct ThemeSwatch: View {
     let theme: AppTheme
 
     var body: some View {

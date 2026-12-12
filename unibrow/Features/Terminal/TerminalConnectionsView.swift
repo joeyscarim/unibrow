@@ -4,10 +4,16 @@ import SwiftUI
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
+    @Environment(\.appTheme) private var appTheme
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
     @State private var editing: MachineSheet?
     @State private var addingMachine = false
+
+    /// The machine's terminal theme, or the app's if it doesn't have one.
+    private func terminalTheme(forMachineID id: UUID) -> AppTheme {
+        machinesStore.machine(withID: id)?.ssh?.terminalTheme.flatMap(AppTheme.init(rawValue:)) ?? appTheme
+    }
 
     private var machines: [Machine] {
         machinesStore.machines.filter(\.appearsInTerminal)
@@ -70,9 +76,13 @@ struct TerminalConnectionsView: View {
                 }
             }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
+                let theme = terminalTheme(forMachineID: connection.id)
                 SSHSessionView(session: sessionRegistry.session(for: connection, pool: sshPool) {
                     machinesStore.password(forMachineID: connection.id, kind: .ssh)
                 })
+                // The machine's own terminal theme, if it has one.
+                .environment(\.appTheme, theme)
+                .tint(theme.accent)
             }
             .sheet(item: $editing) { sheet in
                 NavigationStack {

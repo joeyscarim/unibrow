@@ -36,6 +36,7 @@ struct MachineFormView: View {
 
     @State private var sshUseInTerminal = true
     @State private var sshUseInFiles = true
+    @State private var sshTerminalTheme: AppTheme?
 
     @State private var showSharesInFiles = true
     /// Only machines hidden from Files by an older build get a switch for
@@ -93,6 +94,7 @@ struct MachineFormView: View {
                 _sshStartFolder = State(initialValue: ssh.startFolder ?? "")
                 _sshUseInTerminal = State(initialValue: ssh.useInTerminal)
                 _sshUseInFiles = State(initialValue: ssh.useInFiles)
+                _sshTerminalTheme = State(initialValue: ssh.terminalTheme.flatMap(AppTheme.init(rawValue:)))
             }
         } else {
             _smbEnabled = State(initialValue: preset == .smb)
@@ -326,8 +328,20 @@ struct MachineFormView: View {
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
 
-                Toggle(isOn: $sshUseInTerminal) {
+                Toggle(isOn: $sshUseInTerminal.animation()) {
                     Label("Use in Terminal", systemImage: "apple.terminal")
+                }
+
+                if sshUseInTerminal {
+                    NavigationLink {
+                        TerminalThemePicker(selection: $sshTerminalTheme)
+                    } label: {
+                        LabeledContent {
+                            Text(sshTerminalTheme?.name ?? "Same as App")
+                        } label: {
+                            Label("Terminal Theme", systemImage: "paintpalette")
+                        }
+                    }
                 }
 
                 Toggle(isOn: $sshUseInFiles.animation()) {
@@ -528,6 +542,7 @@ struct MachineFormView: View {
                 username: trimmed(sshUsername),
                 useInTerminal: sshUseInTerminal,
                 useInFiles: sshUseInFiles,
+                terminalTheme: sshTerminalTheme?.rawValue,
                 startFolder: trimmed(sshStartFolder).isEmpty ? nil : trimmed(sshStartFolder),
                 legacyPasswordAccount: machineToEdit?.ssh?.legacyPasswordAccount
             )
