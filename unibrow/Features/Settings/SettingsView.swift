@@ -59,11 +59,16 @@ struct SettingsView: View {
         .navigationTitle("Settings")
     }
 
-    /// e.g. "1.0 (1)": the marketing version and build number.
+    /// The release stage shown after the version. The version itself has to be
+    /// plain numbers, so the stage lives here. Empty once it's a full release.
+    private static let releaseStage = "Alpha"
+
+    /// e.g. "0.2 Alpha (1)": the marketing version, release stage and build number.
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "\(version) (\(build))"
+        let stage = releaseStage.isEmpty ? "" : " \(releaseStage)"
+        return "\(version)\(stage) (\(build))"
     }
 }
