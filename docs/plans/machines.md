@@ -204,8 +204,16 @@ protocol RemoteFileSystem {
      First contact accepts the destination's host key (`accept-new`).
    - Falls back to (1) whenever direct can't work, after saying why.
    - The same machine on both ends is a plain `cp` through a partial file.
-3. Later still: a transfer queue that keeps progress across screens, folder
-   transfers, resume.
+   - Folders go directly only: `tar` on the source (with `COPYFILE_DISABLE`
+     so macOS adds no `._` files) piped into `tar` on the destination,
+     unpacked into a hidden partial folder, size-checked against the total
+     of the source's files, then moved into place. Replace deletes what was
+     there first; without it, a name that's taken stops the copy (`mv` would
+     otherwise nest it inside). Copying a folder into itself is refused,
+     comparing real paths. Cancel stops the job's whole process tree, since
+     `tar` and `ssh` are grandchildren in the pipeline.
+3. Later still: a transfer queue that keeps progress across screens, folders
+   through the phone, resume.
 
 ## Migration
 

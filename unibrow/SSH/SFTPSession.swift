@@ -142,9 +142,10 @@ final class SFTPSession: ObservableObject {
     }
 
     /// A free name in `folder` for `name`, e.g. "photo 2.jpg" if "photo.jpg" is taken.
-    func availableName(for name: String, in folder: String) async -> String {
-        let base = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
+    /// A folder's name has no extension: "Photos.2024" becomes "Photos.2024 2".
+    func availableName(for name: String, in folder: String, isFolder: Bool = false) async -> String {
+        let base = isFolder ? name : (name as NSString).deletingPathExtension
+        let ext = isFolder ? "" : (name as NSString).pathExtension
         for number in 2...999 {
             let candidate = ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)"
             if await !exists(Self.join(folder, candidate)) {

@@ -60,7 +60,7 @@ private struct RoadmapArea: Identifiable {
         RoadmapArea(title: "Files", items: [
             RoadmapItem(
                 title: "Transfer Queue",
-                detail: "Send whole folders, see every transfer in one place, and resume ones that stopped.",
+                detail: "Copy folders through the phone too, see every copy in one place, and resume ones that stopped.",
                 systemImage: "list.bullet.rectangle"
             ),
             RoadmapItem(

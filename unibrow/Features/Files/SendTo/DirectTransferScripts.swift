@@ -64,17 +64,52 @@ nonisolated enum DirectTransferScripts {
 
     // MARK: Check
 
-    /// Run on the source before sending: is the file there, and can the source
-    /// sign in to the destination? Prints `os=<uname>`, `source=ok|missing`, then
-    /// `login=ok|failed|nossh`, with `detail=` lines saying why a login failed.
+    /// `sh` code that prints the total size in bytes of the files under the
+    /// path in `variable`. Sizes come from the file system, so it's
+    /// quick even for big files. Symbolic links aren't followed or counted.
+    static func byteCount(of variable: String) -> String {
+        #"find "$\#(variable)" -type f -exec wc -c {} + 2>/dev/null | awk '$2 != "total" { s += $1 } END { printf "%.0f\n", s }'"#
+    }
+
+    /// Run on the source before sending: is the file (or folder) there, and
+    /// can the source sign in to the destination? Prints `os=<uname>`,
+    /// `source=ok|missing`, then `login=ok|failed|nossh`, with `detail=` lines
+    /// saying why a login failed. For a folder, also `bytes=` (the total size of
+    /// its files) and `tar=missing` if it can't be packed up; and on the same
+    /// machine, `inside=yes` if `destinationFolder` is the folder or inside it.
     /// `destination` is nil when sending to the same machine.
-    static func check(sourcePath: String, destination: Destination?) -> String {
+    static func check(
+        sourcePath: String,
+        destination: Destination?,
+        isFolder: Bool = false,
+        destinationFolder: String? = nil
+    ) -> String {
         var script = """
         echo "os=$(uname -s)"
         SRC=\(quote(sourcePath))
-        if [ -f "$SRC" ] && [ -r "$SRC" ]; then echo source=ok; else echo source=missing; fi
 
         """
+        if isFolder {
+            script += """
+            if [ -d "$SRC" ] && [ -r "$SRC" ] && [ -x "$SRC" ]; then echo source=ok; echo "bytes=$(\(byteCount(of: "SRC")))"
+            else echo source=missing; fi
+            command -v tar >/dev/null 2>&1 || echo tar=missing
+
+            """
+            if destination == nil, let destinationFolder {
+                // Real paths, so links like /home → /var/home don't hide it.
+                script += """
+                A=$(cd "$SRC" 2>/dev/null && pwd -P); B=$(cd \(quote(destinationFolder)) 2>/dev/null && pwd -P)
+                if [ -n "$A" ] && [ -n "$B" ]; then case "$B/" in "$A"/*) echo inside=yes;; esac; fi
+
+                """
+            }
+        } else {
+            script += """
+            if [ -f "$SRC" ] && [ -r "$SRC" ]; then echo source=ok; else echo source=missing; fi
+
+            """
+        }
         if let destination {
             script += """
             if ! command -v ssh >/dev/null 2>&1; then echo login=nossh; exit 0; fi
@@ -172,22 +207,99 @@ nonisolated enum DirectTransferScripts {
         """
     }
 
+    /// Run on the destination, with a `tar` stream of the folder on stdin:
+    /// unpacks it into a hidden partial folder, checks the total size, then
+    /// moves it into place (removing what's there first if `replace`).
+    /// Anything short of the whole folder is deleted.
+    static func receiveFolder(
+        partialPath: String,
+        sourceName: String,
+        finalPath: String,
+        expectedBytes: Int64,
+        replace: Bool
+    ) -> String {
+        let unpacked = join(partialPath, sourceName)
+        // `mv` onto an existing folder would put the copy inside it, so a name
+        // that's taken is either cleared (Replace) or stops the copy.
+        let existing = replace
+            ? #"if [ -e "$F" ] || [ -L "$F" ]; then rm -rf "$F" || { rm -rf "$P"; exit 1; }; fi"# + "\n"
+            : #"if [ -e "$F" ] || [ -L "$F" ]; then rm -rf "$P"; echo "Something with that name is already there." >&2; exit 4; fi"# + "\n"
+        return """
+        P=\(quote(partialPath)); F=\(quote(finalPath)); U=\(quote(unpacked))
+        trap 'rm -rf "$P"; exit 1' HUP INT TERM PIPE
+        rm -rf "$P"; mkdir -p "$P" || exit 1
+        X=""; if tar --version 2>/dev/null | grep -q GNU; then X="--warning=no-unknown-keyword"; fi
+        tar $X -xf - -C "$P" || { rm -rf "$P"; exit 1; }
+        S=$(\(byteCount(of: "U")))
+        if [ "$S" != "\(expectedBytes)" ]; then rm -rf "$P"; echo "Only $S of \(expectedBytes) bytes arrived." >&2; exit 3; fi
+        \(existing)mv "$U" "$F" && rmdir "$P" || { rm -rf "$P"; exit 1; }
+        """
+    }
+
+    /// Run on the destination: how much of a folder copy has arrived, as `bytes=`.
+    static func partialFolderSize(partialPath: String) -> String {
+        """
+        P=\(quote(partialPath))
+        if [ -d "$P" ]; then echo "bytes=$(\(byteCount(of: "P")))"; fi
+        exit 0
+        """
+    }
+
+    /// Run on the destination after cancelling a folder copy: removes the
+    /// partial folder if it's still there.
+    static func removePartialFolder(partialPath: String) -> String {
+        """
+        rm -rf \(quote(partialPath))
+        exit 0
+        """
+    }
+
+    /// Whether a name is safe to build a destination path from: one path
+    /// component, not "." or "..". (Folders get replaced with `rm -rf`.)
+    static func isSafeName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\0")
+    }
+
     /// Run on the source: starts the copy in the background and prints
-    /// `started`. The job's files are named after `jobID`, for `poll` and `cancel`.
+    /// `started`. The job's files are named after `jobID`, for `poll` and
+    /// `cancel`. A folder is sent as a `tar` stream; `expectedSize` is then the
+    /// total size of its files, from `check`.
     static func start(
         jobID: String,
         sourcePath: String,
         destination: Destination?,
         destinationFolder: String,
         name: String,
-        expectedSize: Int64?
+        expectedSize: Int64?,
+        isFolder: Bool = false,
+        replace: Bool = false
     ) -> String {
         let partial = partialPath(folder: destinationFolder, name: name)
         let final = join(destinationFolder, name)
 
         // The copy itself; `$1` is the job's path without an extension.
         let copy: String
-        if let destination {
+        if isFolder {
+            let parent = (sourcePath as NSString).deletingLastPathComponent
+            let sourceName = (sourcePath as NSString).lastPathComponent
+            let receive = shellCommand(receiveFolder(
+                partialPath: partial,
+                sourceName: sourceName,
+                finalPath: final,
+                expectedBytes: expectedSize ?? 0,
+                replace: replace
+            ))
+            // COPYFILE_DISABLE stops macOS adding "._" files for extended attributes.
+            let pack = "cd \(quote(parent.isEmpty ? "/" : parent)) && COPYFILE_DISABLE=1 tar -cf - \(quote(sourceName))"
+            if let destination {
+                copy = """
+                \(sshFunction(to: destination))
+                ( \(pack) ) | to \(quote(receive))
+                """
+            } else {
+                copy = "( \(pack) ) | \(receive)"
+            }
+        } else if let destination {
             let remote = shellCommand(receive(partialPath: partial, finalPath: final, expectedSize: expectedSize))
             copy = """
             \(sshFunction(to: destination))
@@ -237,15 +349,14 @@ nonisolated enum DirectTransferScripts {
         """
     }
 
-    /// Run on the source: stops the job and everything it started.
+    /// Run on the source: stops the job and everything it started, deepest
+    /// first. (A pipeline runs each side in a subshell, so `tar` and `ssh` can
+    /// be grandchildren of the job.)
     static func cancel(jobID: String) -> String {
         """
         J="\(jobFolder)/\(jobID)"
-        if [ -f "$J.pid" ]; then
-          P=$(cat "$J.pid")
-          pkill -TERM -P "$P" 2>/dev/null
-          kill -TERM "$P" 2>/dev/null
-        fi
+        stop() { for c in $(pgrep -P "$1" 2>/dev/null); do stop "$c"; done; kill -TERM "$1" 2>/dev/null; }
+        if [ -f "$J.pid" ]; then stop "$(cat "$J.pid")"; fi
         echo cancelled
         exit 0
         """

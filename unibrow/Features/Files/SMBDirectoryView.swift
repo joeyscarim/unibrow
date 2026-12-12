@@ -530,7 +530,7 @@ extension View {
                 Label("Get Info", systemImage: "info.circle")
             }
 
-            if let sendTo, !item.isDirectory {
+            if let sendTo {
                 Button {
                     sendTo(item)
                 } label: {

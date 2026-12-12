@@ -62,7 +62,9 @@ struct SendToSheet: View {
                 coordinator.conflict = nil
             }
         } message: {
-            Text("A file with this name is already in that folder. Keep Both saves this one with a number added to its name.")
+            Text(item.isDirectory
+                 ? "Something with this name is already in that folder. Replace deletes it and everything in it. Keep Both saves this one with a number added to its name."
+                 : "A file with this name is already in that folder. Keep Both saves this one with a number added to its name.")
         }
         .onAppear {
             coordinator.configure(
@@ -75,6 +77,11 @@ struct SendToSheet: View {
         .onDisappear {
             coordinator.close()
         }
+    }
+
+    /// Folders are only copied directly, by the machine they're on.
+    private var canCopyFolder: Bool {
+        sourceMachineAndPlace?.0.ssh != nil
     }
 
     /// The machine and place the file is being browsed in.
@@ -123,7 +130,7 @@ struct SendToSheet: View {
         List {
             Section("Copying") {
                 HStack(spacing: 12) {
-                    Image(systemName: "doc.fill")
+                    Image(systemName: item.isDirectory ? "folder.fill" : "doc.fill")
                         .font(.title2)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
@@ -139,7 +146,13 @@ struct SendToSheet: View {
             }
 
             Section {
-                if destinations.isEmpty {
+                if item.isDirectory, !canCopyFolder {
+                    ContentUnavailableView(
+                        "Folders Need SSH Here",
+                        systemImage: "folder.badge.questionmark",
+                        description: Text("A folder is copied by the machine it's on, over SSH. Turn on SSH for \(sourceMachineAndPlace?.0.name ?? "this machine") in the Machines tab to copy its folders.")
+                    )
+                } else if destinations.isEmpty {
                     ContentUnavailableView(
                         "No Machines with SSH",
                         systemImage: "apple.terminal",
@@ -165,7 +178,11 @@ struct SendToSheet: View {
             } header: {
                 Text("Copy To")
             } footer: {
-                if let source = sourceMachineAndPlace?.0, source.ssh != nil {
+                if item.isDirectory, canCopyFolder, let source = sourceMachineAndPlace?.0 {
+                    Text("\(source.name) copies the folder and everything in it straight to the machine you pick, over SSH, and it keeps going if you close the app. The original stays where it is.")
+                } else if item.isDirectory {
+                    EmptyView()
+                } else if let source = sourceMachineAndPlace?.0, source.ssh != nil {
                     Text("\(source.name) copies the file straight to the machine you pick, over SSH, and it keeps going if you close the app. If it can't, the copy goes through this phone instead. The original stays where it is.")
                 } else {
                     Text("Files are copied over SFTP using the machine's SSH login. They pass through this phone, so keep the app open until the copy finishes. The original stays where it is.")
@@ -215,6 +232,8 @@ final class SendToCoordinator: ObservableObject {
         let message: String
         /// Offer to let the source machine sign in to the destination.
         var offersSetUp = false
+        /// Offer to copy through the phone instead (files only).
+        var offersPhone = true
     }
 
     /// What "Send Here" was pressed for, kept while a direct transfer gets ready.
@@ -298,7 +317,7 @@ final class SendToCoordinator: ObservableObject {
             start(PendingSend(name: conflict.name, folder: conflict.folder, session: conflict.session, replace: true))
         case .keepBoth:
             Task {
-                let name = await conflict.session.availableName(for: conflict.name, in: conflict.folder)
+                let name = await conflict.session.availableName(for: conflict.name, in: conflict.folder, isFolder: item.isDirectory)
                 start(PendingSend(name: name, folder: conflict.folder, session: conflict.session, replace: false))
             }
         }
@@ -321,6 +340,19 @@ final class SendToCoordinator: ObservableObject {
     /// Sends directly when the source machine can, otherwise through the phone.
     private func start(_ pending: PendingSend) {
         self.pending = pending
+        if item.isDirectory {
+            // Folders only go directly; the sheet doesn't offer them otherwise.
+            guard let source = directSource else {
+                stage = .problem(problem(
+                    title: "Folders Need SSH Here",
+                    message: "A folder is copied by the machine it's on, over SSH. Turn SSH on for it in the Machines tab."
+                ))
+                return
+            }
+            stage = .working("Checking \(source.machine.name)…")
+            directTask = Task { await prepareDirect(pending, from: source) }
+            return
+        }
         // The destination only checks the size when it's known; without that
         // check, a dropped connection could leave a short file.
         guard let source = directSource, item.size != nil else {
@@ -396,12 +428,22 @@ final class SendToCoordinator: ObservableObject {
                 try await checkAndLaunch(pending, from: source, shell: shell, path: sourcePath, afterSetUp: true)
             } catch {
                 guard !Task.isCancelled else { return }
-                stage = .problem(DirectProblem(
+                stage = .problem(problem(
                     title: "Couldn't Set Up Direct Copying",
-                    message: SSHSession.describe(error) + " You can copy it through this phone instead."
+                    message: SSHSession.describe(error) + phoneHint
                 ))
             }
         }
+    }
+
+    /// " You can copy it through this phone instead.", for files.
+    private var phoneHint: String {
+        item.isDirectory ? "" : " You can copy it through this phone instead."
+    }
+
+    /// A problem that offers the phone only for files.
+    private func problem(title: String, message: String, offersSetUp: Bool = false) -> DirectProblem {
+        DirectProblem(title: title, message: message, offersSetUp: offersSetUp, offersPhone: !item.isDirectory)
     }
 
     private func prepareDirect(_ pending: PendingSend, from source: DirectSource) async {
@@ -411,9 +453,10 @@ final class SendToCoordinator: ObservableObject {
             guard let path = try await path(on: source, shell: shell) else {
                 let shareName: String
                 if case .share(let share) = source.place { shareName = share.displayName } else { shareName = "the share" }
-                stage = .problem(DirectProblem(
+                stage = .problem(problem(
                     title: "Where Is “\(shareName)” on \(name)?",
-                    message: "To copy directly, Unibrow needs the folder the share is in on \(name). Add it under the share in Machines → \(name), or copy it through this phone."
+                    message: "To copy directly, Unibrow needs the folder the share is in on \(name). Add it under the share in Machines → \(name)."
+                        + (item.isDirectory ? "" : " Or copy it through this phone.")
                 ))
                 return
             }
@@ -421,9 +464,9 @@ final class SendToCoordinator: ObservableObject {
             try await checkAndLaunch(pending, from: source, shell: shell, path: path, afterSetUp: false)
         } catch {
             guard !Task.isCancelled else { return }
-            stage = .problem(DirectProblem(
+            stage = .problem(problem(
                 title: "Couldn't Reach \(name)",
-                message: SSHSession.describe(error) + " You can copy it through this phone instead."
+                message: SSHSession.describe(error) + phoneHint
             ))
         }
     }
@@ -497,15 +540,21 @@ final class SendToCoordinator: ObservableObject {
         let destination = Self.destination(pending, from: source)
 
         let result = DirectTransferScripts.fields(
-            try await shell.run(DirectTransferScripts.check(sourcePath: path, destination: destination))
+            try await shell.run(DirectTransferScripts.check(
+                sourcePath: path,
+                destination: destination,
+                isFolder: item.isDirectory,
+                destinationFolder: pending.folder
+            ))
         )
         try Task.checkCancellation()
 
         let isMac = result["os"]?.first == "Darwin"
         guard result["source"]?.first == "ok" else {
-            stage = .problem(DirectProblem(
-                title: "Couldn't Find the File on \(sourceName)",
-                message: "Looked for it at \(path). If that's the wrong folder for the share, change it in Machines → \(sourceName). Or copy it through this phone."
+            stage = .problem(problem(
+                title: "Couldn't Find \(item.isDirectory ? "the Folder" : "the File") on \(sourceName)",
+                message: "Looked for it at \(path). If that's the wrong folder for the share, change it in Machines → \(sourceName)."
+                    + (item.isDirectory ? "" : " Or copy it through this phone.")
                     + (isMac ? "\n\n" + Self.macDiskAccessHint : "")
             ))
             return
@@ -513,25 +562,40 @@ final class SendToCoordinator: ObservableObject {
 
         switch result["login"]?.first {
         case "ok":
-            try await launch(pending, from: source, shell: shell, path: path, destination: destination, isMac: isMac)
+            if result["inside"]?.first == "yes" {
+                stage = .problem(problem(
+                    title: "Can't Copy a Folder into Itself",
+                    message: "That folder is inside “\(item.name)”. Pick a folder somewhere else."
+                ))
+                return
+            }
+            if item.isDirectory, result["tar"]?.first == "missing" {
+                stage = .problem(problem(
+                    title: "\(sourceName) Can't Pack Up Folders",
+                    message: "The tar command isn't installed on \(sourceName), so it can't copy folders."
+                ))
+                return
+            }
+            let folderBytes = result["bytes"]?.first.flatMap { Int64($0) }
+            try await launch(pending, from: source, shell: shell, path: path, destination: destination, isMac: isMac, folderBytes: folderBytes)
         case "nossh":
-            stage = .problem(DirectProblem(
+            stage = .problem(problem(
                 title: "\(sourceName) Doesn't Have SSH",
-                message: "The ssh command isn't installed on \(sourceName), so it can't copy files itself. You can copy it through this phone."
+                message: "The ssh command isn't installed on \(sourceName), so it can't copy files itself." + phoneHint
             ))
         default:
             let detail = result["detail"]?.last { !$0.isEmpty } ?? ""
             if !afterSetUp, detail.localizedCaseInsensitiveContains("permission denied") {
-                stage = .problem(DirectProblem(
+                stage = .problem(problem(
                     title: "Copy Directly from \(sourceName)?",
                     message: "\(sourceName) can copy this straight to \(destinationName): faster, and it keeps going if you close the app. First it needs to be able to sign in there.\n\nSet Up makes a key on \(sourceName) (~/.ssh/unibrow_transfers_ed25519) and adds it to ~/.ssh/authorized_keys on \(destinationName). Remove that line to undo it.",
                     offersSetUp: true
                 ))
             } else {
-                stage = .problem(DirectProblem(
+                stage = .problem(problem(
                     title: afterSetUp ? "\(sourceName) Still Can't Sign In" : "\(sourceName) Can't Reach \(destinationName)",
                     message: (detail.isEmpty ? "" : "\(detail)\n\n")
-                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?"). You can copy it through this phone instead."
+                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?")." + phoneHint
                 ))
             }
         }
@@ -554,8 +618,18 @@ final class SendToCoordinator: ObservableObject {
         shell: SFTPSession,
         path: String,
         destination: DirectTransferScripts.Destination?,
-        isMac: Bool
+        isMac: Bool,
+        folderBytes: Int64?
     ) async throws {
+        let isFolder = item.isDirectory
+        guard DirectTransferScripts.isSafeName(pending.name) else {
+            throw DirectTransferError("“\(pending.name)” can't be used as a name there.")
+        }
+        guard !isFolder || folderBytes != nil else {
+            throw DirectTransferError("Couldn't work out the folder's size on \(source.machine.name).")
+        }
+        let totalBytes = isFolder ? folderBytes ?? 0 : item.size ?? 0
+
         let jobID = UUID().uuidString
         let started = try await shell.run(DirectTransferScripts.start(
             jobID: jobID,
@@ -563,7 +637,9 @@ final class SendToCoordinator: ObservableObject {
             destination: destination,
             destinationFolder: pending.folder,
             name: pending.name,
-            expectedSize: item.size
+            expectedSize: totalBytes,
+            isFolder: isFolder,
+            replace: pending.replace
         ))
         try Task.checkCancellation()
         guard started.contains("started") else {
@@ -572,7 +648,7 @@ final class SendToCoordinator: ObservableObject {
 
         let transfer = FileTransfer(
             fileName: pending.name,
-            totalBytes: item.size ?? 0,
+            totalBytes: totalBytes,
             destinationDescription: destinationDescription(pending),
             route: .direct(from: source.machine.name)
         )
@@ -594,14 +670,20 @@ final class SendToCoordinator: ObservableObject {
                 return .failed(message ?? "The copy stopped before it finished.")
             },
             progress: {
-                await receiver.fileSize(partial)
+                guard isFolder else { return await receiver.fileSize(partial) }
+                let output = try? await receiver.run(DirectTransferScripts.partialFolderSize(partialPath: partial))
+                return output.flatMap { DirectTransferScripts.fields($0)["bytes"]?.first }.flatMap { Int64($0) }
             },
             cancel: {
                 _ = try? await shell.run(DirectTransferScripts.cancel(jobID: jobID))
                 // The destination removes its partial file when the copy is cut
                 // off; this catches the case where it couldn't.
                 try? await Task.sleep(for: .seconds(1))
-                await receiver.removeIfPresent(partial)
+                if isFolder {
+                    _ = try? await receiver.run(DirectTransferScripts.removePartialFolder(partialPath: partial))
+                } else {
+                    await receiver.removeIfPresent(partial)
+                }
                 _ = try? await shell.run(DirectTransferScripts.cleanUp(jobID: jobID))
             },
             cleanUp: {
@@ -991,13 +1073,15 @@ private struct DirectProblemView: View {
                     .buttonStyle(.glassProminent)
                 }
 
-                Button(action: sendThroughPhone) {
-                    Text("Copy Through This Phone")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                if problem.offersPhone {
+                    Button(action: sendThroughPhone) {
+                        Text("Copy Through This Phone")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glass)
                 }
-                .buttonStyle(.glass)
             }
             .controlSize(.large)
             .padding(.horizontal, 20)
