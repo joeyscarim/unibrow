@@ -6,6 +6,8 @@ struct SMBDirectoryDestination: Hashable {
 }
 
 struct SMBDirectoryView: View {
+    static let galleryModeKey = "files_gallery_mode"
+
     @EnvironmentObject private var smbStore: SMBStore
     @Environment(\.appTheme) private var theme
     @Environment(\.filesRootPath) private var rootPath
@@ -23,7 +25,9 @@ struct SMBDirectoryView: View {
     @State private var sendItem: SMBItem?
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
-    @State private var isGallery = false
+    /// Gallery mode stays on once chosen: every folder with photos or videos
+    /// opens as a gallery until you switch back to Files.
+    @AppStorage(Self.galleryModeKey) private var galleryMode = false
     @AppStorage(FilesSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
     private let columns = Array(
@@ -60,10 +64,10 @@ struct SMBDirectoryView: View {
                             // Left: flips between the gallery and the normal file view.
                             isGallery
                                 ? .init(title: "Files", systemImage: "folder") {
-                                    withAnimation(.snappy) { isGallery = false }
+                                    withAnimation(.snappy) { galleryMode = false }
                                 }
                                 : .init(title: "Gallery", systemImage: "photo.on.rectangle") {
-                                    withAnimation(.snappy) { isGallery = true }
+                                    withAnimation(.snappy) { galleryMode = true }
                                 },
                             // Right: jump into the gallery and open the first photo.
                             .init(title: "Start", systemImage: "play.fill") {
@@ -369,6 +373,12 @@ struct SMBDirectoryView: View {
         }
     }
 
+    /// Showing the gallery: gallery mode is on and this folder has photos or
+    /// videos. Other folders show their files as usual.
+    private var isGallery: Bool {
+        galleryMode && showsGalleryButton
+    }
+
     private var galleryItems: [SMBItem] {
         MediaGalleryGrid.orderedMedia(in: directoryItems, store: smbStore)
     }
@@ -378,7 +388,7 @@ struct SMBDirectoryView: View {
     private func startGallery() {
         let media = galleryItems
         guard let first = media.first(where: { smbStore.isImageFile($0.name) }) ?? media.first else { return }
-        withAnimation(.snappy) { isGallery = true }
+        withAnimation(.snappy) { galleryMode = true }
         handleTap(on: first)
     }
 
