@@ -107,6 +107,11 @@ private struct RoadmapArea: Identifiable {
                 detail: "Shell sessions that survive flaky networks and switching between Wi-Fi and cellular.",
                 systemImage: "antenna.radiowaves.left.and.right"
             ),
+            RoadmapItem(
+                title: "Post-Quantum Key Exchange",
+                detail: "Use OpenSSH's ML-KEM key exchange when the machine supports it, so recorded traffic stays private even from future quantum computers. Falls back on its own for machines that don't.",
+                systemImage: "lock.rotation"
+            ),
         ]),
     ]
 }
