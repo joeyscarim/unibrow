@@ -39,8 +39,8 @@ struct AppIconOption: Identifiable {
 struct AppIconSection: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
     @State private var errorMessage: String?
-    /// One change at a time: starting another while iOS is still applying the
-    /// last one fails with "Resource temporarily unavailable".
+    /// One change at a time: a change finishes only once its iOS alert is
+    /// dismissed, and another started before then just waits behind it.
     @State private var isChanging = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
@@ -115,6 +115,13 @@ struct AppIconSection: View {
         let name = option.alternateIconName
         guard !isChanging, name != currentIconName, UIApplication.shared.supportsAlternateIcons else { return }
 
+        // Never ask iOS for an icon this build doesn't have: since iOS 26.1 a
+        // bad name can leave icon changes failing until the iPhone restarts.
+        if let name, !Self.bundledIconNames.contains(name) {
+            errorMessage = "The \(option.name) icon is missing from this build."
+            return
+        }
+
         errorMessage = nil
         isChanging = true
         Task {
@@ -122,26 +129,28 @@ struct AppIconSection: View {
                 isChanging = false
                 currentIconName = UIApplication.shared.alternateIconName
             }
-            // iOS sometimes reports it's busy (right after the app is installed
-            // or another icon change), so wait a moment and try again.
-            for attempt in 1...4 {
-                do {
-                    try await UIApplication.shared.setAlternateIconName(name)
-                    return
-                } catch where Self.isBusy(error) && attempt < 4 {
-                    try? await Task.sleep(for: .milliseconds(500 * attempt))
-                } catch {
-                    errorMessage = Self.isBusy(error)
-                        ? "iOS is busy changing the icon. Try again in a moment."
-                        : "Couldn't change the app icon: \(error.localizedDescription)"
-                    return
-                }
+            do {
+                // Finishes once you tap OK on iOS's "You have changed the icon" alert.
+                try await UIApplication.shared.setAlternateIconName(name)
+            } catch where Self.isStuck(error) {
+                errorMessage = "iOS stopped accepting icon changes. Restart your iPhone, then try again."
+            } catch {
+                errorMessage = "Couldn't change the app icon: \(error.localizedDescription)"
             }
         }
     }
 
-    /// "Resource temporarily unavailable" (EAGAIN), possibly wrapped.
-    private static func isBusy(_ error: Error) -> Bool {
+    /// The alternate icons this build includes (Info.plist `CFBundleAlternateIcons`).
+    private static let bundledIconNames: Set<String> = {
+        let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let alternates = icons?["CFBundleAlternateIcons"] as? [String: Any]
+        return Set(alternates.map { Array($0.keys) } ?? [])
+    }()
+
+    /// "Resource temporarily unavailable" (EAGAIN), possibly wrapped. On iOS 26.1
+    /// and later every icon change fails this way once iOS gets into a bad state,
+    /// until the device restarts.
+    private static func isStuck(_ error: Error) -> Bool {
         var current: NSError? = error as NSError
         while let error = current {
             if error.domain == NSPOSIXErrorDomain, error.code == Int(EAGAIN) { return true }
