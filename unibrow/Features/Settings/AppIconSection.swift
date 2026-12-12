@@ -38,6 +38,9 @@ struct AppIconOption: Identifiable {
 struct AppIconSection: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
     @State private var errorMessage: String?
+    /// One change at a time: starting another while iOS is still applying the
+    /// last one fails with "Resource temporarily unavailable".
+    @State private var isChanging = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
 
@@ -109,16 +112,40 @@ struct AppIconSection: View {
 
     private func select(_ option: AppIconOption) {
         let name = option.alternateIconName
-        guard name != currentIconName, UIApplication.shared.supportsAlternateIcons else { return }
+        guard !isChanging, name != currentIconName, UIApplication.shared.supportsAlternateIcons else { return }
 
         errorMessage = nil
+        isChanging = true
         Task {
-            do {
-                try await UIApplication.shared.setAlternateIconName(name)
+            defer {
+                isChanging = false
                 currentIconName = UIApplication.shared.alternateIconName
-            } catch {
-                errorMessage = "Couldn't change the app icon: \(error.localizedDescription)"
+            }
+            // iOS sometimes reports it's busy (right after the app is installed
+            // or another icon change), so wait a moment and try again.
+            for attempt in 1...4 {
+                do {
+                    try await UIApplication.shared.setAlternateIconName(name)
+                    return
+                } catch where Self.isBusy(error) && attempt < 4 {
+                    try? await Task.sleep(for: .milliseconds(500 * attempt))
+                } catch {
+                    errorMessage = Self.isBusy(error)
+                        ? "iOS is busy changing the icon. Try again in a moment."
+                        : "Couldn't change the app icon: \(error.localizedDescription)"
+                    return
+                }
             }
         }
+    }
+
+    /// "Resource temporarily unavailable" (EAGAIN), possibly wrapped.
+    private static func isBusy(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        while let error = current {
+            if error.domain == NSPOSIXErrorDomain, error.code == Int(EAGAIN) { return true }
+            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 }
