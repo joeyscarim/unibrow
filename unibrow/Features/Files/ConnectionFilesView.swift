@@ -13,6 +13,10 @@ struct ConnectionFilesView: View {
 
     @State private var showGrid = true
     @State private var phase: ConnectionPhase = .connecting
+    /// Where this place starts, kept from when it connected. Read live from the
+    /// store it would jump back to "/" on disconnect, while this screen is still
+    /// on its way out, and try to load a folder on a closed connection.
+    @State private var rootPath = "/"
     /// While connecting over SFTP, so a new host key can be shown for approval.
     @State private var connectingSession: SFTPSession?
 
@@ -40,7 +44,7 @@ struct ConnectionFilesView: View {
 
             case .connected:
                 SMBDirectoryView(
-                    path: smbStore.rootPath,
+                    path: rootPath,
                     title: title,
                     showGrid: $showGrid
                 )
@@ -53,7 +57,7 @@ struct ConnectionFilesView: View {
                     // Pushed folders don't always inherit this view's
                     // environment, so hand the breadcrumb its values directly.
                     .environment(\.filesRootTitle, title)
-                    .environment(\.filesRootPath, smbStore.rootPath)
+                    .environment(\.filesRootPath, rootPath)
                     .environment(\.filesNavigateToDepth, navigateToDepth)
                 }
 
@@ -70,7 +74,7 @@ struct ConnectionFilesView: View {
             }
         }
         .environment(\.filesRootTitle, title)
-        .environment(\.filesRootPath, smbStore.rootPath)
+        .environment(\.filesRootPath, rootPath)
         .background {
             if let connectingSession {
                 HostKeyPrompt(session: connectingSession)
@@ -83,6 +87,7 @@ struct ConnectionFilesView: View {
 
     private func connect() async {
         if smbStore.isActive(placeID: placeID) {
+            rootPath = smbStore.rootPath
             phase = .connected
             return
         }
@@ -101,6 +106,7 @@ struct ConnectionFilesView: View {
                 try await connectSFTP(startFolder: startFolder)
             }
             guard !Task.isCancelled else { return }
+            rootPath = smbStore.rootPath
             phase = .connected
         } catch {
             guard !Task.isCancelled else { return }

@@ -171,6 +171,8 @@ struct SMBDirectoryView: View {
             isContentReady = true
         } catch {
             guard !Task.isCancelled else { return }
+            // Only happens while leaving, after the place has disconnected.
+            if case SMBStoreError.notConnected = error { return }
             previewError = error.localizedDescription
             isContentReady = true
         }

@@ -16,7 +16,7 @@ enum SMBStoreError: LocalizedError {
         case .couldNotCreateClient:
             return "Could not create an SMB connection."
         case .notConnected:
-            return "Not connected to an SMB share."
+            return "Not connected to the server."
         case .thumbnailGenerationFailed:
             return "Could not generate a thumbnail for this file."
         }
