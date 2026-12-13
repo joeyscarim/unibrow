@@ -27,10 +27,10 @@ enum MachineListLayout: String, CaseIterable, Identifiable {
 }
 
 /// A tab's machines as a list or as tiles. A machine's actions (Edit, Delete)
-/// show when its row is swiped, or in a tile's context menu. `top` goes above
+/// show when its row is swiped, or in a tile's context menu. `below` goes under
 /// the machines (the Terminal tab's favorites): in the list it should be a
 /// `Section`; with tiles it's laid out as given.
-struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: View {
+struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: View {
     let layout: MachineListLayout
     let machines: [Machine]
     let item: (Machine) -> Item
@@ -38,8 +38,8 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
     /// Lets the list be reordered. Tiles can't be.
     let onMove: ((IndexSet, Int) -> Void)?
     let empty: () -> Empty
-    let top: () -> Top
-    /// A header over the machines, e.g. when something sits above them.
+    let below: () -> Below
+    /// A header over the machines, e.g. when something else is listed too.
     let machinesTitle: String?
 
     init(
@@ -50,7 +50,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
         @ViewBuilder empty: @escaping () -> Empty,
-        @ViewBuilder top: @escaping () -> Top
+        @ViewBuilder below: @escaping () -> Below
     ) {
         self.layout = layout
         self.machines = machines
@@ -59,7 +59,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
         self.item = item
         self.actions = actions
         self.empty = empty
-        self.top = top
+        self.below = below
     }
 
     var body: some View {
@@ -76,7 +76,6 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
             if machines.isEmpty {
                 empty()
             } else {
-                top()
                 Section {
                     ForEach(machines) { machine in
                         item(machine)
@@ -90,6 +89,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
                         Text(machinesTitle)
                     }
                 }
+                below()
             }
         }
         .listStyle(.insetGrouped)
@@ -98,8 +98,6 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
     private var tiles: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                top()
-
                 if let machinesTitle {
                     TileSectionHeader(title: machinesTitle)
                 }
@@ -116,6 +114,8 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
                             }
                     }
                 }
+
+                below()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -124,7 +124,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: Vie
     }
 }
 
-extension MachineCollection where Top == EmptyView {
+extension MachineCollection where Below == EmptyView {
     init(
         layout: MachineListLayout,
         machines: [Machine],

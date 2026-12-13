@@ -72,7 +72,7 @@ struct EditSnippetView: View {
                     Label("Favorite", systemImage: "star")
                 }
             } footer: {
-                Text("Favorites show at the top of the Terminal tab. Tapping one connects and runs it.")
+                Text("Favorites show in the Terminal tab, under your machines. Tapping one connects and runs it.")
             }
 
             if !snippetsStore.folders.isEmpty {

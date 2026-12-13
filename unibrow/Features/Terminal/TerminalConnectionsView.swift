@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Terminal tab: favorite snippets, then machines with SSH.
+/// The Terminal tab: machines with SSH, then favorite snippets.
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
@@ -52,7 +52,7 @@ struct TerminalConnectionsView: View {
                         editing = .add
                     }
                 }
-            } top: {
+            } below: {
                 favoritesSection
             }
             // All machines, not just these: the checks are shared with the other tabs.
@@ -141,6 +141,7 @@ struct TerminalConnectionsView: View {
                 }
             case .tiles:
                 TileSectionHeader(title: "Favorites")
+                    .padding(.top, 8)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                     ForEach(favorites) { snippet in
                         favoriteButton(snippet)
