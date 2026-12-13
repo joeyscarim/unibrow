@@ -270,11 +270,9 @@ struct MachineGroupTileHeader: View {
         } label: {
             HStack(spacing: 10) {
                 MachineGroupLabel(machine: machine, title: title, count: count)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                ExpandChevron(isExpanded: isExpanded)
             }
+            .foregroundStyle(Color.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(
@@ -285,6 +283,44 @@ struct MachineGroupTileHeader: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
+/// `MachineGroupLabel` as a list row that shows or hides the machine's rows
+/// below it. Its chevron points down and up, not right, so it doesn't look
+/// like a row that opens a new screen.
+struct MachineGroupDisclosureRow: View {
+    let machine: Machine?
+    let title: String
+    let count: Int
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                MachineGroupLabel(machine: machine, title: title, count: count)
+                ExpandChevron(isExpanded: isExpanded)
+            }
+            // Plain colors, not the button's tint.
+            .foregroundStyle(Color.primary)
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
+/// Down when closed, up when open.
+private struct ExpandChevron: View {
+    let isExpanded: Bool
+
+    var body: some View {
+        Image(systemName: "chevron.down")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            .accessibilityHidden(true)
     }
 }
 

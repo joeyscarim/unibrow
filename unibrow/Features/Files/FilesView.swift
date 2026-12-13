@@ -149,9 +149,16 @@ struct FilesView: View {
             case .list:
                 Section("Favorites") {
                     ForEach(groups, id: \.machine.id) { group in
-                        DisclosureGroup(isExpanded: isExpanded(group.machine)) {
+                        let expanded = isExpanded(group.machine)
+                        MachineGroupDisclosureRow(
+                            machine: group.machine,
+                            title: group.machine.name,
+                            count: group.favorites.count,
+                            isExpanded: expanded
+                        )
+                        if expanded.wrappedValue {
                             ForEach(group.favorites) { favorite in
-                                favoriteLink(favorite, machine: group.machine)
+                                favoriteLink(favorite, machine: group.machine, nested: true)
                                     .swipeActions(edge: .trailing) {
                                         // Just the icon: the name didn't fit beside the row.
                                         Button(role: .destructive) {
@@ -162,8 +169,6 @@ struct FilesView: View {
                                         .accessibilityLabel("Remove from Favorites")
                                     }
                             }
-                        } label: {
-                            MachineGroupLabel(machine: group.machine, title: group.machine.name, count: group.favorites.count)
                         }
                     }
                 }
@@ -200,9 +205,10 @@ struct FilesView: View {
     }
 
     /// Opens the favorite's place, then the folders down to it.
-    private func favoriteLink(_ favorite: FavoriteFolder, machine: Machine) -> some View {
+    private func favoriteLink(_ favorite: FavoriteFolder, machine: Machine, nested: Bool = false) -> some View {
         NavigationLink(value: FilesPlace(machineID: machine.id, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
             FavoriteFolderLabel(favorite: favorite, isTile: layout == .tiles)
+                .padding(.leading, nested ? 40 : 0)
         }
     }
 

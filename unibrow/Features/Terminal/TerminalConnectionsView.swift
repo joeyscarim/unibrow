@@ -172,15 +172,20 @@ struct TerminalConnectionsView: View {
             case .list:
                 Section("Quick Actions") {
                     ForEach(groups) { group in
-                        DisclosureGroup(isExpanded: isExpanded(group)) {
+                        let expanded = isExpanded(group)
+                        MachineGroupDisclosureRow(
+                            machine: group.machine,
+                            title: group.title,
+                            count: group.snippets.count,
+                            isExpanded: expanded
+                        )
+                        if expanded.wrappedValue {
                             ForEach(group.snippets) { snippet in
-                                quickActionButton(snippet)
+                                quickActionButton(snippet, nested: true)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         quickActionMenu(snippet, iconOnly: true)
                                     }
                             }
-                        } label: {
-                            MachineGroupLabel(machine: group.machine, title: group.title, count: group.snippets.count)
                         }
                     }
                 }
@@ -218,7 +223,7 @@ struct TerminalConnectionsView: View {
         ExpandedGroups.binding($expandedQuickActionGroups, id: group.id)
     }
 
-    private func quickActionButton(_ snippet: SSHSnippet) -> some View {
+    private func quickActionButton(_ snippet: SSHSnippet, nested: Bool = false) -> some View {
         Button {
             startQuickAction(snippet)
         } label: {
@@ -227,6 +232,7 @@ struct TerminalConnectionsView: View {
                 folder: snippetsStore.folder(withID: snippet.folderID),
                 isTile: layout == .tiles
             )
+            .padding(.leading, nested ? 40 : 0)
         }
     }
 
