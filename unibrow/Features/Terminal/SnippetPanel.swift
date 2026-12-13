@@ -184,6 +184,17 @@ struct SnippetPanel: View {
         }
     }
 
+    private func favoriteButton(for snippet: SSHSnippet) -> some View {
+        Button {
+            snippetsStore.setFavorite(snippet, !snippet.isFavorite)
+        } label: {
+            Label(
+                snippet.isFavorite ? "Unfavorite" : "Favorite",
+                systemImage: snippet.isFavorite ? "star.slash" : "star"
+            )
+        }
+    }
+
     private func snippetRow(_ snippet: SSHSnippet) -> some View {
         Button {
             actions.run(snippet)
@@ -211,6 +222,13 @@ struct SnippetPanel: View {
 
                 Spacer(minLength: 0)
 
+                if snippet.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.yellow)
+                        .accessibilityLabel("Favorite")
+                }
+
                 if !snippet.runImmediately {
                     Image(systemName: "character.cursor.ibeam")
                         .font(.footnote)
@@ -224,6 +242,10 @@ struct SnippetPanel: View {
         .buttonStyle(.plain)
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(theme.terminalForeground.opacity(0.12))
+        .swipeActions(edge: .leading) {
+            favoriteButton(for: snippet)
+                .tint(.yellow)
+        }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 snippetsStore.delete(snippet)
@@ -248,6 +270,7 @@ struct SnippetPanel: View {
             } label: {
                 Label("Edit", systemImage: "pencil")
             }
+            favoriteButton(for: snippet)
             moveMenu(for: snippet)
             Button(role: .destructive) {
                 snippetsStore.delete(snippet)

@@ -27,8 +27,10 @@ enum MachineListLayout: String, CaseIterable, Identifiable {
 }
 
 /// A tab's machines as a list or as tiles. A machine's actions (Edit, Delete)
-/// show when its row is swiped, or in a tile's context menu.
-struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
+/// show when its row is swiped, or in a tile's context menu. `top` goes above
+/// the machines (the Terminal tab's favorites): in the list it should be a
+/// `Section`; with tiles it's laid out as given.
+struct MachineCollection<Item: View, Actions: View, Empty: View, Top: View>: View {
     let layout: MachineListLayout
     let machines: [Machine]
     let item: (Machine) -> Item
@@ -36,21 +38,28 @@ struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
     /// Lets the list be reordered. Tiles can't be.
     let onMove: ((IndexSet, Int) -> Void)?
     let empty: () -> Empty
+    let top: () -> Top
+    /// A header over the machines, e.g. when something sits above them.
+    let machinesTitle: String?
 
     init(
         layout: MachineListLayout,
         machines: [Machine],
         onMove: ((IndexSet, Int) -> Void)? = nil,
+        machinesTitle: String? = nil,
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
-        @ViewBuilder empty: @escaping () -> Empty
+        @ViewBuilder empty: @escaping () -> Empty,
+        @ViewBuilder top: @escaping () -> Top
     ) {
         self.layout = layout
         self.machines = machines
         self.onMove = onMove
+        self.machinesTitle = machinesTitle
         self.item = item
         self.actions = actions
         self.empty = empty
+        self.top = top
     }
 
     var body: some View {
@@ -67,6 +76,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
             if machines.isEmpty {
                 empty()
             } else {
+                top()
                 Section {
                     ForEach(machines) { machine in
                         item(machine)
@@ -75,6 +85,10 @@ struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
                             }
                     }
                     .onMove(perform: onMove)
+                } header: {
+                    if let machinesTitle {
+                        Text(machinesTitle)
+                    }
                 }
             }
         }
@@ -83,22 +97,58 @@ struct MachineCollection<Item: View, Actions: View, Empty: View>: View {
 
     private var tiles: some View {
         ScrollView {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
-                spacing: 12
-            ) {
-                ForEach(machines) { machine in
-                    item(machine)
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            actions(machine)
-                        }
+            VStack(alignment: .leading, spacing: 12) {
+                top()
+
+                if let machinesTitle {
+                    TileSectionHeader(title: machinesTitle)
+                }
+
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                    spacing: 12
+                ) {
+                    ForEach(machines) { machine in
+                        item(machine)
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                actions(machine)
+                            }
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
         .background(Color(.systemGroupedBackground))
+    }
+}
+
+extension MachineCollection where Top == EmptyView {
+    init(
+        layout: MachineListLayout,
+        machines: [Machine],
+        onMove: ((IndexSet, Int) -> Void)? = nil,
+        @ViewBuilder item: @escaping (Machine) -> Item,
+        @ViewBuilder actions: @escaping (Machine) -> Actions,
+        @ViewBuilder empty: @escaping () -> Empty
+    ) {
+        self.init(layout: layout, machines: machines, onMove: onMove, item: item, actions: actions, empty: empty) {
+            EmptyView()
+        }
+    }
+}
+
+/// A section header for the tiles layout, styled like a list's.
+struct TileSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .padding(.top, 4)
     }
 }
 

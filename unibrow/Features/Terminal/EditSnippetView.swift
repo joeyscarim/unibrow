@@ -11,6 +11,7 @@ struct EditSnippetView: View {
     @State private var command: String
     @State private var runImmediately: Bool
     @State private var folderID: UUID?
+    @State private var isFavorite: Bool
 
     @FocusState private var focusedField: Field?
 
@@ -26,6 +27,7 @@ struct EditSnippetView: View {
         _command = State(initialValue: snippetToEdit?.command ?? "")
         _runImmediately = State(initialValue: snippetToEdit?.runImmediately ?? true)
         _folderID = State(initialValue: snippetToEdit?.folderID ?? folderID)
+        _isFavorite = State(initialValue: snippetToEdit?.isFavorite ?? false)
     }
 
     private var isEditing: Bool {
@@ -63,6 +65,14 @@ struct EditSnippetView: View {
                 Text(runImmediately
                      ? "Tapping the snippet types the command and presses Return."
                      : "Tapping the snippet types the command without pressing Return, so you can edit it first.")
+            }
+
+            Section {
+                Toggle(isOn: $isFavorite) {
+                    Label("Favorite", systemImage: "star")
+                }
+            } footer: {
+                Text("Favorites show at the top of the Terminal tab. Tapping one connects and runs it.")
             }
 
             if !snippetsStore.folders.isEmpty {
@@ -123,7 +133,8 @@ struct EditSnippetView: View {
             // Keep interior newlines for multi-line snippets; trim only the ends.
             command: trimmedCommand,
             runImmediately: runImmediately,
-            folderID: folderID
+            folderID: folderID,
+            isFavorite: isFavorite
         )
 
         if isEditing {

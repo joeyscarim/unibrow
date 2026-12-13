@@ -83,6 +83,17 @@ final class SSHSnippetsStore: ObservableObject {
         snippets.removeAll { $0.id == snippet.id }
     }
 
+    /// Snippets marked as favorites, for the Terminal tab.
+    var favorites: [SSHSnippet] {
+        snippets.filter(\.isFavorite)
+    }
+
+    func setFavorite(_ snippet: SSHSnippet, _ isFavorite: Bool) {
+        var changed = snippet
+        changed.isFavorite = isFavorite
+        update(changed)
+    }
+
     func move(_ snippet: SSHSnippet, to folderID: UUID?) {
         var moved = snippet
         moved.folderID = folderID

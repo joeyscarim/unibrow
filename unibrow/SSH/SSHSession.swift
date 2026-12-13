@@ -30,6 +30,11 @@ final class SSHSession: ObservableObject {
     }
 
     private var pendingOutput: [UInt8] = []
+    /// When output last arrived, to tell when the shell has settled at its prompt.
+    private var lastOutputAt: Date?
+    /// Input waiting for the shell to be ready (see `sendWhenReady`).
+    private var queuedInput: [[UInt8]] = []
+    private var queuedInputTask: Task<Void, Never>?
     private var columns = 80
     private var rows = 24
 
@@ -60,6 +65,7 @@ final class SSHSession: ObservableObject {
 
         state = .connecting
         pendingOutput.removeAll()
+        lastOutputAt = nil
 
         // Keystrokes go through one stream so they're written to the channel strictly in order.
         let (input, continuation) = AsyncStream<[UInt8]>.makeStream()
@@ -81,6 +87,9 @@ final class SSHSession: ObservableObject {
         // the shared connection stays up for anything else using it.
         sessionTask?.cancel()
         sessionTask = nil
+        queuedInputTask?.cancel()
+        queuedInputTask = nil
+        queuedInput.removeAll()
         stdin = nil
         lease?.release()
         lease = nil
@@ -94,6 +103,33 @@ final class SSHSession: ObservableObject {
 
     func send(_ bytes: [UInt8]) {
         inputContinuation?.yield(bytes)
+    }
+
+    /// Sends `bytes` once the shell is connected and has printed its prompt
+    /// (output has gone quiet), e.g. a favorite snippet run from the Terminal
+    /// tab. Right away if the session is already sitting at a prompt. Dropped
+    /// if the session closes first.
+    func sendWhenReady(_ bytes: [UInt8]) {
+        queuedInput.append(bytes)
+        guard queuedInputTask == nil else { return }
+        queuedInputTask = Task { [weak self] in
+            let start = Date()
+            while !Task.isCancelled {
+                guard let self else { return }
+                if case .closed = self.state { break }
+                if self.state == .connected {
+                    let quiet = self.lastOutputAt.map { Date().timeIntervalSince($0) > 0.4 } ?? false
+                    // Some shells print nothing at all; don't wait forever.
+                    if quiet || Date().timeIntervalSince(start) > 8 {
+                        self.queuedInput.forEach(self.send)
+                        break
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            self?.queuedInput.removeAll()
+            self?.queuedInputTask = nil
+        }
     }
 
     func resize(columns: Int, rows: Int) {
@@ -200,6 +236,7 @@ final class SSHSession: ObservableObject {
     }
 
     private func receive(_ bytes: [UInt8]) {
+        lastOutputAt = Date()
         if let onOutput {
             onOutput(bytes[...])
         } else {
