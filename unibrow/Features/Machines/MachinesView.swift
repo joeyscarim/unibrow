@@ -17,7 +17,8 @@ struct MachinesView: View {
             machines: machinesStore.machines,
             onMove: { source, destination in
                 machinesStore.move(fromOffsets: source, toOffset: destination)
-            }
+            },
+            machinesFooter: "The computers, servers and NAS you connect to. Files and Terminal list these same machines."
         ) { machine in
             Button {
                 editing = .edit(machine)

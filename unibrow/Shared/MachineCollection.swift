@@ -41,12 +41,15 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
     let below: () -> Below
     /// A header over the machines, e.g. when something else is listed too.
     let machinesTitle: String?
+    /// A note under the machines.
+    let machinesFooter: String?
 
     init(
         layout: MachineListLayout,
         machines: [Machine],
         onMove: ((IndexSet, Int) -> Void)? = nil,
         machinesTitle: String? = nil,
+        machinesFooter: String? = nil,
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
         @ViewBuilder empty: @escaping () -> Empty,
@@ -56,6 +59,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
         self.machines = machines
         self.onMove = onMove
         self.machinesTitle = machinesTitle
+        self.machinesFooter = machinesFooter
         self.item = item
         self.actions = actions
         self.empty = empty
@@ -88,6 +92,10 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
                     if let machinesTitle {
                         Text(machinesTitle)
                     }
+                } footer: {
+                    if let machinesFooter {
+                        Text(machinesFooter)
+                    }
                 }
                 below()
             }
@@ -115,6 +123,13 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
                     }
                 }
 
+                if let machinesFooter {
+                    Text(machinesFooter)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+
                 below()
             }
             .padding(.horizontal, 16)
@@ -130,11 +145,12 @@ extension MachineCollection where Below == EmptyView {
         machines: [Machine],
         onMove: ((IndexSet, Int) -> Void)? = nil,
         machinesTitle: String? = nil,
+        machinesFooter: String? = nil,
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
         @ViewBuilder empty: @escaping () -> Empty
     ) {
-        self.init(layout: layout, machines: machines, onMove: onMove, machinesTitle: machinesTitle, item: item, actions: actions, empty: empty) {
+        self.init(layout: layout, machines: machines, onMove: onMove, machinesTitle: machinesTitle, machinesFooter: machinesFooter, item: item, actions: actions, empty: empty) {
             EmptyView()
         }
     }

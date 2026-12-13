@@ -31,7 +31,7 @@ struct SMBDirectoryView: View {
     /// Gallery mode stays on once chosen: every folder with photos or videos
     /// opens as a gallery until you switch back to Files.
     @AppStorage(Self.galleryModeKey) private var galleryMode = false
-    @AppStorage(FilesSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
+    @AppStorage(FilesBrowsingSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
     private let columns = Array(
         repeating: GridItem(.flexible(minimum: 90, maximum: 120), spacing: 12, alignment: .top),

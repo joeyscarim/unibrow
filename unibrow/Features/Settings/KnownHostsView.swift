@@ -35,7 +35,7 @@ struct KnownHostsView: View {
                         }
                     }
                 } footer: {
-                    Text("Keys are saved per address, so a machine you've reached by name and by IP has one for each.")
+                    Text("The keys of machines you've trusted. SSH and SFTP check each machine against its key every time they connect. Keys are saved per address, so a machine you've reached by name and by IP has one for each.")
                 }
 
                 Section {

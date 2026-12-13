@@ -1,19 +1,15 @@
 import SwiftUI
 
-/// Settings → Files: browsing options and the thumbnail cache.
-struct FilesSettingsView: View {
+/// Settings → Files → Browsing: what folders show.
+struct FilesBrowsingSettingsView: View {
     static let showBreadcrumbsKey = "files_show_breadcrumbs"
 
     @EnvironmentObject private var smbStore: SMBStore
     @AppStorage(Self.showBreadcrumbsKey) private var showBreadcrumbs = true
 
-    @State private var showingClearThumbnailCacheConfirmation = false
-    @State private var thumbnailCacheSize = "—"
-    @State private var isClearingCache = false
-
     var body: some View {
         List {
-            Section("Browsing") {
+            Section {
                 Toggle(isOn: Binding(
                     get: { smbStore.hideHiddenFiles },
                     set: { smbStore.hideHiddenFiles = $0 }
@@ -24,9 +20,27 @@ struct FilesSettingsView: View {
                 Toggle(isOn: $showBreadcrumbs) {
                     Label("Show Breadcrumbs", systemImage: "chevron.forward.2")
                 }
+            } footer: {
+                Text("Hidden files are ones whose names start with a dot, and ones the server marks hidden. Breadcrumbs are the path bar at the top of a folder; tap a folder in it to go back there.")
             }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Browsing")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
 
-            Section("Storage") {
+/// Settings → Files → Storage: the thumbnail cache.
+struct FilesStorageSettingsView: View {
+    @EnvironmentObject private var smbStore: SMBStore
+
+    @State private var showingClearThumbnailCacheConfirmation = false
+    @State private var thumbnailCacheSize = "—"
+    @State private var isClearingCache = false
+
+    var body: some View {
+        List {
+            Section {
                 HStack {
                     Label("Thumbnail Cache", systemImage: "internaldrive")
                     Spacer()
@@ -44,10 +58,12 @@ struct FilesSettingsView: View {
                     Label("Clear Thumbnail Cache", systemImage: "trash")
                 }
                 .disabled(isClearingCache)
+            } footer: {
+                Text("Thumbnails of photos and videos are kept on this iPhone so folders open quickly. Clearing them is safe; they're made again as needed.")
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Files")
+        .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshCacheSize()

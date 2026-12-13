@@ -1,50 +1,5 @@
 import SwiftUI
 
-/// Settings → Terminal: links to Appearance and Known Hosts.
-struct TerminalSettingsView: View {
-    @State private var knownHostCount = SSHKnownHostsStore.count
-    private var preferences = StoredTerminalPreferences()
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    TerminalAppearanceSettingsView()
-                } label: {
-                    LabeledContent {
-                        Text("\(preferences.value.fontFamily.title) · \(preferences.value.fontSize) pt")
-                    } label: {
-                        Label("Appearance", systemImage: "textformat")
-                    }
-                }
-            } footer: {
-                Text("The font, cursor, bell and scrollback.")
-            }
-
-            Section {
-                NavigationLink {
-                    KnownHostsView()
-                } label: {
-                    LabeledContent {
-                        Text("\(knownHostCount)")
-                            .monospacedDigit()
-                    } label: {
-                        Label("Known Hosts", systemImage: "key")
-                    }
-                }
-            } footer: {
-                Text("The keys of machines you've trusted. SSH and SFTP check each machine against its key every time they connect.")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Terminal")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            knownHostCount = SSHKnownHostsStore.count
-        }
-    }
-}
-
 /// Settings → Terminal → Appearance: a live preview, then the font, cursor and
 /// behavior options. Open terminals pick up changes right away.
 struct TerminalAppearanceSettingsView: View {
@@ -182,8 +137,6 @@ private struct TerminalPreviewView: View {
 
 #Preview {
     NavigationStack {
-        TerminalSettingsView()
-            .environmentObject(SSHSnippetsStore())
-            .environmentObject(MachinesStore())
+        TerminalAppearanceSettingsView()
     }
 }

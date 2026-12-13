@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
+    @State private var knownHostCount = SSHKnownHostsStore.count
+    private var terminalPreferences = StoredTerminalPreferences()
 
     var body: some View {
         List {
@@ -17,17 +19,15 @@ struct SettingsView: View {
                         Label("Machines", systemImage: "externaldrive")
                     }
                 }
-            } footer: {
-                Text("Connected computers, servers, and NAS")
+
+                NavigationLink {
+                    BackupSettingsView()
+                } label: {
+                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
+                }
             }
 
-            Section("General") {
-                NavigationLink {
-                    FilesSettingsView()
-                } label: {
-                    Label("Files", systemImage: "folder")
-                }
-
+            Section("Files") {
                 NavigationLink {
                     VideoPlayerSettingsView()
                 } label: {
@@ -35,11 +35,19 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
-                    TerminalSettingsView()
+                    FilesBrowsingSettingsView()
                 } label: {
-                    Label("Terminal", systemImage: "apple.terminal")
+                    Label("Browsing", systemImage: "folder")
                 }
 
+                NavigationLink {
+                    FilesStorageSettingsView()
+                } label: {
+                    Label("Storage", systemImage: "internaldrive")
+                }
+            }
+
+            Section("Terminal") {
                 NavigationLink {
                     SnippetsSettingsView()
                 } label: {
@@ -52,9 +60,24 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
-                    BackupSettingsView()
+                    TerminalAppearanceSettingsView()
                 } label: {
-                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
+                    LabeledContent {
+                        Text("\(terminalPreferences.value.fontFamily.title) · \(terminalPreferences.value.fontSize) pt")
+                    } label: {
+                        Label("Appearance", systemImage: "textformat")
+                    }
+                }
+
+                NavigationLink {
+                    KnownHostsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(knownHostCount)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Known Hosts", systemImage: "key")
+                    }
                 }
             }
 
@@ -107,6 +130,9 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Settings")
+        .onAppear {
+            knownHostCount = SSHKnownHostsStore.count
+        }
     }
 
     /// The release stage shown after the version. The version itself has to be
