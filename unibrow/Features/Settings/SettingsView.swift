@@ -19,12 +19,6 @@ struct SettingsView: View {
                         Label("Machines", systemImage: "externaldrive")
                     }
                 }
-
-                NavigationLink {
-                    BackupSettingsView()
-                } label: {
-                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
-                }
             }
 
             Section("Files") {
@@ -81,9 +75,15 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Appearance") {
+            Section("General") {
                 ThemeSettingsRow()
                 AppIconSettingsRow()
+
+                NavigationLink {
+                    BackupSettingsView()
+                } label: {
+                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
+                }
             }
 
             Section("About") {
