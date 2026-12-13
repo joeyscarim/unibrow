@@ -57,7 +57,10 @@ struct SMBDirectoryView: View {
         }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if showBreadcrumbs {
+                    // Opaque, so files and photos scrolling up stop at the
+                    // bar instead of showing through it.
                     FilesBreadcrumbBar(path: path)
+                        .background(Color.black)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
