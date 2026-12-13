@@ -383,14 +383,6 @@ struct MachineFormView: View {
                     passwordField: .smbPassword
                 )
 
-                if sshEnabled, !trimmed(sshUsername).isEmpty,
-                   smbUsername != sshUsername || smbPassword != sshPassword {
-                    Button("Use the SSH Login") {
-                        smbUsername = sshUsername
-                        smbPassword = sshPassword
-                    }
-                }
-
                 Toggle("SMB3 Encryption", isOn: $useEncryption)
 
                 testButton(
