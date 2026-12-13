@@ -428,8 +428,8 @@ struct MachineFormView: View {
                 Text("Shares")
             } footer: {
                 Text(sshEnabled
-                     ? "A share is a folder the machine shares, like “Media” or your user folder. Each one is a place in Files. Its folder on the machine lets this machine copy files straight to others over SSH; it's found the first time if left empty."
-                     : "A share is a folder the machine shares, like “Media” or your user folder. Each one is a place in Files.")
+                     ? "Each share is a place in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else. Path is where the folder is on the machine's own disk, like /Volumes/Media, so Copy To can send files straight between machines. Leave it empty and it's looked up over SSH the first time you copy."
+                     : "Each share is a place in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else.")
             }
         }
     }
@@ -461,33 +461,44 @@ struct MachineFormView: View {
         }
     }
 
+    /// One share: its name on the machine, what Files calls it, and (with
+    /// SSH) where it is on the machine's disk. Each is labeled, like the login
+    /// rows; there are no lines between them, so the list's lines mark where
+    /// one share ends and the next begins.
     private func shareRow(_ share: Binding<ShareDraft>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            TextField("Share name", text: share.name)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .share(share.wrappedValue.id))
-            TextField("Label (optional)", text: share.label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .shareLabel(share.wrappedValue.id))
+        let id = share.wrappedValue.id
+        let name = share.wrappedValue.name.trimmingCharacters(in: .whitespaces)
+        return VStack(spacing: 14) {
+            LabeledContent("Share Name") {
+                TextField("Required", text: share.name)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .share(id))
+            }
+            LabeledContent("Show As") {
+                TextField(name.isEmpty ? "Optional" : name, text: share.label)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .shareLabel(id))
+            }
             // Where the share is on disk, so this machine can send its files
             // straight to another one over SSH.
             if sshEnabled {
-                TextField("Folder on the machine (found automatically)", text: Binding(
-                    get: { share.wrappedValue.localPath ?? "" },
-                    set: { share.wrappedValue.localPath = $0.isEmpty ? nil : $0 }
-                ))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .shareFolder(share.wrappedValue.id))
+                LabeledContent("Path") {
+                    TextField("Looked up over SSH", text: Binding(
+                        get: { share.wrappedValue.localPath ?? "" },
+                        set: { share.wrappedValue.localPath = $0.isEmpty ? nil : $0 }
+                    ))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .shareFolder(id))
+                }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
     }
 
     private func testButton(isTesting: Bool, canTest: Bool, result: TestResult?, action: @escaping () -> Void) -> some View {
