@@ -24,7 +24,6 @@ struct MeetBrowskiView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Browski has one big eye, one magnificent brow, and one job: helping you see all your files, wherever they live.")
                     Text("He peeks into the folders your Mac, PC or NAS shares, and over SSH into your servers, so every machine's files are in one place, a tap away.")
-                    Text("Photos and videos get his full attention. Flip a folder into the gallery to swipe through it, or play a video right from the folder it's in.")
                     Text("When files need to move, he carries them: Copy To sends them between your machines, straight from one to the other when it can.")
                     Text("And when you'd rather type than tap, he holds the terminal door open too.")
                 }
