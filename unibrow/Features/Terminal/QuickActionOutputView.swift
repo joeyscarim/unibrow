@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 
 /// The sheet a quick action runs in: what it prints, in the terminal's colors,
-/// and how it ended. Closing the sheet stops a command that's still running.
+/// and how it ended. Closing the sheet stops a command that's still running
+/// and lets go of the connection.
 struct QuickActionOutputView: View {
     @ObservedObject var run: QuickActionRun
+    /// Opens the machine's terminal, on the connection the run used.
+    var openTerminal: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
-    @State private var task: Task<Void, Never>?
     @State private var copied = false
 
     var body: some View {
@@ -25,7 +27,7 @@ struct QuickActionOutputView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { start() }
-        .onDisappear { task?.cancel() }
+        .onDisappear { run.close() }
     }
 
     // MARK: - Output
@@ -74,6 +76,17 @@ struct QuickActionOutputView: View {
                 .font(.footnote.weight(.medium))
                 .lineLimit(2)
             Spacer(minLength: 0)
+            if let openTerminal {
+                Button {
+                    openTerminal()
+                } label: {
+                    Label("Open in Terminal", systemImage: "apple.terminal")
+                        .font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -144,7 +157,7 @@ struct QuickActionOutputView: View {
 
             if run.isRunning {
                 Button {
-                    task?.cancel()
+                    run.stop()
                 } label: {
                     Image(systemName: "stop.fill")
                 }
@@ -161,9 +174,7 @@ struct QuickActionOutputView: View {
     }
 
     private func start() {
-        task?.cancel()
         copied = false
-        let run = run
-        task = Task { await run.execute() }
+        run.start()
     }
 }

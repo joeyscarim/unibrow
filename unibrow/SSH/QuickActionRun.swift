@@ -6,7 +6,8 @@ import NIOCore
 /// One run of a quick action: a snippet run on a machine without a terminal,
 /// collecting what it prints. It uses the machine's shared SSH connection and
 /// runs the command in the user's login shell, so PATH and the rest match a
-/// terminal. Stopping it (or closing its sheet) closes the command's channel.
+/// terminal. The connection stays open until `close()` (the sheet closing), so
+/// Run Again and Open in Terminal don't have to reconnect.
 @MainActor
 final class QuickActionRun: ObservableObject, Identifiable {
     enum State: Equatable {
@@ -23,6 +24,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
     let id = UUID()
     let snippet: SSHSnippet
     let machineName: String
+    let connection: SavedSSHConnection
 
     @Published private(set) var state: State = .connecting
     @Published private(set) var output = ""
@@ -30,13 +32,16 @@ final class QuickActionRun: ObservableObject, Identifiable {
     @Published private(set) var isTruncated = false
     @Published private(set) var pendingHostKey: SSHHostKeyChallenge?
 
-    private let connection: SavedSSHConnection
     private let password: String
     private let pool: SSHConnectionPool
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
+    private var task: Task<Void, Never>?
     /// The current `execute` call. An older one that's still winding down
-    /// (stopped for Run Again) leaves the state and output alone.
+    /// (stopped, or replaced by Run Again) leaves the state and output alone.
     private var currentToken: UUID?
+    /// The last run's connection, kept until `close()`.
+    private var heldLease: SSHLease?
+    private var isClosed = false
 
     init(snippet: SSHSnippet, machineName: String, connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
         self.snippet = snippet
@@ -50,8 +55,35 @@ final class QuickActionRun: ObservableObject, Identifiable {
         state == .connecting || state == .running
     }
 
-    /// Runs the command and waits for it to end. Cancelling the calling task stops it.
-    func execute() async {
+    /// Runs the command (again), stopping one that's still running.
+    func start() {
+        guard !isClosed else { return }
+        task?.cancel()
+        task = Task { await execute() }
+    }
+
+    /// Stops waiting for the command. Its channel closes, which ends a command
+    /// that's printing; one that prints nothing (like `sleep`) runs on until it
+    /// finishes by itself.
+    func stop() {
+        task?.cancel()
+        task = nil
+        currentToken = nil
+        if isRunning {
+            state = .stopped
+        }
+        resolveHostKey(trusted: false)
+    }
+
+    /// Stops the command and lets go of the connection.
+    func close() {
+        isClosed = true
+        stop()
+        heldLease?.release()
+        heldLease = nil
+    }
+
+    private func execute() async {
         let token = UUID()
         currentToken = token
         func isCurrent() -> Bool { currentToken == token }
@@ -66,6 +98,8 @@ final class QuickActionRun: ObservableObject, Identifiable {
         while true {
             var lease: SSHLease?
             var receivedAny = false
+            // Set once the command's output ends: 0, or the code it failed with.
+            var exitCode: Int?
             do {
                 let acquired = try await pool.acquire(connection, password: password, purpose: .quickAction) { [weak self] challenge in
                     await self?.askToTrust(challenge) ?? false
@@ -73,34 +107,43 @@ final class QuickActionRun: ObservableObject, Identifiable {
                 lease = acquired
                 // Stopped while connecting.
                 if Task.isCancelled {
-                    acquired.release()
+                    keep(acquired)
                     set(.stopped)
                     return
                 }
                 set(.running)
                 try await acquired.client.withExec(command) { inbound, _ in
-                    for try await chunk in inbound {
-                        receivedAny = true
-                        guard isCurrent() else { continue }
-                        switch chunk {
-                        case .stdout(let buffer), .stderr(let buffer):
-                            append(String(buffer: buffer))
+                    do {
+                        for try await chunk in inbound {
+                            receivedAny = true
+                            guard isCurrent() else { continue }
+                            switch chunk {
+                            case .stdout(let buffer), .stderr(let buffer):
+                                append(String(buffer: buffer))
+                            }
                         }
+                        exitCode = 0
+                    } catch let failure as SSHClient.CommandFailed {
+                        exitCode = failure.exitCode
                     }
                 }
-                acquired.release()
-                set(Task.isCancelled ? .stopped : .finished(exitCode: 0))
-                return
-            } catch let failure as SSHClient.CommandFailed {
-                lease?.release()
-                set(Task.isCancelled ? .stopped : .finished(exitCode: failure.exitCode))
+                keep(acquired)
+                set(Task.isCancelled ? .stopped : .finished(exitCode: exitCode ?? 0))
                 return
             } catch {
-                lease?.release()
                 if Task.isCancelled {
+                    if let lease { keep(lease) }
                     set(.stopped)
                     return
                 }
+                // The command ran to the end, but closing its channel failed:
+                // the server had closed it already, which Citadel reports as an error.
+                if let exitCode {
+                    if let lease { keep(lease) }
+                    set(.finished(exitCode: exitCode))
+                    return
+                }
+                lease?.release()
                 // The shared connection died unnoticed (e.g. after a network
                 // change): try once more on a new one.
                 if !retried, !receivedAny, let lease, !lease.client.isConnected {
@@ -112,6 +155,18 @@ final class QuickActionRun: ObservableObject, Identifiable {
                 return
             }
         }
+    }
+
+    /// Holds on to the run's connection until `close()`, letting go of the previous one.
+    private func keep(_ lease: SSHLease) {
+        guard !isClosed, lease.client.isConnected else {
+            lease.release()
+            return
+        }
+        if heldLease !== lease {
+            heldLease?.release()
+        }
+        heldLease = lease
     }
 
     // MARK: - Output

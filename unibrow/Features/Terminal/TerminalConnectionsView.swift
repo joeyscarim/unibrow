@@ -99,7 +99,9 @@ struct TerminalConnectionsView: View {
                 }
             }
             .sheet(item: $quickActionRun) { run in
-                QuickActionOutputView(run: run)
+                QuickActionOutputView(run: run) {
+                    openTerminal(for: run)
+                }
             }
             .sheet(item: $snippetToEdit) { snippet in
                 NavigationStack {
@@ -226,6 +228,16 @@ struct TerminalConnectionsView: View {
             password: password,
             pool: sshPool
         )
+    }
+
+    /// Closes the output sheet and opens the machine's terminal, which picks up
+    /// the connection the run was holding.
+    private func openTerminal(for run: QuickActionRun) {
+        let connection = run.connection
+        quickActionRun = nil
+        if navigationPath.last?.id != connection.id {
+            navigationPath = [connection]
+        }
     }
 
     // MARK: - Machines
