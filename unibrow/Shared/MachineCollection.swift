@@ -28,7 +28,7 @@ enum MachineListLayout: String, CaseIterable, Identifiable {
 
 /// A tab's machines as a list or as tiles. A machine's actions (Edit, Delete)
 /// show when its row is swiped, or in a tile's context menu. `below` goes under
-/// the machines (the Terminal tab's favorites): in the list it should be a
+/// the machines (the Terminal tab's quick actions): in the list it should be a
 /// `Section`; with tiles it's laid out as given.
 struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: View {
     let layout: MachineListLayout

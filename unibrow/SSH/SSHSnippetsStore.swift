@@ -83,14 +83,14 @@ final class SSHSnippetsStore: ObservableObject {
         snippets.removeAll { $0.id == snippet.id }
     }
 
-    /// Snippets marked as favorites, for the Terminal tab.
-    var favorites: [SSHSnippet] {
-        snippets.filter(\.isFavorite)
+    /// Snippets marked as quick actions, for the Terminal tab.
+    var quickActions: [SSHSnippet] {
+        snippets.filter(\.isQuickAction)
     }
 
-    func setFavorite(_ snippet: SSHSnippet, _ isFavorite: Bool) {
+    func setQuickAction(_ snippet: SSHSnippet, _ isQuickAction: Bool) {
         var changed = snippet
-        changed.isFavorite = isFavorite
+        changed.isQuickAction = isQuickAction
         update(changed)
     }
 

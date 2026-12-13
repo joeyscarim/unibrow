@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The Terminal tab: machines with SSH, then favorite snippets.
+/// The Terminal tab: machines with SSH, then quick actions (snippets that run
+/// with one tap and show what they printed).
 struct TerminalConnectionsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
@@ -11,9 +12,11 @@ struct TerminalConnectionsView: View {
     @State private var navigationPath: [SavedSSHConnection] = []
     @State private var editing: MachineSheet?
     @AppStorage(MachineListLayout.terminalStorageKey) private var layout = MachineListLayout.list
-    /// A favorite that can run on any machine, waiting for one to be picked.
-    @State private var favoriteToRun: SSHSnippet?
+    /// A quick action that can run on any machine, waiting for one to be picked.
+    @State private var quickActionToRun: SSHSnippet?
     @State private var snippetToEdit: SSHSnippet?
+    /// The quick action running (or finished) in the output sheet.
+    @State private var quickActionRun: QuickActionRun?
 
     /// The machine's terminal theme, or the app's if it doesn't have one.
     private func terminalTheme(forMachineID id: UUID) -> AppTheme {
@@ -29,7 +32,7 @@ struct TerminalConnectionsView: View {
             MachineCollection(
                 layout: layout,
                 machines: machines,
-                machinesTitle: snippetsStore.favorites.isEmpty ? nil : "Machines"
+                machinesTitle: snippetsStore.quickActions.isEmpty ? nil : "Machines"
             ) { machine in
                 if let connection = machine.sshConnection {
                     NavigationLink(value: connection) {
@@ -53,7 +56,7 @@ struct TerminalConnectionsView: View {
                     }
                 }
             } below: {
-                favoritesSection
+                quickActionsSection
             }
             // All machines, not just these: the checks are shared with the other tabs.
             .refreshable {
@@ -95,19 +98,22 @@ struct TerminalConnectionsView: View {
                     }
                 }
             }
+            .sheet(item: $quickActionRun) { run in
+                QuickActionOutputView(run: run)
+            }
             .sheet(item: $snippetToEdit) { snippet in
                 NavigationStack {
                     EditSnippetView(snippetToEdit: snippet)
                 }
             }
             .confirmationDialog(
-                "Run “\(favoriteToRun?.displayName ?? "")” On",
+                "Run “\(quickActionToRun?.displayName ?? "")” On",
                 isPresented: Binding(
-                    get: { favoriteToRun != nil },
-                    set: { if !$0 { favoriteToRun = nil } }
+                    get: { quickActionToRun != nil },
+                    set: { if !$0 { quickActionToRun = nil } }
                 ),
                 titleVisibility: .visible,
-                presenting: favoriteToRun
+                presenting: quickActionToRun
             ) { snippet in
                 ForEach(machines) { machine in
                     Button(machine.name) {
@@ -122,42 +128,42 @@ struct TerminalConnectionsView: View {
         }
     }
 
-    // MARK: - Favorites
+    // MARK: - Quick actions
 
-    /// Favorite snippets: a section in the list, a grid of small tiles otherwise.
+    /// Quick actions: a section in the list, a grid of small tiles otherwise.
     @ViewBuilder
-    private var favoritesSection: some View {
-        let favorites = snippetsStore.favorites
-        if !favorites.isEmpty {
+    private var quickActionsSection: some View {
+        let quickActions = snippetsStore.quickActions
+        if !quickActions.isEmpty {
             switch layout {
             case .list:
-                Section("Favorites") {
-                    ForEach(favorites) { snippet in
-                        favoriteButton(snippet)
+                Section("Quick Actions") {
+                    ForEach(quickActions) { snippet in
+                        quickActionButton(snippet)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                favoriteActions(snippet)
+                                quickActionMenu(snippet)
                             }
                     }
                 }
             case .tiles:
-                TileSectionHeader(title: "Favorites")
+                TileSectionHeader(title: "Quick Actions")
                     .padding(.top, 8)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(favorites) { snippet in
-                        favoriteButton(snippet)
+                    ForEach(quickActions) { snippet in
+                        quickActionButton(snippet)
                             .buttonStyle(.plain)
-                            .contextMenu { favoriteActions(snippet) }
+                            .contextMenu { quickActionMenu(snippet) }
                     }
                 }
             }
         }
     }
 
-    private func favoriteButton(_ snippet: SSHSnippet) -> some View {
+    private func quickActionButton(_ snippet: SSHSnippet) -> some View {
         Button {
-            runFavorite(snippet)
+            startQuickAction(snippet)
         } label: {
-            FavoriteSnippetLabel(
+            QuickActionLabel(
                 snippet: snippet,
                 machineName: machine(for: snippet)?.name,
                 isTile: layout == .tiles
@@ -166,49 +172,60 @@ struct TerminalConnectionsView: View {
     }
 
     @ViewBuilder
-    private func favoriteActions(_ snippet: SSHSnippet) -> some View {
+    private func quickActionMenu(_ snippet: SSHSnippet) -> some View {
         Button {
             snippetToEdit = snippet
         } label: {
             Label("Edit", systemImage: "pencil")
         }
         Button {
-            snippetsStore.setFavorite(snippet, false)
+            snippetsStore.setQuickAction(snippet, false)
         } label: {
-            Label("Unfavorite", systemImage: "star.slash")
+            Label("Remove Quick Action", systemImage: "bolt.slash")
         }
-        .tint(.yellow)
+        .tint(.orange)
     }
 
-    /// The machine a favorite always runs on: its folder's machine, when the
-    /// folder is for one machine and that machine is in this tab.
+    /// The machine a quick action always runs on: its folder's machine, when
+    /// the folder is for one machine and that machine is in this tab.
     private func machine(for snippet: SSHSnippet) -> Machine? {
         guard let id = snippetsStore.folder(withID: snippet.folderID)?.machineID else { return nil }
         return machines.first { $0.id == id }
     }
 
-    /// Runs on the favorite's own machine, or the only machine, or asks which.
-    private func runFavorite(_ snippet: SSHSnippet) {
+    /// Runs on the quick action's own machine, or the only machine, or asks which.
+    private func startQuickAction(_ snippet: SSHSnippet) {
         if let machine = machine(for: snippet) {
             run(snippet, on: machine)
         } else if machines.count == 1, let only = machines.first {
             run(snippet, on: only)
         } else {
-            favoriteToRun = snippet
+            quickActionToRun = snippet
         }
     }
 
-    /// Opens the machine's terminal (connecting if needed) and runs the snippet
-    /// once the shell is at its prompt.
+    /// Runs it and shows the output in a sheet. A type-only snippet opens the
+    /// machine's terminal instead and types it at the prompt, to be finished by hand.
     private func run(_ snippet: SSHSnippet, on machine: Machine) {
         guard let connection = machine.sshConnection else { return }
-        let session = sessionRegistry.session(for: connection, pool: sshPool) {
-            machinesStore.password(forMachineID: connection.id, kind: .ssh)
+        let password = machinesStore.password(forMachineID: connection.id, kind: .ssh)
+
+        guard snippet.runImmediately else {
+            let session = sessionRegistry.session(for: connection, pool: sshPool) { password }
+            session.sendWhenReady(snippet.terminalBytes)
+            if navigationPath.last?.id != connection.id {
+                navigationPath = [connection]
+            }
+            return
         }
-        session.sendWhenReady(snippet.terminalBytes)
-        if navigationPath.last?.id != connection.id {
-            navigationPath = [connection]
-        }
+
+        quickActionRun = QuickActionRun(
+            snippet: snippet,
+            machineName: machine.name,
+            connection: connection,
+            password: password,
+            pool: sshPool
+        )
     }
 
     // MARK: - Machines
@@ -231,9 +248,9 @@ struct TerminalConnectionsView: View {
     }
 }
 
-/// A favorite snippet in the Terminal tab: its name, its command, and the
+/// A quick action in the Terminal tab: its name, its command, and the
 /// machine it runs on (or that it asks).
-private struct FavoriteSnippetLabel: View {
+private struct QuickActionLabel: View {
     let snippet: SSHSnippet
     /// Nil when it can run on any machine.
     let machineName: String?
@@ -270,11 +287,11 @@ private struct FavoriteSnippetLabel: View {
     }
 
     private var icon: some View {
-        Image(systemName: snippet.runImmediately ? "play.fill" : "character.cursor.ibeam")
+        Image(systemName: snippet.runImmediately ? "bolt.fill" : "character.cursor.ibeam")
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 34, height: 34)
-            .background(Color.yellow.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .accessibilityHidden(true)
     }
 

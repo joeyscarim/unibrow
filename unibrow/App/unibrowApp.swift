@@ -10,7 +10,7 @@ struct unibrowApp: App {
     @StateObject private var smbStore = SMBStore()
     @StateObject private var machinesStore: MachinesStore
     @StateObject private var sshSnippetsStore = SSHSnippetsStore()
-    /// One SSH connection per machine, shared by Terminal, Files and Send To.
+    /// One SSH connection per machine, shared by Terminal, Files, Send To and quick actions.
     @StateObject private var sshPool = SSHConnectionPool()
     /// Which machines' services answer, shown in Files, Terminal and Machines.
     @StateObject private var machineStatus = MachineStatusStore()

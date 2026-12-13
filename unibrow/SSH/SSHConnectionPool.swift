@@ -19,6 +19,7 @@ final class SSHConnectionPool: ObservableObject {
         case terminal = "Terminal"
         case files = "Files"
         case sendTo = "Copy To"
+        case quickAction = "Quick Actions"
     }
 
     /// How long a connection stays open with no users.

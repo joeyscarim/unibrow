@@ -180,13 +180,13 @@ struct SnippetsSettingsView: View {
         }
     }
 
-    private func favoriteButton(for snippet: SSHSnippet) -> some View {
+    private func quickActionButton(for snippet: SSHSnippet) -> some View {
         Button {
-            snippetsStore.setFavorite(snippet, !snippet.isFavorite)
+            snippetsStore.setQuickAction(snippet, !snippet.isQuickAction)
         } label: {
             Label(
-                snippet.isFavorite ? "Unfavorite" : "Favorite",
-                systemImage: snippet.isFavorite ? "star.slash" : "star"
+                snippet.isQuickAction ? "Remove Quick Action" : "Make Quick Action",
+                systemImage: snippet.isQuickAction ? "bolt.slash" : "bolt"
             )
         }
     }
@@ -212,11 +212,11 @@ struct SnippetsSettingsView: View {
 
                 Spacer(minLength: 0)
 
-                if snippet.isFavorite {
-                    Image(systemName: "star.fill")
+                if snippet.isQuickAction {
+                    Image(systemName: "bolt.fill")
                         .font(.footnote)
-                        .foregroundStyle(.yellow)
-                        .accessibilityLabel("Favorite")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Quick action")
                 }
 
                 if !snippet.runImmediately {
@@ -229,8 +229,8 @@ struct SnippetsSettingsView: View {
             .contentShape(Rectangle())
         }
         .swipeActions(edge: .leading) {
-            favoriteButton(for: snippet)
-                .tint(.yellow)
+            quickActionButton(for: snippet)
+                .tint(.orange)
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
@@ -245,7 +245,7 @@ struct SnippetsSettingsView: View {
             } label: {
                 Label("Edit", systemImage: "pencil")
             }
-            favoriteButton(for: snippet)
+            quickActionButton(for: snippet)
             moveMenu(for: snippet)
             Button(role: .destructive) {
                 snippetsStore.delete(snippet)

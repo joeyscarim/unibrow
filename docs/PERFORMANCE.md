@@ -39,7 +39,7 @@ The app has a plain-language version of this page at Settings → Docs → Perfo
 
 ## SSH
 
-- **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP and Copy To, each on its own channel. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
+- **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP, Copy To and quick actions, each on its own channel. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
 - **SFTP reads** (`SFTPFileSystem`) are split into 64 KB pieces with 8 in flight per read (512 KB). Up to 16 recently read files stay open so block-by-block video reads don't reopen the file.
 - **Terminal resize** is debounced by 0.12 s, so a burst of layout changes (keyboard animating) becomes one resize and one prompt redraw.
 

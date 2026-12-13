@@ -11,7 +11,7 @@ struct EditSnippetView: View {
     @State private var command: String
     @State private var runImmediately: Bool
     @State private var folderID: UUID?
-    @State private var isFavorite: Bool
+    @State private var isQuickAction: Bool
 
     @FocusState private var focusedField: Field?
 
@@ -27,7 +27,7 @@ struct EditSnippetView: View {
         _command = State(initialValue: snippetToEdit?.command ?? "")
         _runImmediately = State(initialValue: snippetToEdit?.runImmediately ?? true)
         _folderID = State(initialValue: snippetToEdit?.folderID ?? folderID)
-        _isFavorite = State(initialValue: snippetToEdit?.isFavorite ?? false)
+        _isQuickAction = State(initialValue: snippetToEdit?.isQuickAction ?? false)
     }
 
     private var isEditing: Bool {
@@ -68,11 +68,13 @@ struct EditSnippetView: View {
             }
 
             Section {
-                Toggle(isOn: $isFavorite) {
-                    Label("Favorite", systemImage: "star")
+                Toggle(isOn: $isQuickAction) {
+                    Label("Quick Action", systemImage: "bolt")
                 }
             } footer: {
-                Text("Favorites show in the Terminal tab, under your machines. Tapping one connects and runs it.")
+                Text(runImmediately
+                     ? "Quick actions show in the Terminal tab, under your machines. Tapping one runs it and shows what it printed."
+                     : "Quick actions show in the Terminal tab, under your machines. With Run Immediately off, tapping one opens the terminal and types it.")
             }
 
             if !snippetsStore.folders.isEmpty {
@@ -134,7 +136,7 @@ struct EditSnippetView: View {
             command: trimmedCommand,
             runImmediately: runImmediately,
             folderID: folderID,
-            isFavorite: isFavorite
+            isQuickAction: isQuickAction
         )
 
         if isEditing {

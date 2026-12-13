@@ -106,7 +106,7 @@ final class SSHSession: ObservableObject {
     }
 
     /// Sends `bytes` once the shell is connected and has printed its prompt
-    /// (output has gone quiet), e.g. a favorite snippet run from the Terminal
+    /// (output has gone quiet), e.g. a type-only quick action from the Terminal
     /// tab. Right away if the session is already sitting at a prompt. Dropped
     /// if the session closes first.
     func sendWhenReady(_ bytes: [UInt8]) {

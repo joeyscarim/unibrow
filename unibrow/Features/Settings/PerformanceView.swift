@@ -73,7 +73,7 @@ struct PerformanceView: View {
             Section("SSH") {
                 DocRow(
                     title: "One Login per Machine",
-                    detail: "Terminal, Files over SFTP and Copy To share one connection to each machine. It stays open for 20 seconds after you're done, so going back and opening it again doesn't sign in again.",
+                    detail: "Terminal, Files over SFTP, Copy To and quick actions share one connection to each machine. It stays open for 20 seconds after you're done, so going back and opening it again doesn't sign in again.",
                     systemImage: "apple.terminal"
                 )
                 DocRow(

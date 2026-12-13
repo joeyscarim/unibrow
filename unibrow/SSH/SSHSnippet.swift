@@ -11,9 +11,9 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
     /// The folder this snippet lives in, or nil for the top level. Where it
     /// shows is up to the folder; top-level snippets show on every machine.
     var folderID: UUID?
-    /// Shown in the Favorites section of the Terminal tab, where tapping it
-    /// connects to the machine and runs it.
-    var isFavorite: Bool
+    /// Shown under Quick Actions in the Terminal tab, where tapping it runs
+    /// it on the machine and shows what it printed.
+    var isQuickAction: Bool
 
     init(
         id: UUID = UUID(),
@@ -21,21 +21,26 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
         command: String,
         runImmediately: Bool = true,
         folderID: UUID? = nil,
-        isFavorite: Bool = false
+        isQuickAction: Bool = false
     ) {
         self.id = id
         self.name = name
         self.command = command
         self.runImmediately = runImmediately
         self.folderID = folderID
-        self.isFavorite = isFavorite
+        self.isQuickAction = isQuickAction
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, command, runImmediately, folderID, isFavorite
+        case id, name, command, runImmediately, folderID, isQuickAction
     }
 
-    /// Snippets saved (or backed up) before favorites existed decode as not favorites.
+    /// Quick actions were briefly called favorites.
+    private enum LegacyKeys: String, CodingKey {
+        case isFavorite
+    }
+
+    /// Snippets saved (or backed up) before quick actions existed decode as not quick actions.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -43,7 +48,10 @@ struct SSHSnippet: Identifiable, Codable, Equatable, Hashable {
         command = try container.decode(String.self, forKey: .command)
         runImmediately = try container.decode(Bool.self, forKey: .runImmediately)
         folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
-        isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        isQuickAction = try container.decodeIfPresent(Bool.self, forKey: .isQuickAction)
+            ?? legacy.decodeIfPresent(Bool.self, forKey: .isFavorite)
+            ?? false
     }
 
     var displayName: String {

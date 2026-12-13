@@ -28,7 +28,7 @@ The app has a plain-language version of this page at Settings → Docs → Secur
 The terminal, SFTP browsing in Files, and Copy To use SSH via [Citadel](https://github.com/orlandos-nl/Citadel). SSH is always encrypted.
 
 - **Host keys** are trusted on first use: the first connection to a `host:port` shows the server's key fingerprint to accept. Accepted keys are kept in UserDefaults (`ssh_known_hosts`; they're public). A changed key shows a warning, and the app connects only if you choose **Trust New Key**. Settings → Terminal → Known Hosts lists each trusted key with its fingerprint and the command to check it on the machine, and can forget one or all of them.
-- **One connection per machine** is shared by Terminal, Files and Copy To, and closes 20 seconds after the last one stops using it.
+- **One connection per machine** is shared by Terminal, Files, Copy To and quick actions, and closes 20 seconds after the last one stops using it.
 
 ### Status checks
 
