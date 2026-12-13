@@ -11,6 +11,8 @@ struct FilesView: View {
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
     @AppStorage(MachineListLayout.filesStorageKey) private var layout = MachineListLayout.list
+    /// Which machines' favorites are expanded (`ExpandedGroups`).
+    @AppStorage("files_expanded_favorites") private var expandedFavoriteGroups = ""
 
     private var machines: [Machine] {
         machinesStore.machines.filter(\.appearsInFiles)
@@ -126,55 +128,81 @@ struct FilesView: View {
 
     // MARK: - Favorites
 
-    /// Favorites whose machine and place are still here, with the machine.
-    private var favorites: [(FavoriteFolder, Machine)] {
-        favoritesStore.favorites.compactMap { favorite in
-            guard let machine = machines.first(where: { $0.id == favorite.machineID }),
-                  machine.place(withID: favorite.placeID) != nil
-            else { return nil }
-            return (favorite, machine)
+    /// Favorites grouped by machine, in the machines' order. Only ones whose
+    /// machine and place are still here.
+    private var favoriteGroups: [(machine: Machine, favorites: [FavoriteFolder])] {
+        machines.compactMap { machine in
+            let favorites = favoritesStore.favorites.filter {
+                $0.machineID == machine.id && machine.place(withID: $0.placeID) != nil
+            }
+            return favorites.isEmpty ? nil : (machine, favorites)
         }
     }
 
-    /// Starred folders, below the machines: a list section, or tiles.
+    /// Starred folders, below the machines: a row per machine that expands to
+    /// show its favorites, like Quick Actions in Terminal.
     @ViewBuilder
     private var favoritesSection: some View {
-        let favorites = favorites
-        if !favorites.isEmpty {
+        let groups = favoriteGroups
+        if !groups.isEmpty {
             switch layout {
             case .list:
                 Section("Favorites") {
-                    ForEach(favorites, id: \.0.id) { favorite, machine in
-                        favoriteLink(favorite, machine: machine)
-                            .swipeActions(edge: .trailing) {
-                                // Just the icon: the name didn't fit beside the row.
-                                Button(role: .destructive) {
-                                    favoritesStore.remove(favorite)
-                                } label: {
-                                    Image(systemName: "star.slash")
-                                }
-                                .accessibilityLabel("Remove from Favorites")
+                    ForEach(groups, id: \.machine.id) { group in
+                        DisclosureGroup(isExpanded: isExpanded(group.machine)) {
+                            ForEach(group.favorites) { favorite in
+                                favoriteLink(favorite, machine: group.machine)
+                                    .swipeActions(edge: .trailing) {
+                                        // Just the icon: the name didn't fit beside the row.
+                                        Button(role: .destructive) {
+                                            favoritesStore.remove(favorite)
+                                        } label: {
+                                            Image(systemName: "star.slash")
+                                        }
+                                        .accessibilityLabel("Remove from Favorites")
+                                    }
                             }
+                        } label: {
+                            MachineGroupLabel(machine: group.machine, title: group.machine.name, count: group.favorites.count)
+                        }
                     }
                 }
             case .tiles:
                 TileSectionHeader(title: "Favorites")
                     .padding(.top, 8)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(favorites, id: \.0.id) { favorite, machine in
-                        favoriteLink(favorite, machine: machine)
-                            .buttonStyle(.plain)
-                            .contextMenu { removeFavoriteButton(favorite) }
+                VStack(spacing: 12) {
+                    ForEach(groups, id: \.machine.id) { group in
+                        let expanded = isExpanded(group.machine)
+                        MachineGroupTileHeader(
+                            machine: group.machine,
+                            title: group.machine.name,
+                            count: group.favorites.count,
+                            isExpanded: expanded
+                        )
+
+                        if expanded.wrappedValue {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                                ForEach(group.favorites) { favorite in
+                                    favoriteLink(favorite, machine: group.machine)
+                                        .buttonStyle(.plain)
+                                        .contextMenu { removeFavoriteButton(favorite) }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
+    private func isExpanded(_ machine: Machine) -> Binding<Bool> {
+        ExpandedGroups.binding($expandedFavoriteGroups, id: machine.id.uuidString)
+    }
+
     /// Opens the favorite's place, then the folders down to it.
     private func favoriteLink(_ favorite: FavoriteFolder, machine: Machine) -> some View {
         NavigationLink(value: FilesPlace(machineID: machine.id, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
-            FavoriteFolderLabel(favorite: favorite, machineName: machine.name, isTile: layout == .tiles)
+            FavoriteFolderLabel(favorite: favorite, isTile: layout == .tiles)
         }
     }
 
@@ -208,25 +236,18 @@ struct FilesPlace: Hashable {
     var openPath: String? = nil
 }
 
-/// A favorite folder on the Files tab: its name, and the machine it's on.
+/// A favorite folder on the Files tab, under its machine.
 private struct FavoriteFolderLabel: View {
     let favorite: FavoriteFolder
-    let machineName: String
     let isTile: Bool
 
     var body: some View {
         if isTile {
             VStack(alignment: .leading, spacing: 8) {
                 icon
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(favorite.name)
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(1)
-                    Text(machineName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(favorite.name)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,11 +261,6 @@ private struct FavoriteFolderLabel: View {
             HStack(spacing: 12) {
                 icon
                 Text(favorite.name)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(machineName)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .accessibilityElement(children: .combine)

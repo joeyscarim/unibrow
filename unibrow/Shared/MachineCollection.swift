@@ -226,3 +226,79 @@ struct MachineTileLabel<Badge: View, Labels: View>: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// A machine's row in a nested list (Quick Actions, Favorites): its icon and
+/// name, and how many things it has.
+struct MachineGroupLabel: View {
+    /// Nil for things that aren't tied to one machine.
+    let machine: Machine?
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let machine {
+                ConnectionIconView(icon: machine.displayIcon, size: 28)
+            } else {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            Text(title)
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(count, format: .number)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// `MachineGroupLabel` as a tile-layout bar with a chevron, which shows or
+/// hides the machine's tiles below it.
+struct MachineGroupTileHeader: View {
+    let machine: Machine?
+    let title: String
+    let count: Int
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                MachineGroupLabel(machine: machine, title: title, count: count)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
+/// Which groups of a nested list are expanded, kept as IDs joined by "," in
+/// AppStorage so they stay open between launches.
+enum ExpandedGroups {
+    static func binding(_ storage: Binding<String>, id: String) -> Binding<Bool> {
+        Binding(
+            get: { storage.wrappedValue.split(separator: ",").contains { $0 == id } },
+            set: { expanded in
+                var ids = storage.wrappedValue.split(separator: ",").map(String.init).filter { $0 != id }
+                if expanded { ids.append(id) }
+                storage.wrappedValue = ids.joined(separator: ",")
+            }
+        )
+    }
+}

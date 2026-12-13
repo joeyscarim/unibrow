@@ -180,7 +180,7 @@ struct TerminalConnectionsView: View {
                                     }
                             }
                         } label: {
-                            QuickActionGroupLabel(machine: group.machine, title: group.title, count: group.snippets.count)
+                            MachineGroupLabel(machine: group.machine, title: group.title, count: group.snippets.count)
                         }
                     }
                 }
@@ -190,25 +190,12 @@ struct TerminalConnectionsView: View {
                 VStack(spacing: 12) {
                     ForEach(groups) { group in
                         let expanded = isExpanded(group)
-                        Button {
-                            withAnimation(.snappy) { expanded.wrappedValue.toggle() }
-                        } label: {
-                            HStack(spacing: 10) {
-                                QuickActionGroupLabel(machine: group.machine, title: group.title, count: group.snippets.count)
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(
-                                Color(.secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
+                        MachineGroupTileHeader(
+                            machine: group.machine,
+                            title: group.title,
+                            count: group.snippets.count,
+                            isExpanded: expanded
+                        )
 
                         if expanded.wrappedValue {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
@@ -228,14 +215,7 @@ struct TerminalConnectionsView: View {
     /// Whether a machine's quick actions are shown. Closed until opened, and
     /// remembered between launches.
     private func isExpanded(_ group: QuickActionGroup) -> Binding<Bool> {
-        Binding(
-            get: { expandedQuickActionGroups.split(separator: ",").contains { $0 == group.id } },
-            set: { expanded in
-                var ids = expandedQuickActionGroups.split(separator: ",").map(String.init).filter { $0 != group.id }
-                if expanded { ids.append(group.id) }
-                expandedQuickActionGroups = ids.joined(separator: ",")
-            }
-        )
+        ExpandedGroups.binding($expandedQuickActionGroups, id: group.id)
     }
 
     private func quickActionButton(_ snippet: SSHSnippet) -> some View {
@@ -351,34 +331,6 @@ struct TerminalConnectionsView: View {
 
 /// A quick action in the Terminal tab: its name, its command, and the
 /// machine it runs on (or that it asks).
-/// A machine's row in Quick Actions: its icon and name, and how many it has.
-private struct QuickActionGroupLabel: View {
-    /// Nil for the ones that run on any machine.
-    let machine: Machine?
-    let title: String
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if let machine {
-                ConnectionIconView(icon: machine.displayIcon, size: 28)
-            } else {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-            }
-            Text(title)
-                .foregroundStyle(Color.primary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(count, format: .number)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct QuickActionLabel: View {
     let snippet: SSHSnippet
     /// The snippet's folder, whose emoji stands in for an icon.
