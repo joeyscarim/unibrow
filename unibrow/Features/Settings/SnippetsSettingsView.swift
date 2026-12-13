@@ -154,7 +154,7 @@ struct SnippetsSettingsView: View {
                     Button {
                         editor = .new(folderID: folder.id)
                     } label: {
-                        Label("New Snippet Here", systemImage: "plus")
+                        Label("New Snippet", systemImage: "plus")
                     }
                     Button {
                         folderEditor = .edit(folder)
