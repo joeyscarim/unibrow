@@ -37,6 +37,9 @@ final class SSHSession: ObservableObject {
     private var queuedInputTask: Task<Void, Never>?
     private var columns = 80
     private var rows = 24
+    /// Whether the terminal view has reported its real size yet. Until then
+    /// `columns` and `rows` are just a guess.
+    private var hasViewSize = false
 
     private var lease: SSHLease?
     private var stdin: TTYStdinWriter?
@@ -133,7 +136,9 @@ final class SSHSession: ObservableObject {
     }
 
     func resize(columns: Int, rows: Int) {
-        guard columns > 0, rows > 0, columns != self.columns || rows != self.rows else { return }
+        guard columns > 0, rows > 0 else { return }
+        hasViewSize = true
+        guard columns != self.columns || rows != self.rows else { return }
         self.columns = columns
         self.rows = rows
 
@@ -178,6 +183,13 @@ final class SSHSession: ObservableObject {
 
             self.lease = acquired
             state = .connected
+
+            // Open the shell at the screen's real width. Started at the 80-column
+            // guess, zsh pads its "%" end-of-line mark to 80 columns, which wraps
+            // on a phone and leaves a stray "%" line above the first prompt.
+            for _ in 0..<40 where !hasViewSize {
+                try await Task.sleep(for: .milliseconds(25))
+            }
 
             let request = SSHChannelRequestEvent.PseudoTerminalRequest(
                 wantReply: true,

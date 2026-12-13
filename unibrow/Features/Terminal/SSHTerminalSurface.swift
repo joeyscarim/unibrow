@@ -116,12 +116,19 @@ struct SSHTerminalSurface: UIViewRepresentable {
         }
 
         private var pendingResize: DispatchWorkItem?
+        private var reportedSize = false
 
         /// Tell the server about the new size once it settles, so a burst of layout
         /// changes becomes one resize (each one makes the shell redraw its prompt).
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
             pendingResize?.cancel()
             let session = session
+            // The first size goes straight through: the shell waits for it.
+            if !reportedSize {
+                reportedSize = true
+                session.resize(columns: newCols, rows: newRows)
+                return
+            }
             let work = DispatchWorkItem {
                 session.resize(columns: newCols, rows: newRows)
             }
