@@ -78,8 +78,8 @@ struct AppIconSettingsView: View {
     }
 }
 
-/// Settings → Icons: grids of the logo icons (one per theme, dark backgrounds
-/// then light),
+/// Settings → Icons: grids of the logo icons (one per theme, light backgrounds
+/// then dark),
 /// the Cyclops icons, then the limited edition ones.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {
@@ -93,15 +93,15 @@ struct AppIconSection: View {
 
     var body: some View {
         Section {
-            iconGrid(AppIconOption.themed.filter { !$0.hasLightBackground })
+            iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
         } header: {
-            Text("Logo Icons · Dark Background")
+            Text("Logo Icons – Light")
         }
 
         Section {
-            iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
+            iconGrid(AppIconOption.themed.filter { !$0.hasLightBackground })
         } header: {
-            Text("Logo Icons · Light Background")
+            Text("Logo Icons – Dark")
         }
 
         Section {
