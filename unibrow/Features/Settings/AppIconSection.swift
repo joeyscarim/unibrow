@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// One choice in the App Icon picker: an icon for each theme, the Cyclops
-/// icons, and limited edition extras.
+/// One choice in the App Icon picker: an icon for each theme, and the Cyclops icons.
 struct AppIconOption: Identifiable {
     let name: String
     /// Asset name suffix: the icon is `AppIcon-<key>` and its picker preview `AppIconPreview-<key>`.
@@ -17,12 +16,12 @@ struct AppIconOption: Identifiable {
     /// A small copy of the icon for the picker (app icon sets can't be loaded as images).
     var previewImageName: String { "AppIconPreview-\(key)" }
 
-    /// One icon per theme.
+    /// One icon per theme. Forest, the default theme, is the app's main icon.
     static let themed: [AppIconOption] = AppTheme.allCases.map { theme in
         AppIconOption(
             name: theme.name,
             key: theme.name,
-            alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)",
+            alternateIconName: theme == .forest ? nil : "AppIcon-\(theme.name)",
             hasLightBackground: theme == .classic || theme == .paper
         )
     }
@@ -33,13 +32,7 @@ struct AppIconOption: Identifiable {
         AppIconOption(name: "Santaclops", key: "Santaclops", alternateIconName: "AppIcon-Santaclops"),
     ]
 
-    /// Seasonal and one-off extras.
-    static let limitedEdition: [AppIconOption] = [
-        AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
-        AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
-    ]
-
-    static var all: [AppIconOption] { themed + cyclops + limitedEdition }
+    static var all: [AppIconOption] { themed + cyclops }
 
     /// The icon the app is using now.
     static var current: AppIconOption? {
@@ -101,9 +94,8 @@ struct AppIconSettingsView: View {
     }
 }
 
-/// Settings → Icon: grids of the logo icons (one per theme, light backgrounds
-/// then dark),
-/// the Cyclops icons, then the limited edition ones.
+/// Settings → Icon: grids of the logo icons (one per theme, dark backgrounds
+/// then light), then the Cyclops icons.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
@@ -116,27 +108,21 @@ struct AppIconSection: View {
 
     var body: some View {
         Section {
-            iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
-        } header: {
-            Text("Logo Icons · Light")
-        }
-
-        Section {
             iconGrid(AppIconOption.themed.filter { !$0.hasLightBackground })
         } header: {
             Text("Logo Icons · Dark")
         }
 
         Section {
-            iconGrid(AppIconOption.cyclops)
+            iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
         } header: {
-            Text("Cyclops Icons")
+            Text("Logo Icons · Light")
         }
 
         Section {
-            iconGrid(AppIconOption.limitedEdition)
+            iconGrid(AppIconOption.cyclops)
         } header: {
-            Text("Limited Edition Icons")
+            Text("Cyclops Icons")
         } footer: {
             if let errorMessage {
                 Text(errorMessage)

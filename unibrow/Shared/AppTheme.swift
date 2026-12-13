@@ -4,10 +4,10 @@ import UIKit
 /// A color theme for the whole app: the accent (buttons, links, selection) plus
 /// the terminal's background, text, cursor and bar colors.
 enum AppTheme: String, CaseIterable, Identifiable {
+    case forest
     case classic
     case midnight
     case violet
-    case forest
     case ember
     case rose
     case ocean
@@ -15,7 +15,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     case paper
 
     static let storageKey = "app_theme"
-    static let `default` = AppTheme.classic
+    static let `default` = AppTheme.forest
 
     var id: String { rawValue }
 

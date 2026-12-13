@@ -305,7 +305,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Midnight AppIcon-Violet AppIcon-Forest AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-CandyCane AppIcon-Duobrow AppIcon-Cyclops AppIcon-Santaclops";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Classic AppIcon-Midnight AppIcon-Violet AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-Cyclops AppIcon-Santaclops";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -339,7 +339,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Midnight AppIcon-Violet AppIcon-Forest AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-CandyCane AppIcon-Duobrow AppIcon-Cyclops AppIcon-Santaclops";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Classic AppIcon-Midnight AppIcon-Violet AppIcon-Ember AppIcon-Rose AppIcon-Ocean AppIcon-Mono AppIcon-Paper AppIcon-Cyclops AppIcon-Santaclops";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
