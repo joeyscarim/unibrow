@@ -99,9 +99,13 @@ struct TerminalConnectionsView: View {
                 }
             }
             .sheet(item: $quickActionRun) { run in
+                let theme = terminalTheme(forMachineID: run.connection.id)
                 QuickActionOutputView(run: run) {
                     openTerminal(for: run)
                 }
+                // The machine's own terminal theme, like its terminal.
+                .environment(\.appTheme, theme)
+                .tint(theme.accent)
             }
             .sheet(item: $snippetToEdit) { snippet in
                 NavigationStack {
@@ -132,15 +136,38 @@ struct TerminalConnectionsView: View {
 
     // MARK: - Quick actions
 
-    /// Quick actions: a section in the list, a grid of small tiles otherwise.
+    /// Quick actions that run on one machine, or (machine nil) on any.
+    private struct QuickActionGroup: Identifiable {
+        let machine: Machine?
+        let snippets: [SSHSnippet]
+
+        var id: String { machine?.id.uuidString ?? "any" }
+        var title: String { "Quick Actions · \(machine?.name ?? "Any Machine")" }
+    }
+
+    /// Quick actions grouped by machine, in the machines' order, then the ones
+    /// for any machine.
+    private var quickActionGroups: [QuickActionGroup] {
+        let quickActions = snippetsStore.quickActions
+        var groups = machines.compactMap { machine -> QuickActionGroup? in
+            let snippets = quickActions.filter { self.machine(for: $0)?.id == machine.id }
+            return snippets.isEmpty ? nil : QuickActionGroup(machine: machine, snippets: snippets)
+        }
+        let anyMachine = quickActions.filter { machine(for: $0) == nil }
+        if !anyMachine.isEmpty {
+            groups.append(QuickActionGroup(machine: nil, snippets: anyMachine))
+        }
+        return groups
+    }
+
+    /// Quick actions: a section per machine in the list, a grid of small tiles otherwise.
     @ViewBuilder
     private var quickActionsSection: some View {
-        let quickActions = snippetsStore.quickActions
-        if !quickActions.isEmpty {
+        ForEach(quickActionGroups) { group in
             switch layout {
             case .list:
-                Section("Quick Actions") {
-                    ForEach(quickActions) { snippet in
+                Section(group.title) {
+                    ForEach(group.snippets) { snippet in
                         quickActionButton(snippet)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 quickActionMenu(snippet)
@@ -148,10 +175,10 @@ struct TerminalConnectionsView: View {
                     }
                 }
             case .tiles:
-                TileSectionHeader(title: "Quick Actions")
+                TileSectionHeader(title: group.title)
                     .padding(.top, 8)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    ForEach(quickActions) { snippet in
+                    ForEach(group.snippets) { snippet in
                         quickActionButton(snippet)
                             .buttonStyle(.plain)
                             .contextMenu { quickActionMenu(snippet) }
@@ -165,11 +192,7 @@ struct TerminalConnectionsView: View {
         Button {
             startQuickAction(snippet)
         } label: {
-            QuickActionLabel(
-                snippet: snippet,
-                machineName: machine(for: snippet)?.name,
-                isTile: layout == .tiles
-            )
+            QuickActionLabel(snippet: snippet, isTile: layout == .tiles)
         }
     }
 
@@ -264,13 +287,11 @@ struct TerminalConnectionsView: View {
 /// machine it runs on (or that it asks).
 private struct QuickActionLabel: View {
     let snippet: SSHSnippet
-    /// Nil when it can run on any machine.
-    let machineName: String?
     let isTile: Bool
 
     var body: some View {
         // Plain colors, not the button's tint: the theme's accent on every
-        // name and tag was too much.
+        // name was too much.
         content
             .foregroundStyle(Color.primary)
     }
@@ -279,12 +300,8 @@ private struct QuickActionLabel: View {
     private var content: some View {
         if isTile {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    icon
-                    Spacer(minLength: 4)
-                    CapsuleTag(text: machineName ?? "Any Machine")
-                }
-                text
+                icon
+                name
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -297,28 +314,26 @@ private struct QuickActionLabel: View {
         } else {
             HStack(spacing: 12) {
                 icon
-                text
+                name
                 Spacer(minLength: 4)
-                CapsuleTag(text: machineName ?? "Any Machine")
             }
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }
     }
 
+    /// A bolt for one that runs, a text cursor for one that's only typed.
     private var icon: some View {
         Image(systemName: snippet.runImmediately ? "bolt.fill" : "character.cursor.ibeam")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 26, height: 26)
-            .background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 22)
             .accessibilityHidden(true)
     }
 
     /// Just the name, to keep the list short. The command shows when editing it.
-    private var text: some View {
+    private var name: some View {
         Text(snippet.displayName)
-            .foregroundStyle(.primary)
             .lineLimit(1)
     }
 }

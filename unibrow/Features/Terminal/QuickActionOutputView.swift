@@ -24,6 +24,9 @@ struct QuickActionOutputView: View {
                     run.resolveHostKey(trusted: trusted)
                 }
         }
+        // The terminal's colors all over, light or dark to match.
+        .environment(\.colorScheme, theme.isDarkTerminal ? .dark : .light)
+        .presentationBackground(theme.terminalBackground)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { start() }
@@ -90,7 +93,7 @@ struct QuickActionOutputView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(.bar)
+        .background(theme.terminalBarBackground)
         .accessibilityElement(children: .combine)
     }
 
