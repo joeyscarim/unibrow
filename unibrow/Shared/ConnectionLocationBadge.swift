@@ -94,23 +94,30 @@ struct ConnectionLocationBadge: View {
     }
 }
 
-/// Form row for choosing a connection's Local/Remote tag. "Automatic" shows
-/// what it worked out from the address.
+/// Form row for choosing a connection's Local/Remote tag.
 struct ConnectionLocationPicker: View {
     @Binding var setting: ConnectionLocationSetting
     let host: String
 
+    /// Just Local or Remote. A machine still on Automatic shows what its
+    /// address works out to, and stays automatic until another is picked.
     var body: some View {
-        Picker(selection: $setting) {
-            Text("Automatic (\(ConnectionLocation(host: host).title))")
-                .tag(ConnectionLocationSetting.automatic)
-            Label(ConnectionLocation.local.title, systemImage: ConnectionLocation.local.systemImage)
+        Picker("Network", selection: Binding(
+            get: { setting == .automatic ? Self.setting(for: setting.resolved(host: host)) : setting },
+            set: { setting = $0 }
+        )) {
+            Text(ConnectionLocation.local.title)
                 .tag(ConnectionLocationSetting.local)
-            Label(ConnectionLocation.remote.title, systemImage: ConnectionLocation.remote.systemImage)
+            Text(ConnectionLocation.remote.title)
                 .tag(ConnectionLocationSetting.remote)
-        } label: {
-            Label("Network", systemImage: "network")
         }
         .pickerStyle(.menu)
+    }
+
+    private static func setting(for location: ConnectionLocation) -> ConnectionLocationSetting {
+        switch location {
+        case .local: .local
+        case .remote: .remote
+        }
     }
 }
