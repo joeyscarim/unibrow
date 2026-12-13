@@ -300,24 +300,17 @@ private struct QuickActionLabel: View {
 
     private var icon: some View {
         Image(systemName: snippet.runImmediately ? "bolt.fill" : "character.cursor.ibeam")
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(width: 26, height: 26)
+            .background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 
+    /// Just the name, to keep the list short. The command shows when editing it.
     private var text: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(snippet.displayName)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            if !snippet.name.isEmpty {
-                Text(snippet.command)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
+        Text(snippet.displayName)
+            .foregroundStyle(.primary)
+            .lineLimit(1)
     }
 }
