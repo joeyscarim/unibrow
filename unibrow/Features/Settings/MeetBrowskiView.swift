@@ -7,8 +7,9 @@ struct MeetBrowskiView: View {
         ScrollView {
             VStack(spacing: 28) {
                 BrowskiView()
-                    .frame(maxWidth: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 40, style: .continuous))
+                    .frame(maxWidth: 240)
+                    // Rounded like the app icon.
+                    .clipShape(RoundedRectangle(cornerRadius: 54, style: .continuous))
                     .padding(.top, 8)
 
                 VStack(spacing: 6) {
@@ -45,18 +46,19 @@ struct MeetBrowskiView: View {
     }
 }
 
-/// Browski himself: the icon's Cyclops (head, hair, brow and moles from the
-/// `Browski` image) with his eye drawn live on top, so it can look around and
-/// blink. Sizes and positions are in the image's 1024-wide units.
+/// Browski himself: the Cyclops app icon, animated. The `Browski` image is the
+/// icon without its eye; the eye is drawn live on top (running off the bottom,
+/// as in the icon) so it can look around and blink. At rest it matches the
+/// icon exactly. Sizes and positions are in the icon's 1024-point units.
 struct BrowskiView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where the iris sits, from the middle of the eye.
-    @State private var look = CGSize(width: 0, height: -78)
+    @State private var look = BrowskiView.rest
     /// 0 is open, 1 is shut.
     @State private var lid: CGFloat = 0
 
-    private static let imageSize = CGSize(width: 1024, height: 1540)
+    private static let imageSize = CGSize(width: 1024, height: 1024)
     private static let eyeCenter = CGPoint(x: 512, y: 1110)
     private static let eyeRadius: CGFloat = 360
     private static let irisRadius: CGFloat = eyeRadius * 0.58
@@ -64,6 +66,11 @@ struct BrowskiView: View {
     private static let glintRadius: CGFloat = pupilRadius * 0.26
     /// How far the iris can wander from the middle and stay inside the white.
     private static let reach: CGFloat = eyeRadius - irisRadius - 24
+    /// Where the iris sits in the icon: looking up.
+    private static let rest = CGSize(width: 0, height: -78)
+    /// The lowest the iris goes. Most of the eye is below the icon's edge, so
+    /// he only looks around its top half, where you can see him do it.
+    private static let lowest: CGFloat = -36
 
     private static let skin = Color(red: 0xE0 / 255, green: 0xB2 / 255, blue: 0x89 / 255)
     private static let lash = Color(red: 0x3A / 255, green: 0x21 / 255, blue: 0x11 / 255)
@@ -86,6 +93,8 @@ struct BrowskiView: View {
                         )
                 }
             }
+            // The eye runs off the bottom, as in the icon.
+            .clipped()
             .contentShape(Rectangle())
             .onTapGesture { sayHi() }
             .accessibilityElement()
@@ -109,13 +118,13 @@ struct BrowskiView: View {
                 Circle()
                     .fill(Self.pupil)
                     .frame(width: Self.pupilRadius * 2, height: Self.pupilRadius * 2)
-                    .offset(x: look.width * 1.12, y: look.height * 1.12 - 6)
+                    .offset(pupilOffset)
                 Circle()
                     .fill(.white)
                     .frame(width: Self.glintRadius * 2, height: Self.glintRadius * 2)
                     .offset(
-                        x: look.width * 1.12 + Self.pupilRadius * 0.42,
-                        y: look.height * 1.12 - 6 - Self.pupilRadius * 0.4
+                        x: pupilOffset.width + Self.pupilRadius * 0.42,
+                        y: pupilOffset.height - Self.pupilRadius * 0.4
                     )
             }
             Eyelid(closed: lid)
@@ -129,10 +138,16 @@ struct BrowskiView: View {
         .clipShape(Circle())
     }
 
-    /// Glances somewhere new every second or few, sometimes back to the middle.
+    /// The pupil leads the iris a little, as in the icon (22 points further up
+    /// at rest), so the eye reads as round.
+    private var pupilOffset: CGSize {
+        CGSize(width: look.width * 1.2, height: look.height * 1.2 - 6.4)
+    }
+
+    /// Glances somewhere new every second or few, sometimes back to the icon's look.
     private func lookAround() async {
         guard !reduceMotion else {
-            look = CGSize(width: 0, height: -78)
+            look = Self.rest
             return
         }
         while !Task.isCancelled {
@@ -140,11 +155,15 @@ struct BrowskiView: View {
             guard !Task.isCancelled else { return }
             let target: CGSize
             if Bool.random(probability: 0.25) {
-                target = CGSize(width: 0, height: -78)
+                target = Self.rest
             } else {
-                let angle = Double.random(in: 0..<(2 * .pi))
-                let distance = Self.reach * CGFloat.random(in: 0.55...1)
-                target = CGSize(width: cos(angle) * distance, height: sin(angle) * distance)
+                // Somewhere across the top of the eye: left, right, up, or in between.
+                let angle = Double.random(in: (.pi * 1.0)...(.pi * 2.0))
+                let distance = Self.reach * CGFloat.random(in: 0.6...1)
+                target = CGSize(
+                    width: cos(angle) * distance,
+                    height: min(sin(angle) * distance, Self.lowest)
+                )
             }
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 look = target
@@ -176,7 +195,7 @@ struct BrowskiView: View {
     /// Looks right at you and blinks.
     private func sayHi() {
         withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-            look = CGSize(width: 0, height: 12)
+            look = CGSize(width: 0, height: Self.lowest)
         }
         guard !reduceMotion else { return }
         Task { await blinkOnce() }
