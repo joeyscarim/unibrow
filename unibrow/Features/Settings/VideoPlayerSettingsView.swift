@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Files → Video Player, grouped by the player each setting
+/// Settings → Video Player, grouped by the player each setting
 /// applies to: AirPlay for Apple's player, subtitles for VLC.
 struct VideoPlayerSettingsView: View {
     static let allowAirPlayKey = "video_allow_airplay"

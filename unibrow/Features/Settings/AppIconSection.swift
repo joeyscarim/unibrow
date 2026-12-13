@@ -37,7 +37,45 @@ struct AppIconOption: Identifiable {
     ]
 }
 
-/// Settings → Appearance → App Icon: grids of the logo icons (one per theme),
+/// The row in Settings that opens the Icons page, showing the current icon.
+struct AppIconSettingsRow: View {
+    @State private var currentIconName = UIApplication.shared.alternateIconName
+
+    private var currentIcon: String {
+        let all = AppIconOption.themed + AppIconOption.cyclops + AppIconOption.limitedEdition
+        return all.first { $0.alternateIconName == currentIconName }?.name ?? ""
+    }
+
+    var body: some View {
+        NavigationLink {
+            AppIconSettingsView()
+        } label: {
+            LabeledContent {
+                Text(currentIcon)
+            } label: {
+                Label("Icons", systemImage: "app.badge")
+            }
+        }
+        // Coming back from the Icons page after changing it.
+        .onAppear {
+            currentIconName = UIApplication.shared.alternateIconName
+        }
+    }
+}
+
+/// Settings → Icons: the app icon picker.
+struct AppIconSettingsView: View {
+    var body: some View {
+        List {
+            AppIconSection()
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Icons")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings → Icons: grids of the logo icons (one per theme),
 /// the Cyclops icons, then the limited edition ones.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {

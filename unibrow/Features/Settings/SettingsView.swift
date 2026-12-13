@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         List {
-            Section("Features") {
+            Section("General") {
                 NavigationLink {
                     FilesSettingsView()
                 } label: {
@@ -11,20 +11,27 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
+                    VideoPlayerSettingsView()
+                } label: {
+                    Label("Video Player", systemImage: "play.rectangle")
+                }
+
+                NavigationLink {
                     TerminalSettingsView()
                 } label: {
                     Label("Terminal", systemImage: "apple.terminal")
                 }
-            }
-
-            Section("General") {
-                AppearanceSettingsRow()
 
                 NavigationLink {
                     BackupSettingsView()
                 } label: {
                     Label("Backups", systemImage: "externaldrive.badge.timemachine")
                 }
+            }
+
+            Section("Appearance") {
+                ThemeSettingsRow()
+                AppIconSettingsRow()
             }
 
             Section("Docs") {

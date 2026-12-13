@@ -1,26 +1,26 @@
 import SwiftUI
 
-/// The row in Settings that opens the Appearance page, showing the current theme.
-struct AppearanceSettingsRow: View {
+/// The row in Settings that opens the Theme page, showing the current theme.
+struct ThemeSettingsRow: View {
     @AppStorage(AppTheme.storageKey) private var themeID = AppTheme.default.rawValue
 
     private var theme: AppTheme { AppTheme(rawValue: themeID) ?? .default }
 
     var body: some View {
         NavigationLink {
-            AppearanceSettingsView()
+            ThemeSettingsView()
         } label: {
             LabeledContent {
                 Text(theme.name)
             } label: {
-                Label("Appearance", systemImage: "paintpalette")
+                Label("Theme", systemImage: "paintpalette")
             }
         }
     }
 }
 
-/// Settings → Appearance: light/dark mode, the color theme list, and the app icon.
-struct AppearanceSettingsView: View {
+/// Settings → Theme: light/dark mode and the color theme list.
+struct ThemeSettingsView: View {
     @AppStorage(AppTheme.storageKey) private var themeID = AppTheme.default.rawValue
     @AppStorage(AppAppearance.storageKey) private var appearanceID = AppAppearance.system.rawValue
 
@@ -29,7 +29,7 @@ struct AppearanceSettingsView: View {
             sections
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Appearance")
+        .navigationTitle("Theme")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -71,8 +71,6 @@ struct AppearanceSettingsView: View {
                 .accessibilityAddTraits(theme.rawValue == themeID ? .isSelected : [])
             }
         }
-
-        AppIconSection()
     }
 }
 

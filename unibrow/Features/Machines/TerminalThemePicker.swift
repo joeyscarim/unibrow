@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Picks a machine's terminal theme, or none to follow the app's theme
-/// (Settings → Appearance).
+/// (Settings → Theme).
 struct TerminalThemePicker: View {
     @Binding var selection: AppTheme?
     @Environment(\.appTheme) private var appTheme
@@ -13,7 +13,7 @@ struct TerminalThemePicker: View {
                     selection = nil
                 }
             } footer: {
-                Text("Follows the theme in Settings → Appearance.")
+                Text("Follows the theme in Settings → Theme.")
             }
 
             Section("Theme") {
