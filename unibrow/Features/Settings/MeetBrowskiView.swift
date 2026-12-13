@@ -30,7 +30,7 @@ struct MeetBrowskiView: View {
                 .font(.body)
                 .frame(maxWidth: 560, alignment: .leading)
 
-                Text("He's always looking around. Tap him to say hi, or hold him to make him close his eye.")
+                Text("He's always looking around. Tap him to say hi.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
