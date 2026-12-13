@@ -30,7 +30,7 @@ struct MeetBrowskiView: View {
                 .font(.body)
                 .frame(maxWidth: 560, alignment: .leading)
 
-                Text("He's always looking around. Tap him to say hi.")
+                Text("He's always looking around. Tap him to say hi, or hold him to make him close his eye.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -56,6 +56,8 @@ struct BrowskiView: View {
     @State private var look = BrowskiView.rest
     /// 0 is open, 1 is shut.
     @State private var lid: CGFloat = 0
+    /// A finger is on him: his eye stays shut until it lifts.
+    @State private var isHeld = false
 
     private static let imageSize = CGSize(width: 1024, height: 1024)
     private static let eyeCenter = CGPoint(x: 512, y: 1110)
@@ -95,7 +97,11 @@ struct BrowskiView: View {
             // The eye runs off the bottom, as in the icon.
             .clipped()
             .contentShape(Rectangle())
-            .onTapGesture { sayHi() }
+            // Touching him shuts his eye, and it stays shut while you hold on.
+            // Letting go opens it, looking at you, so a tap is a wink hello.
+            .onLongPressGesture(minimumDuration: 0.4, perform: {}, onPressingChanged: { pressing in
+                pressing ? closeEye() : openEye()
+            })
             .accessibilityElement()
             .accessibilityLabel("Browski, a cyclops with one big green eye and a bushy unibrow")
             .accessibilityAddTraits(.isImage)
@@ -126,15 +132,21 @@ struct BrowskiView: View {
                         y: pupilOffset.height - Self.pupilRadius * 0.4
                     )
             }
-            Eyelid(closed: lid)
-                .fill(Self.skin)
-            // Open, the lid and its lash line sit above the eye and are clipped away.
-            Eyelid(closed: lid)
-                .edge
-                .stroke(Self.lash, style: StrokeStyle(lineWidth: 14, lineCap: .round))
         }
         .frame(width: r * 2, height: r * 2)
         .clipShape(Circle())
+        .overlay {
+            // A touch wider than the eye, so a shut lid hides the white's soft edge.
+            // Open, the lid and its lash line sit above the eye and are clipped away.
+            ZStack {
+                Eyelid(closed: lid)
+                    .fill(Self.skin)
+                Eyelid(closed: lid)
+                    .edge
+                    .stroke(Self.lash, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+            }
+            .clipShape(Circle().inset(by: -6))
+        }
     }
 
     /// The pupil leads the iris a little, as in the icon (22 points further up
@@ -185,19 +197,25 @@ struct BrowskiView: View {
     }
 
     private func blinkOnce() async {
+        guard !isHeld else { return }
         withAnimation(.easeIn(duration: 0.08)) { lid = 1 }
         try? await Task.sleep(for: .milliseconds(110))
+        // Held shut in the meantime: leave it shut.
+        guard !isHeld else { return }
         withAnimation(.easeOut(duration: 0.14)) { lid = 0 }
         try? await Task.sleep(for: .milliseconds(140))
     }
 
-    /// Looks right at you and blinks.
-    private func sayHi() {
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-            look = CGSize(width: 0, height: Self.lowest)
-        }
-        guard !reduceMotion else { return }
-        Task { await blinkOnce() }
+    private func closeEye() {
+        isHeld = true
+        withAnimation(.easeIn(duration: 0.08)) { lid = 1 }
+    }
+
+    /// Opens up looking right at you.
+    private func openEye() {
+        isHeld = false
+        look = CGSize(width: 0, height: Self.lowest)
+        withAnimation(.easeOut(duration: 0.16)) { lid = 0 }
     }
 }
 
