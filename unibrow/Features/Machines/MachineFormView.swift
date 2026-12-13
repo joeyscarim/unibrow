@@ -184,6 +184,10 @@ struct MachineFormView: View {
     }
 
     // MARK: Sections
+    //
+    // Each service is a switch on its own, then small sections for what it
+    // needs, each with a header: its login (with Test Connection), then where
+    // it's used. Fields have labels on the left, like Settings.
 
     private var machineSection: some View {
         Section {
@@ -200,171 +204,47 @@ struct MachineFormView: View {
                     .onSubmit { focusedField = .host }
             }
 
-            TextField("Host or IP address", text: $host)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .focused($focusedField, equals: .host)
-                .submitLabel(.done)
-                .onSubmit { focusedField = nil }
+            LabeledContent("Address") {
+                TextField("Host or IP", text: $host)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .host)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
+            }
 
             ConnectionLocationPicker(setting: $location, host: host)
         } header: {
             Text("Machine")
-        } footer: {
-            Text("Passwords are stored in the iOS Keychain.")
         }
     }
 
-    private var smbSection: some View {
-        Section {
-            Toggle(isOn: $smbEnabled.animation()) {
-                Label("File Sharing (SMB)", systemImage: "folder.fill")
-            }
-
-            if smbEnabled {
-                TextField("Username", text: $smbUsername)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .smbUsername)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .smbPassword }
-
-                SecureField("Password", text: $smbPassword)
-                    .focused($focusedField, equals: .smbPassword)
-                    .submitLabel(.done)
-                    .onSubmit { focusedField = nil }
-
-                if sshEnabled, !trimmed(sshUsername).isEmpty,
-                   smbUsername != sshUsername || smbPassword != sshPassword {
-                    Button("Use the SSH Login") {
-                        smbUsername = sshUsername
-                        smbPassword = sshPassword
-                    }
-                }
-
-                Toggle("Use SMB3 Encryption", isOn: $useEncryption)
-
-                if offersSharesSwitch {
-                    Toggle("Show Shares in Files", isOn: $showSharesInFiles)
-                }
-
-                ForEach($shares) { $share in
-                    shareRow($share)
-                }
-                .onDelete { offsets in
-                    shares.remove(atOffsets: offsets)
-                }
-
-                Button {
-                    let draft = ShareDraft(id: UUID(), name: "", label: "")
-                    shares.append(draft)
-                    focusedField = .share(draft.id)
-                } label: {
-                    Label("Add Share", systemImage: "plus")
-                }
-
-                testButton(
-                    isTesting: isTestingSMB,
-                    canTest: !trimmedHost.isEmpty && firstShareName != nil,
-                    result: smbResult,
-                    action: testSMB
-                )
-            }
-        } header: {
-            Text("File Sharing")
-        } footer: {
-            if smbEnabled {
-                Text(sshEnabled
-                     ? "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files. With SSH on, this machine copies files from a share straight to other machines; the share's folder on this machine is found the first time, or type it in."
-                     : "A share is a folder the computer shares, like “Media” or your user folder. Each appears as a place in Files.")
-            }
-        }
-    }
-
-    private func shareRow(_ share: Binding<ShareDraft>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            TextField("Share name", text: share.name)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .share(share.wrappedValue.id))
-            TextField("Label (optional)", text: share.label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .shareLabel(share.wrappedValue.id))
-            // Where the share is on disk, so this machine can send its files
-            // straight to another one over SSH.
-            if sshEnabled {
-                TextField("Folder on this machine (found automatically)", text: Binding(
-                    get: { share.wrappedValue.localPath ?? "" },
-                    set: { share.wrappedValue.localPath = $0.isEmpty ? nil : $0 }
-                ))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .shareFolder(share.wrappedValue.id))
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
+    @ViewBuilder
     private var sshSection: some View {
         Section {
             Toggle(isOn: $sshEnabled.animation()) {
                 Label("SSH", systemImage: "lock.shield")
             }
+        } footer: {
+            Text("For the terminal, browsing files over SFTP, and copying files to this machine.")
+        }
 
-            if sshEnabled {
+        if sshEnabled {
+            Section {
+                loginFields(
+                    username: $sshUsername,
+                    password: $sshPassword,
+                    usernameField: .sshUsername,
+                    passwordField: .sshPassword
+                )
+
                 LabeledContent("Port") {
                     TextField("22", text: $sshPort)
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .focused($focusedField, equals: .sshPort)
-                }
-
-                TextField("Username", text: $sshUsername)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .sshUsername)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .sshPassword }
-
-                SecureField("Password", text: $sshPassword)
-                    .focused($focusedField, equals: .sshPassword)
-                    .submitLabel(.done)
-                    .onSubmit { focusedField = nil }
-
-                Toggle(isOn: $sshUseInTerminal.animation()) {
-                    Label("Use in Terminal", systemImage: "apple.terminal")
-                }
-
-                if sshUseInTerminal {
-                    NavigationLink {
-                        TerminalThemePicker(selection: $sshTerminalTheme)
-                    } label: {
-                        LabeledContent {
-                            Text(sshTerminalTheme?.name ?? "Same as App")
-                        } label: {
-                            Label("Terminal Theme", systemImage: "paintpalette")
-                        }
-                    }
-                }
-
-                Toggle(isOn: $sshUseInFiles.animation()) {
-                    Label("Use in Files (SFTP)", systemImage: "folder")
-                }
-
-                if sshUseInFiles {
-                    LabeledContent("Files Start In") {
-                        TextField("Home folder", text: $sshStartFolder)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .multilineTextAlignment(.trailing)
-                            .focused($focusedField, equals: .sshStartFolder)
-                    }
                 }
 
                 if smbEnabled, !trimmed(smbUsername).isEmpty, trimmed(sshUsername).isEmpty {
@@ -385,16 +265,182 @@ struct MachineFormView: View {
                     },
                     action: testSSH
                 )
+            } header: {
+                Text("SSH · Login")
+            } footer: {
+                Text("Passwords are stored in the iOS Keychain.")
             }
-        } header: {
-            Text("SSH")
-        } footer: {
-            if sshEnabled {
-                Text(sshUseInFiles
-                    ? "Files opens your home folder over SFTP unless you enter another, like /mnt/media or ~/Movies. Copy To can copy files to any machine with SSH."
-                    : "Copy To can copy files to any machine with SSH.")
+
+            Section {
+                Toggle(isOn: $sshUseInTerminal.animation()) {
+                    Label("Show in Terminal", systemImage: "apple.terminal")
+                }
+
+                if sshUseInTerminal {
+                    NavigationLink {
+                        TerminalThemePicker(selection: $sshTerminalTheme)
+                    } label: {
+                        LabeledContent {
+                            Text(sshTerminalTheme?.name ?? "Same as App")
+                        } label: {
+                            Label("Theme", systemImage: "paintpalette")
+                        }
+                    }
+                }
+            } header: {
+                Text("SSH · Terminal")
+            }
+
+            Section {
+                Toggle(isOn: $sshUseInFiles.animation()) {
+                    Label("Show in Files", systemImage: "folder")
+                }
+
+                if sshUseInFiles {
+                    LabeledContent {
+                        TextField("Home folder", text: $sshStartFolder)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .sshStartFolder)
+                    } label: {
+                        Label("Start In", systemImage: "arrow.turn.down.right")
+                    }
+                }
+            } header: {
+                Text("SSH · Files (SFTP)")
+            } footer: {
+                if sshUseInFiles {
+                    Text("Files opens your home folder unless you enter another, like /mnt/media or ~/Movies.")
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var smbSection: some View {
+        Section {
+            Toggle(isOn: $smbEnabled.animation()) {
+                Label("File Sharing (SMB)", systemImage: "folder.fill")
+            }
+        } footer: {
+            Text("For browsing the folders this machine shares, like a Mac's or a NAS's shared folders.")
+        }
+
+        if smbEnabled {
+            Section {
+                loginFields(
+                    username: $smbUsername,
+                    password: $smbPassword,
+                    usernameField: .smbUsername,
+                    passwordField: .smbPassword
+                )
+
+                if sshEnabled, !trimmed(sshUsername).isEmpty,
+                   smbUsername != sshUsername || smbPassword != sshPassword {
+                    Button("Use the SSH Login") {
+                        smbUsername = sshUsername
+                        smbPassword = sshPassword
+                    }
+                }
+
+                Toggle("SMB3 Encryption", isOn: $useEncryption)
+
+                testButton(
+                    isTesting: isTestingSMB,
+                    canTest: !trimmedHost.isEmpty && firstShareName != nil,
+                    result: smbResult,
+                    action: testSMB
+                )
+            } header: {
+                Text("File Sharing · Login")
+            } footer: {
+                Text("Passwords are stored in the iOS Keychain. Test Connection opens the first share.")
+            }
+
+            Section {
+                ForEach($shares) { $share in
+                    shareRow($share)
+                }
+                .onDelete { offsets in
+                    shares.remove(atOffsets: offsets)
+                }
+
+                Button {
+                    let draft = ShareDraft(id: UUID(), name: "", label: "")
+                    shares.append(draft)
+                    focusedField = .share(draft.id)
+                } label: {
+                    Label("Add Share", systemImage: "plus")
+                }
+
+                if offersSharesSwitch {
+                    Toggle("Show Shares in Files", isOn: $showSharesInFiles)
+                }
+            } header: {
+                Text("File Sharing · Shares")
+            } footer: {
+                Text(sshEnabled
+                     ? "A share is a folder the machine shares, like “Media” or your user folder. Each one is a place in Files. Its folder on the machine lets this machine copy files straight to others over SSH; it's found the first time if left empty."
+                     : "A share is a folder the machine shares, like “Media” or your user folder. Each one is a place in Files.")
+            }
+        }
+    }
+
+    /// Username and password rows, labeled on the left.
+    @ViewBuilder
+    private func loginFields(
+        username: Binding<String>,
+        password: Binding<String>,
+        usernameField: Field,
+        passwordField: Field
+    ) -> some View {
+        LabeledContent("Username") {
+            TextField("Required", text: username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .multilineTextAlignment(.trailing)
+                .focused($focusedField, equals: usernameField)
+                .submitLabel(.next)
+                .onSubmit { focusedField = passwordField }
+        }
+
+        LabeledContent("Password") {
+            SecureField("", text: password)
+                .multilineTextAlignment(.trailing)
+                .focused($focusedField, equals: passwordField)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
+        }
+    }
+
+    private func shareRow(_ share: Binding<ShareDraft>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Share name", text: share.name)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focusedField, equals: .share(share.wrappedValue.id))
+            TextField("Label (optional)", text: share.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($focusedField, equals: .shareLabel(share.wrappedValue.id))
+            // Where the share is on disk, so this machine can send its files
+            // straight to another one over SSH.
+            if sshEnabled {
+                TextField("Folder on the machine (found automatically)", text: Binding(
+                    get: { share.wrappedValue.localPath ?? "" },
+                    set: { share.wrappedValue.localPath = $0.isEmpty ? nil : $0 }
+                ))
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focusedField, equals: .shareFolder(share.wrappedValue.id))
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private func testButton(isTesting: Bool, canTest: Bool, result: TestResult?, action: @escaping () -> Void) -> some View {
