@@ -11,6 +11,7 @@ struct SendToSheet: View {
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var coordinator: SendToCoordinator
     @State private var path: [SendToRoute] = []
@@ -38,6 +39,7 @@ struct SendToSheet: View {
                             .environmentObject(smbStore)
                             .environmentObject(machinesStore)
                             .environmentObject(sshPool)
+                            .environmentObject(favoritesStore)
                         }
                 }
                 .overlay {
@@ -708,6 +710,7 @@ private struct RemoteFolderScreen: View {
 
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
 
     @State private var entries: [RemoteFileEntry]?
     @State private var loadError: String?
@@ -782,6 +785,28 @@ private struct RemoteFolderScreen: View {
                 ContentUnavailableView("Couldn't Open Folder", systemImage: "folder.badge.questionmark", description: Text(loadError))
             } else if let entries {
                 List {
+                    // At the machine's top level: its favorite folders, to jump straight there.
+                    if folder == nil, !favoriteFolders.isEmpty {
+                        Section("Favorites") {
+                            ForEach(favoriteFolders, id: \.path) { favorite in
+                                NavigationLink(value: SendToRoute(connection: session.connection, folder: favorite.path)) {
+                                    Label {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(favorite.name)
+                                            Text(SendToCoordinator.displayPath(favorite.path, home: session.homePath))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    } icon: {
+                                        Image(systemName: "star.fill")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Section {
                         if entries.isEmpty {
                             Text("This folder is empty.")
@@ -805,6 +830,28 @@ private struct RemoteFolderScreen: View {
             } else {
                 ProgressView()
             }
+        }
+    }
+
+    /// This machine's favorite folders as paths on the machine. Over SFTP
+    /// that's the path itself; in a share, the share's folder on the machine
+    /// plus the path inside it, when that folder is known (set in the share's
+    /// settings, or found by an earlier direct copy).
+    private var favoriteFolders: [(name: String, path: String)] {
+        guard let machine = machinesStore.machine(withID: session.connection.id) else { return [] }
+        var seen = Set<String>()
+        return favoritesStore.favorites.compactMap { favorite -> (name: String, path: String)? in
+            guard favorite.machineID == machine.id, let place = machine.place(withID: favorite.placeID) else { return nil }
+            let path: String
+            switch place {
+            case .sftp:
+                path = favorite.path
+            case .share(let share):
+                guard let folder = share.localPath?.trimmingCharacters(in: .whitespaces), !folder.isEmpty else { return nil }
+                path = DirectTransferScripts.pathOnMachine(shareFolder: folder, pathInShare: favorite.path)
+            }
+            guard seen.insert(path).inserted else { return nil }
+            return (favorite.name, path)
         }
     }
 

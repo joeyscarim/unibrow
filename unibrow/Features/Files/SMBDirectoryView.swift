@@ -133,6 +133,7 @@ struct SMBDirectoryView: View {
             .sheet(item: $sendItem) { item in
                 SendToSheet(item: item)
                     .environmentObject(smbStore)
+                    .environmentObject(favoritesStore)
                     .environmentObject(machinesStore)
                     .environmentObject(sshPool)
             }
