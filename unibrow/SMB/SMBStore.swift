@@ -31,7 +31,7 @@ final class SMBStore: ObservableObject {
 
     private var loadingFolderCountPaths = Set<String>()
 
-    private static let hideHiddenFilesKey = "hideHiddenFiles"
+    static let hideHiddenFilesKey = "hideHiddenFiles"
 
     var hideHiddenFiles: Bool {
         get {

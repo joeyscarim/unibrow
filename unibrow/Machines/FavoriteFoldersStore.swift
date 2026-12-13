@@ -65,6 +65,26 @@ final class FavoriteFoldersStore: ObservableObject {
         favorites.removeAll { $0.id == favorite.id }
     }
 
+    /// Adds favorites from a backup, skipping any already here (same ID or
+    /// same folder). Returns how many were added.
+    @discardableResult
+    func restore(_ restored: [FavoriteFolder]) -> Int {
+        var added = 0
+        var all = favorites
+        for favorite in restored {
+            let exists = all.contains {
+                $0.id == favorite.id
+                    || $0.matches(machineID: favorite.machineID, placeID: favorite.placeID, path: favorite.path)
+            }
+            if !exists {
+                all.append(favorite)
+                added += 1
+            }
+        }
+        if added > 0 { favorites = all }
+        return added
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(favorites) else { return }
         UserDefaults.standard.set(data, forKey: Self.storageKey)

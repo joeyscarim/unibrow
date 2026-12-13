@@ -39,7 +39,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Never in Backups",
-                    detail: "Backups hold your machines and snippets, but no passwords. After restoring, you enter them again.",
+                    detail: "Backups hold your machines, snippets, favorites and settings, but no passwords or trusted server keys. After restoring, you enter passwords again.",
                     systemImage: "externaldrive.badge.timemachine"
                 )
             }

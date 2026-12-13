@@ -38,6 +38,29 @@ struct AppIconOption: Identifiable {
         AppIconOption(name: "Candy Cane", key: "CandyCane", alternateIconName: "AppIcon-CandyCane"),
         AppIconOption(name: "Duobrow", key: "Duobrow", alternateIconName: "AppIcon-Duobrow"),
     ]
+
+    static var all: [AppIconOption] { themed + cyclops + limitedEdition }
+
+    /// The icon the app is using now.
+    static var current: AppIconOption? {
+        all.first { $0.alternateIconName == UIApplication.shared.alternateIconName }
+    }
+
+    /// Switches to this icon if it isn't already in use, for restoring a
+    /// backup. Finishes once iOS's "You have changed the icon" alert is
+    /// dismissed. Returns whether it changed.
+    func apply() async -> Bool {
+        guard alternateIconName != UIApplication.shared.alternateIconName,
+              UIApplication.shared.supportsAlternateIcons else { return false }
+        // As in the picker: never ask iOS for an icon this build doesn't have.
+        if let alternateIconName, !AppIconSection.bundledIconNames.contains(alternateIconName) { return false }
+        do {
+            try await UIApplication.shared.setAlternateIconName(alternateIconName)
+            return true
+        } catch {
+            return false
+        }
+    }
 }
 
 /// The row in Settings that opens the Icon page, showing the current icon.
@@ -45,7 +68,7 @@ struct AppIconSettingsRow: View {
     @State private var currentIconName = UIApplication.shared.alternateIconName
 
     private var currentIcon: String {
-        let all = AppIconOption.themed + AppIconOption.cyclops + AppIconOption.limitedEdition
+        let all = AppIconOption.all
         return all.first { $0.alternateIconName == currentIconName }?.name ?? ""
     }
 
@@ -199,7 +222,7 @@ struct AppIconSection: View {
     }
 
     /// The alternate icons this build includes (Info.plist `CFBundleAlternateIcons`).
-    private static let bundledIconNames: Set<String> = {
+    static let bundledIconNames: Set<String> = {
         let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
         let alternates = icons?["CFBundleAlternateIcons"] as? [String: Any]
         return Set(alternates.map { Array($0.keys) } ?? [])

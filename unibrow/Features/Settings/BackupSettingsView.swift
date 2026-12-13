@@ -1,11 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → General → Backup Settings: save machines and snippets to a file in Files, and
-/// restore them from one.
+/// Settings → General → Backup Settings: save machines, snippets, favorite
+/// folders, settings and the app icon to a file in Files, and restore them.
 struct BackupSettingsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
 
     @State private var exportDocument: BackupDocument?
     @State private var showingImporter = false
@@ -26,7 +27,7 @@ struct BackupSettingsView: View {
                     Label("Restore from Backup", systemImage: "square.and.arrow.down")
                 }
             } footer: {
-                Text("Saves your machines and snippets to a file. Passwords aren't included, so you may need to enter them again after restoring.")
+                Text("Saves your machines, snippets, favorite folders, settings and app icon to a file. Passwords and trusted server keys aren't included, so you may need to enter passwords again after restoring.")
             }
         }
         .listStyle(.insetGrouped)
@@ -48,7 +49,7 @@ struct BackupSettingsView: View {
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url):
-                restore(from: url)
+                Task { await restore(from: url) }
             case .failure(let error):
                 message = BackupMessage(title: "Restore Failed", text: error.localizedDescription)
             }
@@ -62,7 +63,10 @@ struct BackupSettingsView: View {
         let backup = AppBackup(
             machines: machinesStore.machinesForBackup,
             snippetFolders: snippetsStore.folders,
-            snippets: snippetsStore.snippets
+            snippets: snippetsStore.snippets,
+            favoriteFolders: favoritesStore.favorites,
+            settings: AppBackup.currentSettings(),
+            appIcon: AppIconOption.current?.key
         )
         do {
             exportDocument = BackupDocument(data: try backup.encoded())
@@ -71,7 +75,7 @@ struct BackupSettingsView: View {
         }
     }
 
-    private func restore(from url: URL) {
+    private func restore(from url: URL) async {
         let backup: AppBackup
         do {
             backup = try AppBackup.read(from: url)
@@ -86,14 +90,31 @@ struct BackupSettingsView: View {
         let machines = machinesStore.restore(backup.machines ?? [])
             + machinesStore.restoreLegacy(smb: backup.smbConnections ?? [], ssh: backup.sshConnections ?? [])
         let snippets = snippetsStore.restore(snippets: backup.snippets, folders: backup.snippetFolders)
-
-        let text: String
-        if machines == 0 && snippets == 0 {
-            text = "Everything in this backup is already here."
-        } else {
-            text = "Added \(Self.count(machines, "machine")) and \(Self.count(snippets, "snippet")). Anything already here was left as is."
+        let favorites = favoritesStore.restore(backup.favoriteFolders ?? [])
+        let settings = backup.applySettings()
+        // Last, since iOS shows its own alert for an icon change.
+        if let key = backup.appIcon, let icon = AppIconOption.all.first(where: { $0.key == key }) {
+            _ = await icon.apply()
         }
-        message = BackupMessage(title: "Backup Restored", text: text)
+
+        var lines: [String] = []
+        if machines == 0 && snippets == 0 && favorites == 0 {
+            lines.append(settings > 0
+                ? "Your machines, snippets and favorites in this backup are already here."
+                : "Everything in this backup is already here.")
+        } else {
+            lines.append("Added \(Self.list([Self.count(machines, "machine"), Self.count(snippets, "snippet"), Self.count(favorites, "favorite")])). Anything already here was left as is.")
+        }
+        if settings > 0 {
+            lines.append("Settings were restored.")
+        }
+        message = BackupMessage(title: "Backup Restored", text: lines.joined(separator: " "))
+    }
+
+    /// "a, b and c"
+    private static func list(_ items: [String]) -> String {
+        guard items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " and " + items.last!
     }
 
     private static func count(_ n: Int, _ noun: String) -> String {
