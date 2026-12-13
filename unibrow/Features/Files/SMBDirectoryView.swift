@@ -514,7 +514,6 @@ private struct MediaThumbnail: View {
                 image: image,
                 maxWidth: style.containerWidth,
                 maxHeight: style.containerHeight,
-                cornerRadius: style.cornerRadius,
                 showsPlayButton: isVideo,
                 playButtonSize: style.playButtonSize
             )
@@ -553,11 +552,12 @@ private struct MediaThumbnail: View {
     }
 }
 
+/// The whole photo, scaled to fit its box, with square corners so none of it
+/// is cut off.
 private struct AspectFitThumbnail: View {
     let image: UIImage
     let maxWidth: CGFloat
     let maxHeight: CGFloat
-    let cornerRadius: CGFloat
     let showsPlayButton: Bool
     let playButtonSize: CGFloat
 
@@ -567,7 +567,6 @@ private struct AspectFitThumbnail: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
 
             if showsPlayButton {
                 Image(systemName: "play.circle.fill")
