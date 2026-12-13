@@ -9,11 +9,11 @@ struct MachinesView: View {
     @EnvironmentObject private var status: MachineStatusStore
     @State private var editing: MachineSheet?
     @State private var machineToDelete: Machine?
-    @AppStorage(MachineListLayout.machinesStorageKey) private var layout = MachineListLayout.list
 
     var body: some View {
         MachineCollection(
-            layout: layout,
+            // Always a list: this is for setting machines up, not using them.
+            layout: .list,
             machines: machinesStore.machines,
             onMove: { source, destination in
                 machinesStore.move(fromOffsets: source, toOffset: destination)
@@ -23,17 +23,10 @@ struct MachinesView: View {
             Button {
                 editing = .edit(machine)
             } label: {
-                MachineRow(machine: machine, layout: layout)
+                MachineRow(machine: machine)
             }
             .tint(.primary)
         } actions: { machine in
-            if layout == .tiles {
-                Button {
-                    editing = .edit(machine)
-                } label: {
-                    Label("Edit", systemImage: "pencil")
-                }
-            }
             Button(role: .destructive) {
                 machineToDelete = machine
             } label: {
@@ -53,11 +46,6 @@ struct MachinesView: View {
         .navigationTitle("Machines")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !machinesStore.machines.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    MachineLayoutToggle(layout: $layout)
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     editing = .add
@@ -114,33 +102,17 @@ enum MachineSheet: Identifiable {
 
 private struct MachineRow: View {
     let machine: Machine
-    let layout: MachineListLayout
     @EnvironmentObject private var sshPool: SSHConnectionPool
 
     var body: some View {
-        switch layout {
-        case .list:
-            MachineRowLabel(
-                icon: machine.displayIcon,
-                name: machine.name,
-                address: machine.host,
-                detail: openIn
-            ) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-                services(smbTitle: shareSummary)
-            }
-        case .tiles:
-            MachineTileLabel(
-                icon: machine.displayIcon,
-                name: machine.name,
-                address: machine.host,
-                detail: openIn
-            ) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
-            } labels: {
-                // A tile is too narrow for the share count.
-                services(smbTitle: "SMB")
-            }
+        MachineRowLabel(
+            icon: machine.displayIcon,
+            name: machine.name,
+            address: machine.host,
+            detail: openIn
+        ) {
+            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            services(smbTitle: shareSummary)
         }
     }
 

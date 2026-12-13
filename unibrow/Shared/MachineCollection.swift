@@ -7,7 +7,6 @@ enum MachineListLayout: String, CaseIterable, Identifiable {
 
     static let filesStorageKey = "files_machine_layout"
     static let terminalStorageKey = "terminal_machine_layout"
-    static let machinesStorageKey = "machines_machine_layout"
 
     var id: String { rawValue }
 
