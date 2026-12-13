@@ -10,6 +10,8 @@ struct MediaGalleryGrid: View {
     let onSelect: (SMBItem) -> Void
     var onShowInfo: (SMBItem) -> Void = { _ in }
     var onSendTo: ((SMBItem) -> Void)? = nil
+    /// Shown above the photos, scrolling with them (the breadcrumbs).
+    var header: AnyView? = nil
 
     @State private var columnCount = 3
 
@@ -34,6 +36,9 @@ struct MediaGalleryGrid: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: columnCount)
 
         ScrollView {
+            if let header {
+                header
+            }
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(Array(media.enumerated()), id: \.element.id) { index, item in
                     Button {

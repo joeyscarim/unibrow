@@ -44,7 +44,13 @@ struct SMBDirectoryView: View {
 
             if isContentReady {
                 if isGallery {
-                    MediaGalleryGrid(items: directoryItems, onSelect: handleTap, onShowInfo: { detailsItem = $0 }, onSendTo: { sendItem = $0 })
+                    MediaGalleryGrid(
+                        items: directoryItems,
+                        onSelect: handleTap,
+                        onShowInfo: { detailsItem = $0 },
+                        onSendTo: { sendItem = $0 },
+                        header: showBreadcrumbs ? AnyView(breadcrumbs) : nil
+                    )
                 } else {
                     browserContent
                 }
@@ -55,14 +61,6 @@ struct SMBDirectoryView: View {
                     .accessibilityLabel("Loading")
             }
         }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if showBreadcrumbs {
-                    // Opaque, so files and photos scrolling up stop at the
-                    // bar instead of showing through it.
-                    FilesBreadcrumbBar(path: path)
-                        .background(Color.black)
-                }
-            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsGalleryButton {
                     BottomButtonBar(
@@ -174,10 +172,19 @@ struct SMBDirectoryView: View {
             }
     }
 
+    /// The path from the top of the place, as the first row of the folder's
+    /// scroll area: there when a folder opens, scrolling away with the files.
+    private var breadcrumbs: some View {
+        FilesBreadcrumbBar(path: path)
+    }
+
     @ViewBuilder
     private var browserContent: some View {
         if showGrid {
             ScrollView {
+                if showBreadcrumbs {
+                    breadcrumbs
+                }
                 LazyVGrid(columns: columns, spacing: 22) {
                     ForEach(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
                         gridRow(for: item)
@@ -187,9 +194,17 @@ struct SMBDirectoryView: View {
                 .padding(12)
             }
         } else {
-            List(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
-                listRow(for: item)
-                    .onAppear { prefetchThumbnails(around: index, ahead: 10, behind: 5) }
+            List {
+                if showBreadcrumbs {
+                    breadcrumbs
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                ForEach(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
+                    listRow(for: item)
+                        .onAppear { prefetchThumbnails(around: index, ahead: 10, behind: 5) }
+                }
             }
         }
     }
