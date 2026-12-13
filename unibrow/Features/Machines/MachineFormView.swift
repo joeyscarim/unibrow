@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Add or edit a machine: its address, SSH, and file sharing (SMB) with its
-/// shares. Added from the Machines tab; edited there or by swiping a row in
-/// Files or Terminal. Shown in a sheet.
+/// shares. Added from Settings → Machines or the + in Files and Terminal;
+/// edited from Settings → Machines or by swiping a row in Files or Terminal.
+/// Shown in a sheet.
 struct MachineFormView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @Environment(\.dismiss) private var dismiss

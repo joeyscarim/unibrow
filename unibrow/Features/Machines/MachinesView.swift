@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The Machines tab: every computer, what it offers (file sharing, SSH) and
-/// whether each answers right now. Adding and editing machines happens here;
-/// Files and Terminal list the same machines.
+/// Settings → Machines: every computer, what it offers (file sharing, SSH)
+/// and whether each answers right now. Machines are added, edited, deleted and
+/// reordered here; Files and Terminal list the same machines, and can add and
+/// edit them too.
 struct MachinesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var status: MachineStatusStore
@@ -11,94 +12,93 @@ struct MachinesView: View {
     @AppStorage(MachineListLayout.machinesStorageKey) private var layout = MachineListLayout.list
 
     var body: some View {
-        NavigationStack {
-            MachineCollection(
-                layout: layout,
-                machines: machinesStore.machines,
-                onMove: { source, destination in
-                    machinesStore.move(fromOffsets: source, toOffset: destination)
-                }
-            ) { machine in
+        MachineCollection(
+            layout: layout,
+            machines: machinesStore.machines,
+            onMove: { source, destination in
+                machinesStore.move(fromOffsets: source, toOffset: destination)
+            }
+        ) { machine in
+            Button {
+                editing = .edit(machine)
+            } label: {
+                MachineRow(machine: machine, layout: layout)
+            }
+            .tint(.primary)
+        } actions: { machine in
+            if layout == .tiles {
                 Button {
                     editing = .edit(machine)
                 } label: {
-                    MachineRow(machine: machine, layout: layout)
-                }
-                .tint(.primary)
-            } actions: { machine in
-                if layout == .tiles {
-                    Button {
-                        editing = .edit(machine)
-                    } label: {
-                        Label("Edit", systemImage: "pencil")
-                    }
-                }
-                Button(role: .destructive) {
-                    machineToDelete = machine
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-            } empty: {
-                ContentUnavailableView {
-                    Label("No Machines", systemImage: "externaldrive")
-                } description: {
-                    Text("Add a computer, NAS or server, then turn on file sharing, SSH or both.")
-                } actions: {
-                    Button("Add Machine") {
-                        editing = .add
-                    }
+                    Label("Edit", systemImage: "pencil")
                 }
             }
-            .navigationTitle("Machines")
-            .toolbar {
-                if !machinesStore.machines.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        MachineLayoutToggle(layout: $layout)
-                    }
+            Button(role: .destructive) {
+                machineToDelete = machine
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        } empty: {
+            ContentUnavailableView {
+                Label("No Machines", systemImage: "externaldrive")
+            } description: {
+                Text("Add a computer, NAS or server, then turn on file sharing, SSH or both.")
+            } actions: {
+                Button("Add Machine") {
+                    editing = .add
                 }
+            }
+        }
+        .navigationTitle("Machines")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !machinesStore.machines.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        editing = .add
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Add Machine")
+                    MachineLayoutToggle(layout: $layout)
                 }
             }
-            .refreshable {
-                await status.refresh(machinesStore.machines)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    editing = .add
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add Machine")
             }
-            .task(id: machinesStore.machines) {
-                await status.refresh(machinesStore.machines)
-            }
-            .sheet(item: $editing) { sheet in
-                NavigationStack {
-                    switch sheet {
-                    case .add: MachineFormView()
-                    case .edit(let machine): MachineFormView(machine: machine)
-                    }
+        }
+        .refreshable {
+            await status.refresh(machinesStore.machines)
+        }
+        .task(id: machinesStore.machines) {
+            await status.refresh(machinesStore.machines)
+        }
+        .sheet(item: $editing) { sheet in
+            NavigationStack {
+                switch sheet {
+                case .add: MachineFormView()
+                case .edit(let machine): MachineFormView(machine: machine)
                 }
             }
-            .confirmationDialog(
-                "Delete “\(machineToDelete?.name ?? "")”?",
-                isPresented: Binding(
-                    get: { machineToDelete != nil },
-                    set: { if !$0 { machineToDelete = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: machineToDelete
-            ) { machine in
-                Button("Delete Machine", role: .destructive) {
-                    machinesStore.delete(machine)
-                }
-            } message: { _ in
-                Text("Its saved passwords are removed too.")
+        }
+        .confirmationDialog(
+            "Delete “\(machineToDelete?.name ?? "")”?",
+            isPresented: Binding(
+                get: { machineToDelete != nil },
+                set: { if !$0 { machineToDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: machineToDelete
+        ) { machine in
+            Button("Delete Machine", role: .destructive) {
+                machinesStore.delete(machine)
             }
+        } message: { _ in
+            Text("Its saved passwords are removed too.")
         }
     }
 }
 
-/// Which form the Machines tab (or Files and Terminal) has open.
+/// Which machine form Settings → Machines, Files or Terminal has open.
 enum MachineSheet: Identifiable {
     case add
     case edit(Machine)

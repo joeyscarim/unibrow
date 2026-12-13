@@ -150,13 +150,13 @@ struct SendToSheet: View {
                     ContentUnavailableView(
                         "Folders Need SSH Here",
                         systemImage: "folder.badge.questionmark",
-                        description: Text("A folder is copied by the machine it's on, over SSH. Turn on SSH for \(sourceMachineAndPlace?.0.name ?? "this machine") in the Machines tab to copy its folders.")
+                        description: Text("A folder is copied by the machine it's on, over SSH. Turn on SSH for \(sourceMachineAndPlace?.0.name ?? "this machine") in Settings → Machines to copy its folders.")
                     )
                 } else if destinations.isEmpty {
                     ContentUnavailableView(
                         "No Machines with SSH",
                         systemImage: "apple.terminal",
-                        description: Text("Turn on SSH for a machine in the Machines tab to copy files to it.")
+                        description: Text("Turn on SSH for a machine in Settings → Machines to copy files to it.")
                     )
                 } else {
                     ForEach(destinations) { connection in
@@ -344,7 +344,7 @@ final class SendToCoordinator: ObservableObject {
             guard let source = directSource else {
                 stage = .problem(problem(
                     title: "Folders Need SSH Here",
-                    message: "A folder is copied by the machine it's on, over SSH. Turn SSH on for it in the Machines tab."
+                    message: "A folder is copied by the machine it's on, over SSH. Turn SSH on for it in Settings → Machines."
                 ))
                 return
             }

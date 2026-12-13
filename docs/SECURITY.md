@@ -32,7 +32,7 @@ The terminal, SFTP browsing in Files, and Copy To use SSH via [Citadel](https://
 
 ### Status checks
 
-The Machines tab shows whether each service is up by opening a TCP connection to its port (445 for SMB, the SSH port for SSH) and closing it. It doesn't sign in or send anything.
+The status dots in Files, Terminal and Settings → Machines show whether each service is up by opening a TCP connection to its port (445 for SMB, the SSH port for SSH) and closing it. It doesn't sign in or send anything.
 
 ### Optional SMB3 encryption
 
@@ -68,7 +68,7 @@ Machine passwords (file sharing and SSH) are stored in the iOS **Keychain** unde
 
 Machine details (name, address, shares, usernames, ports, encryption preference) are stored in **UserDefaults** without passwords.
 
-Before the Machines tab, passwords were keyed by `host|share|username` (Files) and `ssh|<id>` (Terminal). Migration copies each one to the machine's own item and reads it back to check it; the old item stays as a fallback until the machine gets a new password, turns that service off or is deleted.
+Before machines were introduced, passwords were keyed by `host|share|username` (Files) and `ssh|<id>` (Terminal). Migration copies each one to the machine's own item and reads it back to check it; the old item stays as a fallback until the machine gets a new password, turns that service off or is deleted.
 
 ### What you should know
 

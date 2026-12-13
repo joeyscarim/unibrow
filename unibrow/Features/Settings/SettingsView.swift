@@ -1,8 +1,25 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @EnvironmentObject private var machinesStore: MachinesStore
+
     var body: some View {
         List {
+            Section {
+                NavigationLink {
+                    MachinesView()
+                } label: {
+                    LabeledContent {
+                        Text("\(machinesStore.machines.count)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Machines", systemImage: "externaldrive")
+                    }
+                }
+            } footer: {
+                Text("The computers, NAS and servers you connect to, and what each offers.")
+            }
+
             Section("General") {
                 NavigationLink {
                     FilesSettingsView()

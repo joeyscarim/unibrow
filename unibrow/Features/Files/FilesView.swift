@@ -29,7 +29,11 @@ struct FilesView: View {
                 ContentUnavailableView {
                     Label("No Machines", systemImage: "externaldrive.badge.questionmark")
                 } description: {
-                    Text("Add a computer or NAS in the Machines tab, with file sharing (SMB) or SSH turned on.")
+                    Text("Add a computer or NAS with file sharing (SMB) or SSH turned on.")
+                } actions: {
+                    Button("Add Machine") {
+                        editing = .add
+                    }
                 }
             }
             // All machines, not just these: the checks are shared with the other tabs.
@@ -45,6 +49,14 @@ struct FilesView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         MachineLayoutToggle(layout: $layout)
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        editing = .add
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add Machine")
                 }
             }
             .navigationDestination(for: FilesMachineRoute.self) { route in
@@ -73,8 +85,9 @@ struct FilesView: View {
             }
             .sheet(item: $editing) { sheet in
                 NavigationStack {
-                    if case .edit(let machine) = sheet {
-                        MachineFormView(machine: machine)
+                    switch sheet {
+                    case .add: MachineFormView()
+                    case .edit(let machine): MachineFormView(machine: machine)
                     }
                 }
             }
@@ -143,7 +156,7 @@ private struct FilesMachineRow: View {
         }
     }
 
-    /// How Files reaches this machine, SSH's first like the Machines tab.
+    /// How Files reaches this machine, SSH's first like Settings → Machines.
     @ViewBuilder
     private var services: some View {
         if hasSFTP {

@@ -26,7 +26,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Status Checks",
-                    detail: "The Machines tab shows what's online by briefly opening a connection to each service's port. It doesn't sign in.",
+                    detail: "The green and red dots next to each machine come from briefly opening a connection to each service's port. It doesn't sign in.",
                     systemImage: "dot.radiowaves.left.and.right"
                 )
             }

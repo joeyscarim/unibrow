@@ -14,7 +14,7 @@ import NIOCore
 /// connects again, and everything opened after that shares the new connection.
 @MainActor
 final class SSHConnectionPool: ObservableObject {
-    /// What a lease is for, shown on the Machines tab.
+    /// What a lease is for, shown in Settings → Machines.
     enum Purpose: String, CaseIterable {
         case terminal = "Terminal"
         case files = "Files"
@@ -24,7 +24,7 @@ final class SSHConnectionPool: ObservableObject {
     /// How long a connection stays open with no users.
     let idleTimeout: Duration
 
-    /// What's using each machine's connection right now, for the Machines tab.
+    /// What's using each machine's connection right now, for Settings → Machines.
     @Published private(set) var activity: [UUID: [Purpose: Int]] = [:]
 
     private var connections: [UUID: PooledSSHConnection] = [:]
@@ -263,7 +263,7 @@ private final class PooledSSHConnection {
     private func didConnect(_ client: SSHClient) {
         connectTask = nil
         self.client = client
-        // Refresh the Machines tab when the connection drops.
+        // Refresh Settings → Machines when the connection drops.
         let onChange = onChange
         client.onDisconnect {
             Task { @MainActor in onChange() }

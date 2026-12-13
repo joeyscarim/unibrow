@@ -38,7 +38,11 @@ struct TerminalConnectionsView: View {
                 ContentUnavailableView {
                     Label("No Machines", systemImage: "apple.terminal")
                 } description: {
-                    Text("Add a computer or server in the Machines tab, with SSH turned on.")
+                    Text("Add a computer or server with SSH turned on.")
+                } actions: {
+                    Button("Add Machine") {
+                        editing = .add
+                    }
                 }
             }
             // All machines, not just these: the checks are shared with the other tabs.
@@ -55,6 +59,14 @@ struct TerminalConnectionsView: View {
                         MachineLayoutToggle(layout: $layout)
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        editing = .add
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add Machine")
+                }
             }
             .navigationDestination(for: SavedSSHConnection.self) { connection in
                 let theme = terminalTheme(forMachineID: connection.id)
@@ -67,8 +79,9 @@ struct TerminalConnectionsView: View {
             }
             .sheet(item: $editing) { sheet in
                 NavigationStack {
-                    if case .edit(let machine) = sheet {
-                        MachineFormView(machine: machine)
+                    switch sheet {
+                    case .add: MachineFormView()
+                    case .edit(let machine): MachineFormView(machine: machine)
                     }
                 }
             }
