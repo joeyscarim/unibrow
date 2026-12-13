@@ -186,6 +186,8 @@ struct ImageGalleryView: View {
     }
 }
 
+/// Swipes between photos with the system's paging, so pages always move side
+/// by side. Only pages near the one on screen are made.
 private struct PagingImageViewer: View {
     let items: [SMBItem]
     @Binding var selectedIndex: Int
@@ -195,62 +197,60 @@ private struct PagingImageViewer: View {
     let onDismissDrag: (CGFloat) -> Void
     let onDismissDragEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
 
-    @State private var pageDragOffset: CGFloat = 0
+    /// The page on screen, as the scroll view sees it.
+    @State private var position: SMBItem.ID?
+    /// How far the photo on screen is zoomed in. Swiping is off while zoomed,
+    /// so dragging moves around the photo instead.
     @State private var currentScale: CGFloat = 1
 
-    var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
+    private var isZoomed: Bool { currentScale > 1.01 }
 
-            HStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    ZStack {
-                        if abs(index - selectedIndex) > 1 {
-                            // Far from the current photo: nothing to show or load.
-                            Color.clear
-                        } else if let image = loadedImages[item.path] {
-                            ZoomablePagedImageView(
-                                image: image,
-                                currentScale: scaleBinding(for: index),
-                                onPageDrag: { translation in
-                                    if currentScale <= 1.01 {
-                                        pageDragOffset = translation
-                                    }
-                                },
-                                onPageDragEnded: { translation, predicted in
-                                    guard currentScale <= 1.01 else {
-                                        pageDragOffset = 0
-                                        return
-                                    }
-                                    finishPageDrag(translation, predicted, width: width)
-                                },
-                                onDismissDrag: { translation in
-                                    guard currentScale <= 1.01 else { return }
-                                    pageDragOffset = 0
-                                    onDismissDrag(translation)
-                                },
-                                onDismissDragEnded: { translation, predicted in
-                                    guard currentScale <= 1.01 else { return }
-                                    onDismissDragEnded(translation, predicted)
-                                }
-                            )
-                        } else {
-                            LoadingPhotoView(
-                                entry: smbStore.thumbnails.entry(for: item),
-                                failed: failedPaths.contains(item.path)
-                            )
-                            .gesture(placeholderDrag(width: width))
-                        }
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        page(for: item, at: index)
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .clipped()
+                            .id(item.id)
                     }
-                    .frame(width: width, height: proxy.size.height)
                 }
+                .scrollTargetLayout()
             }
-            .offset(x: -CGFloat(selectedIndex) * width + pageDragOffset)
-            .animation(.spring(response: 0.32, dampingFraction: 0.85), value: selectedIndex)
-            .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.86), value: pageDragOffset)
-            .clipped()
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $position)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(isZoomed)
+            .simultaneousGesture(dismissDrag)
+            .onAppear {
+                guard items.indices.contains(selectedIndex) else { return }
+                let id = items[selectedIndex].id
+                position = id
+                proxy.scrollTo(id, anchor: .leading)
+            }
+            .onChange(of: position) { _, id in
+                guard let id, let index = items.firstIndex(where: { $0.id == id }), index != selectedIndex else { return }
+                selectedIndex = index
+                currentScale = 1
+            }
         }
         .background(Color.black)
+    }
+
+    @ViewBuilder
+    private func page(for item: SMBItem, at index: Int) -> some View {
+        if abs(index - selectedIndex) > 1 {
+            // Far from the current photo: nothing to show or load.
+            Color.black
+        } else if let image = loadedImages[item.path] {
+            ZoomablePagedImageView(image: image, currentScale: scaleBinding(for: index))
+        } else {
+            LoadingPhotoView(
+                entry: smbStore.thumbnails.entry(for: item),
+                failed: failedPaths.contains(item.path)
+            )
+        }
     }
 
     private func scaleBinding(for index: Int) -> Binding<CGFloat> {
@@ -264,43 +264,25 @@ private struct PagingImageViewer: View {
         )
     }
 
-    /// Moves to the next or previous photo if the swipe went far enough.
-    private func finishPageDrag(_ translation: CGFloat, _ predicted: CGFloat, width: CGFloat) {
-        let threshold = width * 0.2
-        let predictedThreshold = width * 0.35
-        var newIndex = selectedIndex
-
-        if translation < -threshold || predicted < -predictedThreshold {
-            newIndex = min(selectedIndex + 1, items.count - 1)
-        } else if translation > threshold || predicted > predictedThreshold {
-            newIndex = max(selectedIndex - 1, 0)
-        }
-
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-            selectedIndex = newIndex
-            pageDragOffset = 0
-        }
-    }
-
-    /// Swiping (or pulling down to close) works on a photo that's still loading too.
-    private func placeholderDrag(width: CGFloat) -> some Gesture {
+    /// Pulling down closes the gallery, unless the photo is zoomed in.
+    private var dismissDrag: some Gesture {
         DragGesture()
             .onChanged { value in
-                let t = value.translation
-                if t.height > 0 && t.height > abs(t.width) {
-                    onDismissDrag(t.height)
-                } else if abs(t.width) > abs(t.height) {
-                    pageDragOffset = t.width
-                }
+                guard !isZoomed, isDownward(value.translation) else { return }
+                onDismissDrag(value.translation.height)
             }
             .onEnded { value in
-                let t = value.translation
-                if t.height > 0 && t.height > abs(t.width) {
-                    onDismissDragEnded(t.height, value.predictedEndTranslation.height)
+                guard !isZoomed else { return }
+                if isDownward(value.translation) {
+                    onDismissDragEnded(value.translation.height, value.predictedEndTranslation.height)
                 } else {
-                    finishPageDrag(t.width, value.predictedEndTranslation.width, width: width)
+                    onDismissDragEnded(0, 0)
                 }
             }
+    }
+
+    private func isDownward(_ translation: CGSize) -> Bool {
+        translation.height > 0 && translation.height > abs(translation.width)
     }
 }
 
@@ -338,10 +320,6 @@ private struct LoadingPhotoView: View {
 private struct ZoomablePagedImageView: View {
     let image: UIImage
     @Binding var currentScale: CGFloat
-    let onPageDrag: (CGFloat) -> Void
-    let onPageDragEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
-    let onDismissDrag: (CGFloat) -> Void
-    let onDismissDragEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
 
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
@@ -401,40 +379,22 @@ private struct ZoomablePagedImageView: View {
                         }
                 )
                 .simultaneousGesture(
+                    // Moves around a zoomed-in photo. Otherwise the drag is the
+                    // scroll view's (swiping) or the gallery's (pulling down).
                     DragGesture()
                         .onChanged { value in
-                            if scale > 1.01 {
-                                offset = CGSize(
-                                    width: baseOffset.width + value.translation.width,
-                                    height: baseOffset.height + value.translation.height
-                                )
-                            } else if isDismissDrag(value.translation) {
-                                onDismissDrag(value.translation.height)
-                            } else if abs(value.translation.width) > abs(value.translation.height) {
-                                onPageDrag(value.translation.width)
-                            }
+                            guard scale > 1.01 else { return }
+                            offset = CGSize(
+                                width: baseOffset.width + value.translation.width,
+                                height: baseOffset.height + value.translation.height
+                            )
                         }
-                        .onEnded { value in
-                            if scale > 1.01 {
-                                baseOffset = offset
-                            } else if isDismissDrag(value.translation) {
-                                onDismissDragEnded(
-                                    value.translation.height,
-                                    value.predictedEndTranslation.height
-                                )
-                            } else if abs(value.translation.width) > abs(value.translation.height) {
-                                onPageDragEnded(
-                                    value.translation.width,
-                                    value.predictedEndTranslation.width
-                                )
-                            }
+                        .onEnded { _ in
+                            guard scale > 1.01 else { return }
+                            baseOffset = offset
                         }
                 )
                 .background(Color.black)
         }
-    }
-
-    private func isDismissDrag(_ translation: CGSize) -> Bool {
-        translation.height > 0 && abs(translation.height) > abs(translation.width)
     }
 }

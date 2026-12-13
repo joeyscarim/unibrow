@@ -449,6 +449,8 @@ private struct MediaThumbnail: View {
             placeholder
 
         } else {
+            // Fills the box, so the spinner is in its middle rather than sitting
+            // on the bottom with the grid's pictures.
             ZStack {
                 ProgressView()
 
@@ -459,6 +461,7 @@ private struct MediaThumbnail: View {
                         .shadow(radius: style == .grid ? 4 : 2)
                 }
             }
+            .frame(width: style.containerWidth, height: style.containerHeight)
         }
     }
 
