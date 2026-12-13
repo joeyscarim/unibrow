@@ -16,9 +16,10 @@ final class SMBStore: ObservableObject {
     let thumbnails = ThumbnailLoader()
 
     /// The connected server. Everything Files does goes through this, so it
-    /// works the same over SMB or SFTP.
+    /// works the same over SMB, SFTP, or in a Files app folder.
     private var fileSystem: (any RemoteFileSystem)?
-    /// Which place is open: a share's ID, or an SFTP place's (see `FilesPlace`).
+    /// Which place is open: a share's ID, an SFTP place's (see `FilesPlace`), or
+    /// a Files app folder's.
     private(set) var activePlaceID: String?
     /// Where the open place starts: "/" for a share, a folder such as
     /// "/home/joey" over SFTP.
@@ -94,6 +95,22 @@ final class SMBStore: ObservableObject {
         self.rootPath = rootPath
         currentPath = rootPath
         connectionSummary = session.connection.displayAddress
+        activePlaceID = placeID
+        activeThumbnailCacheNamespace = placeID
+        thumbnails.ensureCacheDirectory()
+    }
+
+    /// Browses a folder picked from the Files app. The store closes it on
+    /// disconnect.
+    func attach(localFileSystem newFileSystem: LocalFileSystem, placeID: String, summary: String) async {
+        await disconnect()
+
+        fileSystem = newFileSystem
+        thumbnails.attach(fileSystem: newFileSystem)
+        isConnected = true
+        rootPath = "/"
+        currentPath = "/"
+        connectionSummary = summary
         activePlaceID = placeID
         activeThumbnailCacheNamespace = placeID
         thumbnails.ensureCacheDirectory()

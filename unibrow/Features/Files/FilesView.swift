@@ -1,15 +1,20 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Files tab: machines with file sharing or SSH. A machine with one place
 /// (a share, or its SSH home folder over SFTP) opens straight into it; with
-/// several, it lists them first.
+/// several, it lists them first. Folders picked from the Files app are listed
+/// under "Files App", like one more machine.
 struct FilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machineStatus: MachineStatusStore
     @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
+    @EnvironmentObject private var filesAppFolders: FilesAppFoldersStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
+    @State private var showingFolderPicker = false
+    @State private var folderPickerError: String?
     @AppStorage(MachineListLayout.filesStorageKey) private var layout = MachineListLayout.list
     /// Which machines' favorites are expanded (`ExpandedGroups`).
     @AppStorage("files_expanded_favorites") private var expandedFavoriteGroups = ""
@@ -18,9 +23,14 @@ struct FilesView: View {
         machinesStore.machines.filter(\.appearsInFiles)
     }
 
+    /// With no machines the tab is a plain list, whatever the layout setting.
+    private var effectiveLayout: MachineListLayout {
+        machines.isEmpty ? .list : layout
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            MachineCollection(layout: layout, machines: machines, machinesTitle: "Machines") { machine in
+            MachineCollection(layout: layout, machines: machines, machinesTitle: "Machines", showsBelowWhenEmpty: true) { machine in
                 machineLink(machine)
             } actions: { machine in
                 Button {
@@ -29,16 +39,22 @@ struct FilesView: View {
                     Label("Edit", systemImage: "pencil")
                 }
             } empty: {
-                ContentUnavailableView {
-                    Label("No Machines", systemImage: "externaldrive.badge.questionmark")
-                } description: {
-                    Text("Add a computer or NAS with file sharing (SMB) or SSH turned on.")
-                } actions: {
-                    Button("Add Machine") {
-                        editing = .add
+                if filesAppFolders.folders.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Machines", systemImage: "externaldrive.badge.questionmark")
+                    } description: {
+                        Text("Add a computer or NAS with file sharing (SMB) or SSH turned on, or a folder from the Files app.")
+                    } actions: {
+                        Button("Add Machine") {
+                            editing = .add
+                        }
+                        Button("Add Folder from Files") {
+                            showingFolderPicker = true
+                        }
                     }
                 }
             } below: {
+                filesAppSection
                 favoritesSection
             }
             // All machines, not just these: the checks are shared with the other tabs.
@@ -56,13 +72,36 @@ struct FilesView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        editing = .add
+                    Menu {
+                        Button {
+                            editing = .add
+                        } label: {
+                            Label("Add Machine", systemImage: "desktopcomputer")
+                        }
+                        Button {
+                            showingFolderPicker = true
+                        } label: {
+                            Label("Add Folder from Files", systemImage: "folder.badge.plus")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("Add Machine")
+                    .accessibilityLabel("Add")
                 }
+            }
+            .fileImporter(isPresented: $showingFolderPicker, allowedContentTypes: [.folder]) { result in
+                addFolder(result)
+            }
+            .alert("Couldn't Add Folder", isPresented: Binding(
+                get: { folderPickerError != nil },
+                set: { if !$0 { folderPickerError = nil } }
+            )) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(folderPickerError ?? "")
+            }
+            .navigationDestination(for: FilesAppRoute.self) { _ in
+                FilesAppFoldersView()
             }
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
@@ -72,23 +111,15 @@ struct FilesView: View {
                 }
             }
             .navigationDestination(for: FilesPlace.self) { route in
-                if let machine = machinesStore.machine(withID: route.machineID),
-                   let place = machine.place(withID: route.placeID) {
-                    ConnectionFilesView(machine: machine, place: place, openPath: route.openPath)
-                        .environment(\.filesOpenFolders) { folders in
-                            for folder in folders {
-                                navigationPath.append(folder)
-                            }
-                        }
-                        .environment(\.filesNavigateToDepth) { depth in
-                            // The stack is [places?, place, folder, folder, ...],
-                            // so a folder at `depth` sits at position
-                            // stackOffset + depth + 1.
-                            let extra = navigationPath.count - (route.stackOffset + depth + 1)
-                            if extra > 0 {
-                                navigationPath.removeLast(extra)
-                            }
-                        }
+                if route.machineID == FilesAppFolder.machineID {
+                    if let folder = filesAppFolders.folder(withPlaceID: route.placeID) {
+                        placeScreen(.filesApp(folder), route: route)
+                    } else {
+                        ContentUnavailableView("Folder Not Found", systemImage: "questionmark.folder")
+                    }
+                } else if let machine = machinesStore.machine(withID: route.machineID),
+                          let place = machine.place(withID: route.placeID) {
+                    placeScreen(.machine(machine, place), route: route)
                 } else {
                     missingMachine
                 }
@@ -111,6 +142,67 @@ struct FilesView: View {
         }
     }
 
+    private func placeScreen(_ source: ConnectionFilesView.Source, route: FilesPlace) -> some View {
+        ConnectionFilesView(source: source, openPath: route.openPath)
+            .environment(\.filesOpenFolders) { folders in
+                for folder in folders {
+                    navigationPath.append(folder)
+                }
+            }
+            .environment(\.filesNavigateToDepth) { depth in
+                // The stack is [places?, place, folder, folder, ...],
+                // so a folder at `depth` sits at position
+                // stackOffset + depth + 1.
+                let extra = navigationPath.count - (route.stackOffset + depth + 1)
+                if extra > 0 {
+                    navigationPath.removeLast(extra)
+                }
+            }
+    }
+
+    /// Keeps the picked folder and opens it.
+    private func addFolder(_ result: Result<URL, Error>) {
+        do {
+            let folder = try filesAppFolders.add(try result.get())
+            navigationPath.append(FilesPlace(machineID: FilesAppFolder.machineID, placeID: folder.placeID, stackOffset: 0))
+        } catch {
+            folderPickerError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Files App
+
+    /// The folders picked from the Files app, as one machine-like row (or tile)
+    /// that opens their list.
+    @ViewBuilder
+    private var filesAppSection: some View {
+        let folders = filesAppFolders.folders
+        if !folders.isEmpty {
+            let subtitle = folders.count == 1 ? folders[0].displayPath : "\(folders.count) folders"
+            switch effectiveLayout {
+            case .list:
+                Section {
+                    NavigationLink(value: FilesAppRoute()) {
+                        MachineRowLabel(icon: FilesAppRoute.icon, name: FilesAppRoute.title, address: subtitle) {
+                            EmptyView()
+                        }
+                    }
+                }
+            case .tiles:
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    NavigationLink(value: FilesAppRoute()) {
+                        MachineTileLabel(icon: FilesAppRoute.icon, name: FilesAppRoute.title, address: subtitle) {
+                            EmptyView()
+                        } labels: {
+                            EmptyView()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     /// One place opens straight in; several show the list of places first.
     @ViewBuilder
     private func machineLink(_ machine: Machine) -> some View {
@@ -128,15 +220,31 @@ struct FilesView: View {
 
     // MARK: - Favorites
 
-    /// Favorites grouped by machine, in the machines' order. Only ones whose
-    /// machine and place are still here.
-    private var favoriteGroups: [(machine: Machine, favorites: [FavoriteFolder])] {
-        machines.compactMap { machine in
+    /// Favorites grouped by machine, in the machines' order, then those in
+    /// Files App folders. Only ones whose machine (or folder) and place are
+    /// still here.
+    private var favoriteGroups: [FavoriteGroup] {
+        var groups = machines.compactMap { machine -> FavoriteGroup? in
             let favorites = favoritesStore.favorites.filter {
                 $0.machineID == machine.id && machine.place(withID: $0.placeID) != nil
             }
-            return favorites.isEmpty ? nil : (machine, favorites)
+            return favorites.isEmpty ? nil : FavoriteGroup(machineID: machine.id, machine: machine, title: machine.name, favorites: favorites)
         }
+        let filesApp = favoritesStore.favorites.filter {
+            $0.machineID == FilesAppFolder.machineID && filesAppFolders.folder(withPlaceID: $0.placeID) != nil
+        }
+        if !filesApp.isEmpty {
+            groups.append(FavoriteGroup(machineID: FilesAppFolder.machineID, icon: FilesAppRoute.icon, title: FilesAppRoute.title, favorites: filesApp))
+        }
+        return groups
+    }
+
+    private struct FavoriteGroup {
+        let machineID: UUID
+        var machine: Machine? = nil
+        var icon: ConnectionIcon? = nil
+        let title: String
+        let favorites: [FavoriteFolder]
     }
 
     /// Starred folders, below the machines: a row per machine that expands to
@@ -145,20 +253,21 @@ struct FilesView: View {
     private var favoritesSection: some View {
         let groups = favoriteGroups
         if !groups.isEmpty {
-            switch layout {
+            switch effectiveLayout {
             case .list:
                 Section("Favorites") {
-                    ForEach(groups, id: \.machine.id) { group in
-                        let expanded = isExpanded(group.machine)
+                    ForEach(groups, id: \.machineID) { group in
+                        let expanded = isExpanded(group.machineID)
                         MachineGroupDisclosureRow(
                             machine: group.machine,
-                            title: group.machine.name,
+                            icon: group.icon,
+                            title: group.title,
                             count: group.favorites.count,
                             isExpanded: expanded
                         )
                         if expanded.wrappedValue {
                             ForEach(group.favorites) { favorite in
-                                favoriteLink(favorite, machine: group.machine, nested: true)
+                                favoriteLink(favorite, machineID: group.machineID, nested: true)
                                     .swipeActions(edge: .trailing) {
                                         // Just the icon: the name didn't fit beside the row.
                                         Button(role: .destructive) {
@@ -176,11 +285,12 @@ struct FilesView: View {
                 TileSectionHeader(title: "Favorites")
                     .padding(.top, 8)
                 VStack(spacing: 12) {
-                    ForEach(groups, id: \.machine.id) { group in
-                        let expanded = isExpanded(group.machine)
+                    ForEach(groups, id: \.machineID) { group in
+                        let expanded = isExpanded(group.machineID)
                         MachineGroupTileHeader(
                             machine: group.machine,
-                            title: group.machine.name,
+                            icon: group.icon,
+                            title: group.title,
                             count: group.favorites.count,
                             isExpanded: expanded
                         )
@@ -188,7 +298,7 @@ struct FilesView: View {
                         if expanded.wrappedValue {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                                 ForEach(group.favorites) { favorite in
-                                    favoriteLink(favorite, machine: group.machine)
+                                    favoriteLink(favorite, machineID: group.machineID)
                                         .buttonStyle(.plain)
                                         .contextMenu { removeFavoriteButton(favorite) }
                                 }
@@ -200,14 +310,14 @@ struct FilesView: View {
         }
     }
 
-    private func isExpanded(_ machine: Machine) -> Binding<Bool> {
-        ExpandedGroups.binding($expandedFavoriteGroups, id: machine.id.uuidString)
+    private func isExpanded(_ machineID: UUID) -> Binding<Bool> {
+        ExpandedGroups.binding($expandedFavoriteGroups, id: machineID.uuidString)
     }
 
     /// Opens the favorite's place, then the folders down to it.
-    private func favoriteLink(_ favorite: FavoriteFolder, machine: Machine, nested: Bool = false) -> some View {
-        NavigationLink(value: FilesPlace(machineID: machine.id, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
-            FavoriteFolderLabel(favorite: favorite, isTile: layout == .tiles)
+    private func favoriteLink(_ favorite: FavoriteFolder, machineID: UUID, nested: Bool = false) -> some View {
+        NavigationLink(value: FilesPlace(machineID: machineID, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
+            FavoriteFolderLabel(favorite: favorite, isTile: effectiveLayout == .tiles)
                 .padding(.leading, nested ? 40 : 0)
         }
     }
@@ -228,6 +338,12 @@ struct FilesView: View {
 /// A machine's list of places (its shares) in Files.
 struct FilesMachineRoute: Hashable {
     let machineID: UUID
+}
+
+/// The list of folders picked from the Files app.
+struct FilesAppRoute: Hashable {
+    static let title = "Files App"
+    static let icon = ConnectionIcon.symbol(name: "iphone", color: .gray)
 }
 
 /// One place on a machine (a share, or SFTP), opened in Files.

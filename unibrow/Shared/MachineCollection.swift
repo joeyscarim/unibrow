@@ -42,6 +42,9 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
     let machinesTitle: String?
     /// A note under the machines.
     let machinesFooter: String?
+    /// Shows `below` even with no machines, under `empty` (which is then laid
+    /// out as a list).
+    let showsBelowWhenEmpty: Bool
 
     init(
         layout: MachineListLayout,
@@ -49,6 +52,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
         onMove: ((IndexSet, Int) -> Void)? = nil,
         machinesTitle: String? = nil,
         machinesFooter: String? = nil,
+        showsBelowWhenEmpty: Bool = false,
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
         @ViewBuilder empty: @escaping () -> Empty,
@@ -59,6 +63,7 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
         self.onMove = onMove
         self.machinesTitle = machinesTitle
         self.machinesFooter = machinesFooter
+        self.showsBelowWhenEmpty = showsBelowWhenEmpty
         self.item = item
         self.actions = actions
         self.empty = empty
@@ -78,6 +83,9 @@ struct MachineCollection<Item: View, Actions: View, Empty: View, Below: View>: V
         List {
             if machines.isEmpty {
                 empty()
+                if showsBelowWhenEmpty {
+                    below()
+                }
             } else {
                 Section {
                     ForEach(machines) { machine in
@@ -247,13 +255,15 @@ struct MachineTileLabel<Badge: View, Labels: View>: View {
 struct MachineGroupLabel: View {
     /// Nil for things that aren't tied to one machine.
     let machine: Machine?
+    /// Instead of the machine's icon, e.g. for Files App folders.
+    var icon: ConnectionIcon? = nil
     let title: String
     let count: Int
 
     var body: some View {
         HStack(spacing: 12) {
-            if let machine {
-                ConnectionIconView(icon: machine.displayIcon, size: 28)
+            if let icon = icon ?? machine?.displayIcon {
+                ConnectionIconView(icon: icon, size: 28)
             } else {
                 Image(systemName: "desktopcomputer")
                     .font(.system(size: 15, weight: .semibold))
@@ -275,6 +285,7 @@ struct MachineGroupLabel: View {
 /// hides the machine's tiles below it.
 struct MachineGroupTileHeader: View {
     let machine: Machine?
+    var icon: ConnectionIcon? = nil
     let title: String
     let count: Int
     @Binding var isExpanded: Bool
@@ -284,7 +295,7 @@ struct MachineGroupTileHeader: View {
             withAnimation(.snappy) { isExpanded.toggle() }
         } label: {
             HStack(spacing: 10) {
-                MachineGroupLabel(machine: machine, title: title, count: count)
+                MachineGroupLabel(machine: machine, icon: icon, title: title, count: count)
                 ExpandChevron(isExpanded: isExpanded)
             }
             .foregroundStyle(Color.primary)
@@ -306,6 +317,7 @@ struct MachineGroupTileHeader: View {
 /// like a row that opens a new screen.
 struct MachineGroupDisclosureRow: View {
     let machine: Machine?
+    var icon: ConnectionIcon? = nil
     let title: String
     let count: Int
     @Binding var isExpanded: Bool
@@ -315,7 +327,7 @@ struct MachineGroupDisclosureRow: View {
             withAnimation(.snappy) { isExpanded.toggle() }
         } label: {
             HStack(spacing: 10) {
-                MachineGroupLabel(machine: machine, title: title, count: count)
+                MachineGroupLabel(machine: machine, icon: icon, title: title, count: count)
                 ExpandChevron(isExpanded: isExpanded)
             }
             // Plain colors, not the button's tint.

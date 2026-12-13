@@ -1,10 +1,11 @@
+import CoreGraphics
 import Foundation
 
 /// What the Files tab needs from a server, whatever protocol it speaks.
 ///
 /// Browsing, thumbnails, the image viewer, both video players and Send To all
 /// come down to listing folders and reading byte ranges, so anything that can
-/// do those (SMB, SFTP) works with all of them. The one change it can make is
+/// do those (SMB, SFTP, a folder from the Files app) works with all of them. The one change it can make is
 /// a new folder.
 nonisolated protocol RemoteFileSystem: AnyObject, Sendable {
     /// A folder's contents, hidden entries included (callers decide what to show).
@@ -27,9 +28,20 @@ nonisolated protocol RemoteFileSystem: AnyObject, Sendable {
 
     /// Closes the connection. Reads after this fail.
     func close() async
+
+    /// A thumbnail for a file that isn't on this device yet, from whoever
+    /// keeps it (iCloud, another app), so showing one doesn't download the
+    /// whole file. nil means read the file as usual. Throws when the file isn't
+    /// here and there's no thumbnail for it.
+    func thumbnailWithoutDownloading(at path: String, maxPixelSize: Int) async throws -> CGImage?
 }
 
 extension RemoteFileSystem {
+    /// Servers have every file at hand: make thumbnails from the file.
+    nonisolated func thumbnailWithoutDownloading(at path: String, maxPixelSize: Int) async throws -> CGImage? {
+        nil
+    }
+
     /// The whole file.
     func readAll(_ path: String) async throws -> Data {
         let size = try await size(of: path)

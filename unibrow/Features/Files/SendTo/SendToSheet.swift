@@ -86,6 +86,11 @@ struct SendToSheet: View {
         sourceMachineAndPlace?.0.ssh != nil
     }
 
+    /// Browsing a folder picked from the Files app, on this phone.
+    private var isInFilesAppFolder: Bool {
+        smbStore.activePlaceID.map(FilesAppFolder.isFilesAppPlace) ?? false
+    }
+
     /// The machine and place the file is being browsed in.
     private var sourceMachineAndPlace: (Machine, MachinePlace)? {
         guard let placeID = smbStore.activePlaceID else { return nil }
@@ -148,7 +153,13 @@ struct SendToSheet: View {
             }
 
             Section {
-                if item.isDirectory, !canCopyFolder {
+                if item.isDirectory, isInFilesAppFolder {
+                    ContentUnavailableView(
+                        "Can't Copy Folders Here",
+                        systemImage: "folder.badge.questionmark",
+                        description: Text("Folders are copied by the machine they're on, over SSH, so ones from the Files app can't be copied. Copy the files inside instead.")
+                    )
+                } else if item.isDirectory, !canCopyFolder {
                     ContentUnavailableView(
                         "Folders Need SSH Here",
                         systemImage: "folder.badge.questionmark",

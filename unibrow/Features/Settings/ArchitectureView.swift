@@ -36,7 +36,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "RemoteFiles",
-                    detail: "One way to list folders and read files, with an SMB and an SFTP version, plus the bridge that feeds files to Apple's video player.",
+                    detail: "One way to list folders and read files, with SMB, SFTP and Files app versions, plus the bridge that feeds files to Apple's video player.",
                     systemImage: "folder.badge.gearshape"
                 )
                 DocRow(
@@ -69,7 +69,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "One Way to Read Files",
-                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB and SFTP both do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same over either.",
+                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same for each.",
                     systemImage: "doc.on.doc"
                 )
                 DocRow(

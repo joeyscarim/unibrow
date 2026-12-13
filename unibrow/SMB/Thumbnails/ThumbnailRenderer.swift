@@ -168,11 +168,12 @@ nonisolated enum ThumbnailRenderer {
             loader.invalidate()
         }
 
-        return await cacheVideoFrame(cgImage, at: cacheURL)
+        return await cacheImage(cgImage, at: cacheURL)
     }
 
-    /// Writes a video frame to the disk cache and returns it decoded.
-    static func cacheVideoFrame(_ cgImage: CGImage, at cacheURL: URL) async -> UIImage {
+    /// Writes a video frame (or a ready-made thumbnail) to the disk cache and
+    /// returns it decoded.
+    static func cacheImage(_ cgImage: CGImage, at cacheURL: URL) async -> UIImage {
         await Task.detached(priority: .userInitiated) {
             let image = UIImage(cgImage: cgImage)
             if let jpegData = image.jpegData(compressionQuality: 0.8) {

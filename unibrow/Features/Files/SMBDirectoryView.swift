@@ -221,8 +221,11 @@ struct SMBDirectoryView: View {
 
     /// The machine and place being browsed, for favorites.
     private var currentPlace: (machineID: UUID, placeID: String)? {
-        guard let placeID = smbStore.activePlaceID,
-              let machine = machinesStore.machines.first(where: { $0.place(withID: placeID) != nil })
+        guard let placeID = smbStore.activePlaceID else { return nil }
+        if FilesAppFolder.isFilesAppPlace(placeID) {
+            return (FilesAppFolder.machineID, placeID)
+        }
+        guard let machine = machinesStore.machines.first(where: { $0.place(withID: placeID) != nil })
         else { return nil }
         return (machine.id, placeID)
     }

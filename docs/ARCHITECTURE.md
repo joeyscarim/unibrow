@@ -40,7 +40,7 @@ unibrow/
 │   ├── Machines/     The Machines page and machine form
 │   └── Settings/     Every Settings page, including these docs
 ├── Machines/       Machine model, MachinesStore, passwords, status checks, migration
-├── RemoteFiles/    RemoteFileSystem protocol, SMB and SFTP versions, AVFoundation loader
+├── RemoteFiles/    RemoteFileSystem protocol, SMB, SFTP and Files app versions, AVFoundation loader
 ├── SMB/            SMBStore (Files' store, whatever the protocol) and Thumbnails/
 ├── SSH/            Connection pool, terminal sessions, SFTP, quick actions, snippets, known hosts
 ├── Security/       Keychain access and encrypted file storage
@@ -58,7 +58,7 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 
 ### One way to read files
 
-`RemoteFileSystem` (`RemoteFiles/RemoteFileSystem.swift`) is what Files needs from a server: list a folder, read a byte range, and a few file operations. `SMBFileSystem` (AMSMB2) and `SFTPFileSystem` (Citadel) implement it. Everything built on it works over both protocols:
+`RemoteFileSystem` (`RemoteFiles/RemoteFileSystem.swift`) is what Files needs from a server: list a folder, read a byte range, and a few file operations. `SMBFileSystem` (AMSMB2) and `SFTPFileSystem` (Citadel) implement it, and so does `LocalFileSystem` for folders picked from the Files app (`FilesAppFoldersStore` keeps a bookmark to each; Files lists them under "Files App"). Everything built on it works for all three:
 
 - browsing (`SMBDirectoryView`)
 - thumbnails (`ThumbnailLoader`)

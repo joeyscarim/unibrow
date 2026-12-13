@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// Makes, caches and hands out photo and video thumbnails for the connected
-/// server (SMB or SFTP).
+/// server (SMB or SFTP) or Files app folder.
 ///
 /// - Downloads run alongside browsing. For SMB that's a small pool of extra
 ///   connections, because one AMSMB2 connection only has one request in flight
@@ -14,6 +14,8 @@ import UIKit
 /// - Tiles a little past the visible area are prefetched at low priority.
 /// - Large JPEGs show their small embedded preview while the full file loads.
 /// - Videos read only the bytes AVFoundation needs for one frame.
+/// - Files in iCloud that aren't on the phone get the system's thumbnail, so
+///   browsing doesn't download them.
 @MainActor
 final class ThumbnailLoader {
     /// Thumbnails made at once (and, for SMB, extra connections opened).
@@ -313,9 +315,14 @@ final class ThumbnailLoader {
             guard let current = fileSystem else { return }
 
             do {
-                let image = MediaFileTypes.isImage(item.name)
-                    ? try await makePhotoThumbnail(item, entry: entry, fileSystem: current, cacheURL: cacheURL)
-                    : try await makeVideoThumbnail(item, fileSystem: current, cacheURL: cacheURL)
+                let image: UIImage
+                if let ready = try await current.thumbnailWithoutDownloading(at: item.path, maxPixelSize: ThumbnailRenderer.maxPixelSize) {
+                    image = await ThumbnailRenderer.cacheImage(ready, at: cacheURL)
+                } else if MediaFileTypes.isImage(item.name) {
+                    image = try await makePhotoThumbnail(item, entry: entry, fileSystem: current, cacheURL: cacheURL)
+                } else {
+                    image = try await makeVideoThumbnail(item, fileSystem: current, cacheURL: cacheURL)
+                }
 
                 guard generation == startGeneration else { return }
                 finish(entry, with: image)
@@ -418,7 +425,7 @@ final class ThumbnailLoader {
             fileSize: size,
             maxPixelSize: ThumbnailRenderer.maxPixelSize
         )
-        return await ThumbnailRenderer.cacheVideoFrame(frame, at: cacheURL)
+        return await ThumbnailRenderer.cacheImage(frame, at: cacheURL)
     }
 
     private func finish(_ entry: ThumbnailEntry, with image: UIImage) {
