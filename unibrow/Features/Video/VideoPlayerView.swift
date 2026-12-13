@@ -6,26 +6,58 @@ import VLCKit
 /// Plays a video from the share. MP4/MOV/M4V use Apple's own player first;
 /// anything it can't handle (other formats, or a codec it can't decode) falls
 /// back to VLC. Both stream straight off the share with nothing saved to disk.
+///
+/// With Autoplay Next on, the next video in `playlist` starts when one ends,
+/// picking Apple's player or VLC again for each file.
 struct VideoPlayerView: View {
     let smbStore: SMBStore
-    let item: SMBItem
+    let playlist: [SMBItem]
 
+    @AppStorage(VideoPlayerSettingsView.autoplayNextKey) private var autoplayNext = false
+    @State private var item: SMBItem
     @State private var usesVLC: Bool
 
-    init(smbStore: SMBStore, item: SMBItem) {
+    init(smbStore: SMBStore, item: SMBItem, playlist: [SMBItem] = []) {
         self.smbStore = smbStore
-        self.item = item
+        self.playlist = playlist
+        _item = State(initialValue: item)
         _usesVLC = State(initialValue: !smbStore.canPlayNatively(item.name))
     }
 
     var body: some View {
-        if usesVLC {
-            VLCVideoPlayerView(smbStore: smbStore, item: item)
-        } else {
-            NativeVideoPlayerView(smbStore: smbStore, item: item) {
-                usesVLC = true
+        // The audio session and idle timer live here rather than in each
+        // player, so switching players between videos can't turn them off
+        // after the next player has turned them on.
+        ZStack {
+            if usesVLC {
+                VLCVideoPlayerView(smbStore: smbStore, item: item, onEnded: playNext)
+            } else {
+                NativeVideoPlayerView(smbStore: smbStore, item: item, onEnded: playNext) {
+                    usesVLC = true
+                }
             }
         }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    /// Moves on to the video after this one, if Autoplay Next is on and there
+    /// is one. After the last video, the player stays where it is.
+    private func playNext() {
+        guard autoplayNext,
+              let index = playlist.firstIndex(where: { $0.id == item.id }),
+              playlist.indices.contains(index + 1)
+        else { return }
+        let next = playlist[index + 1]
+        usesVLC = !smbStore.canPlayNatively(next.name)
+        item = next
     }
 }
 
@@ -35,6 +67,7 @@ struct VideoPlayerView: View {
 struct VLCVideoPlayerView: View {
     let smbStore: SMBStore
     let item: SMBItem
+    let onEnded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = VLCPlayerModel()
@@ -78,14 +111,19 @@ struct VLCVideoPlayerView: View {
         .persistentSystemOverlays(showsControls ? .automatic : .hidden)
         .preferredColorScheme(.dark)
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            model.start { try smbStore.makeVideoStream(for: item) }
+            startPlaying(item)
             scheduleHideControls()
         }
         .onDisappear {
             hideControlsTask?.cancel()
             model.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        // The next video in the folder, when Autoplay Next moves on.
+        .onChange(of: item.id) {
+            startPlaying(item)
+        }
+        .onChange(of: model.hasEnded) { _, hasEnded in
+            if hasEnded { onEnded() }
         }
         .onChange(of: model.isPlaying) { _, isPlaying in
             if isPlaying {
@@ -262,6 +300,10 @@ struct VLCVideoPlayerView: View {
 
     // MARK: - Helpers
 
+    private func startPlaying(_ item: SMBItem) {
+        model.start { try smbStore.makeVideoStream(for: item) }
+    }
+
     private func toggleControls() {
         withAnimation(.easeInOut(duration: 0.2)) { showsControls.toggle() }
         if showsControls { scheduleHideControls() }
@@ -333,12 +375,15 @@ final class VLCPlayerModel: NSObject, ObservableObject {
         player.delegate = self
     }
 
-    /// Starts playback. `makeStream` is called again for a replay, because VLC
-    /// closes the stream when a video finishes and a closed stream can't reopen.
+    /// Starts playback, or switches to another video. `makeStream` is called
+    /// again for a replay, because VLC closes the stream when a video finishes
+    /// and a closed stream can't reopen.
     func start(makeStream: @escaping () throws -> RemoteFileInputStream) {
         self.makeStream = makeStream
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // Unblock any read on the video being replaced so VLC lets it go.
+        currentStream?.cancel()
+        lengthMs = 0
+        isSeekable = false
         playFromBeginning()
 
         pollTimer?.invalidate()
@@ -355,7 +400,6 @@ final class VLCPlayerModel: NSObject, ObservableObject {
         // stream) on its own thread after this returns.
         currentStream?.cancel()
         player.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func togglePlayPause() {

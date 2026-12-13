@@ -151,7 +151,10 @@ struct SMBDirectoryView: View {
             .fullScreenCover(item: $selectedVideoItem) { tappedItem in
                 VideoPlayerView(
                     smbStore: smbStore,
-                    item: tappedItem
+                    item: tappedItem,
+                    // Autoplay Next goes through the videos in the order shown.
+                    playlist: (isGallery ? galleryItems : directoryItems)
+                        .filter { !$0.isDirectory && smbStore.isVideoFile($0.name) }
                 )
             }
             .task(id: path) {

@@ -1,15 +1,25 @@
 import SwiftUI
 
-/// Settings → Video Player, grouped by the player each setting
-/// applies to: AirPlay for Apple's player, subtitles for VLC.
+/// Settings → Video Player: Autoplay Next for both players, then the
+/// settings for each player: AirPlay for Apple's player, subtitles for VLC.
 struct VideoPlayerSettingsView: View {
     static let allowAirPlayKey = "video_allow_airplay"
+    static let autoplayNextKey = "video_autoplay_next"
 
     @AppStorage(SubtitleDefault.storageKey) private var subtitleDefault = SubtitleDefault.automatic.rawValue
     @AppStorage(Self.allowAirPlayKey) private var allowAirPlay = false
+    @AppStorage(Self.autoplayNextKey) private var autoplayNext = false
 
     var body: some View {
         List {
+            Section {
+                Toggle(isOn: $autoplayNext) {
+                    Label("Autoplay Next Video", systemImage: "play.square.stack")
+                }
+            } footer: {
+                Text("When a video ends, the next video in the folder or gallery starts, in the order they're shown. Photos are skipped.")
+            }
+
             Section {
                 Toggle(isOn: $allowAirPlay) {
                     Label("AirPlay", systemImage: "airplayvideo")
