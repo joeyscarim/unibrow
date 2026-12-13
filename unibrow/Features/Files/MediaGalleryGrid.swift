@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A Photos-style grid of a folder's images and videos: square, center-cropped
-/// tiles edge to edge, oldest first.
+/// tiles edge to edge, in the same order as the file list.
 /// Pinch to switch between 3 and 5 columns.
 struct MediaGalleryGrid: View {
     @EnvironmentObject private var smbStore: SMBStore
@@ -19,16 +19,10 @@ struct MediaGalleryGrid: View {
         Self.orderedMedia(in: items, store: smbStore)
     }
 
-    /// The folder's photos and videos in gallery order: oldest modified first, then by name.
+    /// The folder's photos and videos, kept in the file list's order (by name)
+    /// so switching between the list and the gallery doesn't reorder them.
     static func orderedMedia(in items: [SMBItem], store: SMBStore) -> [SMBItem] {
-        items
-            .filter { !$0.isDirectory && (store.isImageFile($0.name) || store.isVideoFile($0.name)) }
-            .sorted { lhs, rhs in
-                switch (lhs.modificationDate, rhs.modificationDate) {
-                case let (l?, r?) where l != r: l < r
-                default: lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-                }
-            }
+        items.filter { !$0.isDirectory && (store.isImageFile($0.name) || store.isVideoFile($0.name)) }
     }
 
     var body: some View {
