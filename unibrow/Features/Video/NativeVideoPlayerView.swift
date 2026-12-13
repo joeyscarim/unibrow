@@ -10,6 +10,7 @@ import Combine
 struct NativeVideoPlayerView: View {
     let smbStore: SMBStore
     let item: SMBItem
+    let replayCount: Int
     let onEnded: () -> Void
     let onUnsupported: () -> Void
 
@@ -63,6 +64,9 @@ struct NativeVideoPlayerView: View {
         }
         .onChange(of: model.endCount) {
             onEnded()
+        }
+        .onChange(of: replayCount) {
+            model.replay()
         }
         .onDisappear {
             model.stop()
@@ -130,6 +134,13 @@ final class NativePlayerModel: ObservableObject {
             // Loading failed in AVFoundation (not a lost connection): let VLC try.
             isUnsupported = true
         }
+    }
+
+    /// Plays the current video again from the start (Repeat Video).
+    func replay() {
+        guard let player else { return }
+        player.seek(to: .zero)
+        player.play()
     }
 
     func stop() {

@@ -68,6 +68,7 @@ struct AppBackup: Codable {
         // Video Player
         VideoPlayerSettingsView.allowAirPlayKey,
         VideoPlayerSettingsView.autoplayNextKey,
+        VideoRepeatMode.storageKey,
         SubtitleDefault.storageKey,
         // Terminal (StoredTerminalPreferences)
         MachineListLayout.terminalStorageKey,

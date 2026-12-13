@@ -7,15 +7,19 @@ import VLCKit
 /// anything it can't handle (other formats, or a codec it can't decode) falls
 /// back to VLC. Both stream straight off the share with nothing saved to disk.
 ///
-/// With Autoplay Next on, the next video in `playlist` starts when one ends,
-/// picking Apple's player or VLC again for each file.
+/// When a video ends: Repeat Video plays it again; otherwise, with Autoplay
+/// Next on, the next video in `playlist` starts (back to the first with Repeat
+/// Folder), picking Apple's player or VLC again for each file.
 struct VideoPlayerView: View {
     let smbStore: SMBStore
     let playlist: [SMBItem]
 
     @AppStorage(VideoPlayerSettingsView.autoplayNextKey) private var autoplayNext = false
+    @AppStorage(VideoRepeatMode.storageKey) private var repeatMode = VideoRepeatMode.off.rawValue
     @State private var item: SMBItem
     @State private var usesVLC: Bool
+    /// Goes up to tell the player to play its video again from the start.
+    @State private var replayCount = 0
 
     init(smbStore: SMBStore, item: SMBItem, playlist: [SMBItem] = []) {
         self.smbStore = smbStore
@@ -30,9 +34,9 @@ struct VideoPlayerView: View {
         // after the next player has turned them on.
         ZStack {
             if usesVLC {
-                VLCVideoPlayerView(smbStore: smbStore, item: item, onEnded: playNext)
+                VLCVideoPlayerView(smbStore: smbStore, item: item, replayCount: replayCount, onEnded: videoEnded)
             } else {
-                NativeVideoPlayerView(smbStore: smbStore, item: item, onEnded: playNext) {
+                NativeVideoPlayerView(smbStore: smbStore, item: item, replayCount: replayCount, onEnded: videoEnded) {
                     usesVLC = true
                 }
             }
@@ -48,16 +52,34 @@ struct VideoPlayerView: View {
         }
     }
 
-    /// Moves on to the video after this one, if Autoplay Next is on and there
-    /// is one. After the last video, the player stays where it is.
-    private func playNext() {
-        guard autoplayNext,
-              let index = playlist.firstIndex(where: { $0.id == item.id }),
-              playlist.indices.contains(index + 1)
-        else { return }
-        let next = playlist[index + 1]
-        usesVLC = !smbStore.canPlayNatively(next.name)
-        item = next
+    private func videoEnded() {
+        let mode = VideoRepeatMode.effective(rawValue: repeatMode, autoplayNext: autoplayNext)
+        if mode == .video {
+            replayCount += 1
+        } else if autoplayNext {
+            playNext(wrapping: mode == .folder)
+        }
+    }
+
+    /// Moves on to the video after this one. After the last video it goes back
+    /// to the first when `wrapping`, and otherwise stays where it is.
+    private func playNext(wrapping: Bool) {
+        guard let index = playlist.firstIndex(where: { $0.id == item.id }) else {
+            // Not in the list (shouldn't happen): with Repeat Folder, just loop it.
+            if wrapping { replayCount += 1 }
+            return
+        }
+        let nextIndex = index + 1 < playlist.count ? index + 1 : (wrapping ? 0 : nil)
+        guard let nextIndex else { return }
+
+        let next = playlist[nextIndex]
+        if next.id == item.id {
+            // The only video in the folder: play it again.
+            replayCount += 1
+        } else {
+            usesVLC = !smbStore.canPlayNatively(next.name)
+            item = next
+        }
     }
 }
 
@@ -67,6 +89,7 @@ struct VideoPlayerView: View {
 struct VLCVideoPlayerView: View {
     let smbStore: SMBStore
     let item: SMBItem
+    let replayCount: Int
     let onEnded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -121,6 +144,9 @@ struct VLCVideoPlayerView: View {
         // The next video in the folder, when Autoplay Next moves on.
         .onChange(of: item.id) {
             startPlaying(item)
+        }
+        .onChange(of: replayCount) {
+            model.replay()
         }
         .onChange(of: model.hasEnded) { _, hasEnded in
             if hasEnded { onEnded() }
@@ -400,6 +426,12 @@ final class VLCPlayerModel: NSObject, ObservableObject {
         // stream) on its own thread after this returns.
         currentStream?.cancel()
         player.stop()
+    }
+
+    /// Plays the current video again from the start (Repeat Video).
+    func replay() {
+        playFromBeginning()
+        poll()
     }
 
     func togglePlayPause() {
