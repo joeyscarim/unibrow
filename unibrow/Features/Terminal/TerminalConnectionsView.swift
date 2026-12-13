@@ -192,7 +192,11 @@ struct TerminalConnectionsView: View {
         Button {
             startQuickAction(snippet)
         } label: {
-            QuickActionLabel(snippet: snippet, isTile: layout == .tiles)
+            QuickActionLabel(
+                snippet: snippet,
+                folder: snippetsStore.folder(withID: snippet.folderID),
+                isTile: layout == .tiles
+            )
         }
     }
 
@@ -287,6 +291,8 @@ struct TerminalConnectionsView: View {
 /// machine it runs on (or that it asks).
 private struct QuickActionLabel: View {
     let snippet: SSHSnippet
+    /// The snippet's folder, whose emoji stands in for an icon.
+    let folder: SnippetFolder?
     let isTile: Bool
 
     var body: some View {
@@ -322,13 +328,22 @@ private struct QuickActionLabel: View {
         }
     }
 
-    /// A bolt for one that runs, a text cursor for one that's only typed.
+    /// Its folder's emoji, or the folder icon if the folder has none. Outside
+    /// a folder: a bolt for one that runs, a text cursor for one that's only typed.
+    @ViewBuilder
     private var icon: some View {
-        Image(systemName: snippet.runImmediately ? "bolt.fill" : "character.cursor.ibeam")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: 22)
-            .accessibilityHidden(true)
+        Group {
+            if let emoji = folder?.emoji {
+                Text(emoji)
+                    .font(.system(size: 18))
+            } else {
+                Image(systemName: folder != nil ? "folder.fill" : snippet.runImmediately ? "bolt.fill" : "character.cursor.ibeam")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 24)
+        .accessibilityHidden(true)
     }
 
     /// Just the name, to keep the list short. The command shows when editing it.
