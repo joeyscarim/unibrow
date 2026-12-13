@@ -78,7 +78,6 @@ The long-term goal: **one app for all your remote files and shells** — a unifi
 - [ ] **SSH terminal** — interactive shell access to remote hosts
 - [ ] **Mosh** — resilient mobile shell sessions over flaky networks
 - [ ] **Post-quantum key exchange** — OpenSSH's ML-KEM key exchange when the machine supports it, falling back on its own when it doesn't
-- [ ] **Jellyfin** — a service on the machine it runs on: a Library tab with posters, seasons and Continue Watching, playback in the existing players, and status on its machine with a Restart Container button over SSH
 - [ ] **SFTP** — browse and transfer files over SSH file transfer
 - [ ] **Search** — find files across connected shares and libraries
 - [ ] **Favorites & recents** — quick access to folders and servers you use often

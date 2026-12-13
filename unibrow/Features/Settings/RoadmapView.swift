@@ -90,11 +90,6 @@ private struct RoadmapArea: Identifiable {
                 detail: "Load .srt files that sit next to a video.",
                 systemImage: "captions.bubble"
             ),
-            RoadmapItem(
-                title: "Jellyfin",
-                detail: "Add Jellyfin as a service on the machine it runs on. A Library tab shows posters, seasons and Continue Watching, and plays in the existing players. Its machine shows whether it's up, with a Restart Container button over SSH when it isn't.",
-                systemImage: "tv"
-            ),
         ]),
         RoadmapArea(title: "Terminal", items: [
             RoadmapItem(
