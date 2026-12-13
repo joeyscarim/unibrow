@@ -81,6 +81,57 @@ enum AppTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The 16 colors programs ask for by name, in ANSI order: black, red, green,
+    /// yellow, blue, magenta, cyan, white, then the bright version of each.
+    /// Tinted toward each theme. Dark themes get light colors; Paper gets darker
+    /// ones that read on its light background. Bright black is what shells use
+    /// for dim text like suggestions, so it stays readable but quiet.
+    var terminalANSIColors: [UInt32] {
+        switch self {
+        case .classic: [
+            0x2B2B2B, 0xFF5F57, 0x32D74B, 0xFFD60A, 0x409CFF, 0xBF5AF2, 0x64D2FF, 0xC7C7C7,
+            0x767676, 0xFF8A84, 0x6BE87F, 0xFFE45C, 0x7AB8FF, 0xD68CF7, 0x99E2FF, 0xFFFFFF,
+        ]
+        case .midnight: [
+            0x252A48, 0xF2708A, 0x7FD99A, 0xF0CC7A, 0x7C8CFF, 0xC08CFF, 0x6FD3E8, 0xB4BCE0,
+            0x5F6894, 0xFF95A8, 0xA3EDB6, 0xFFE0A0, 0xA3AEFF, 0xD6B0FF, 0x9CE5F3, 0xEEF1FF,
+        ]
+        case .violet: [
+            0x2C2140, 0xFF6F91, 0x86E0A8, 0xF5D07A, 0x8FA2FF, 0xB07CFF, 0x7DD6E3, 0xCDBFE6,
+            0x6E5C8C, 0xFF9AB2, 0xABEFC4, 0xFFE2A3, 0xB3C0FF, 0xCEA6FF, 0xA6E8F0, 0xF6F0FF,
+        ]
+        case .forest: [
+            0x1F2E28, 0xE8756B, 0x34C77B, 0xD9C26A, 0x6FA8DC, 0xC68AD8, 0x5CC8B5, 0xA9CDB7,
+            0x587568, 0xF59D94, 0x6FE0A2, 0xEAD892, 0x98C4EC, 0xDBADE8, 0x8BDFD0, 0xE8F7EE,
+        ]
+        case .ember: [
+            0x2F221E, 0xF2604E, 0xA6C76A, 0xF5B84A, 0x7FA6D6, 0xD68AB0, 0x7CC0B2, 0xDCC4B4,
+            0x7E6458, 0xFF8B7A, 0xC3DE8E, 0xFFD27A, 0xA6C3E6, 0xEBAACB, 0xA3D8CC, 0xFFF1E6,
+        ]
+        case .rose: [
+            0x30202B, 0xFF5C8A, 0x8FD6A0, 0xF2C97A, 0x8DA8F0, 0xD98AE0, 0x7FD0D8, 0xDEC0CD,
+            0x7E5C6E, 0xFF8FB0, 0xB2E8BE, 0xFFE0A3, 0xB0C3F7, 0xEBB0F0, 0xA8E3E8, 0xFFF0F5,
+        ]
+        case .ocean: [
+            0x1A2D34, 0xEF6F6C, 0x7ED6A0, 0xE8C872, 0x5AA8E8, 0xC38AE0, 0x22B8CF, 0xABD3DA,
+            0x52767F, 0xFF9896, 0xA3E8BD, 0xF7DE9A, 0x88C4F2, 0xD8ADEE, 0x6FD8E8, 0xEAF9FC,
+        ]
+        case .mono: [
+            0x2A2A2A, 0xC98A8A, 0x9DBF9D, 0xCFC18F, 0x92A8C9, 0xB79AC4, 0x94C2C2, 0xCFCFCF,
+            0x777777, 0xE0AAAA, 0xBAD8BA, 0xE3D8AE, 0xB2C4DE, 0xD0B8DA, 0xB3D9D9, 0xFFFFFF,
+        ]
+        case .paper: [
+            0x2A2A2A, 0xB42318, 0x2F7D32, 0x8A6100, 0x1F5FAD, 0x8E3A9D, 0x117A83, 0x6E685D,
+            0x8A8478, 0xC4291B, 0x1F7A44, 0x8F6400, 0x1D63C2, 0x9B3DAE, 0x0F7A84, 0x4D483F,
+        ]
+        }
+    }
+
+    /// One of `terminalANSIColors` (0–15), e.g. 4 for blue.
+    func terminalANSIColor(_ index: Int) -> Color {
+        Color(uiColor: UIColor(hex: terminalANSIColors[index]))
+    }
+
     /// The terminal cursor. Mono uses the text color, since its accent is plain black/white.
     var terminalCursorUIColor: UIColor {
         self == .mono ? terminalForegroundUIColor : accentUIColor

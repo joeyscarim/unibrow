@@ -70,6 +70,14 @@ struct SSHTerminalSurface: UIViewRepresentable {
         terminalView.backgroundColor = theme.terminalBackgroundUIColor
         terminalView.layer.backgroundColor = theme.terminalBackgroundUIColor.cgColor
         terminalView.caretColor = theme.terminalCursorUIColor
+        // The theme's own red, green, blue and so on, for programs that color their output.
+        terminalView.installColors(theme.terminalANSIColors.map { hex in
+            SwiftTerm.Color(
+                red8: UInt16((hex >> 16) & 0xFF),
+                green8: UInt16((hex >> 8) & 0xFF),
+                blue8: UInt16(hex & 0xFF)
+            )
+        })
         // SwiftTerm leaves empty cells transparent so the layer color shows through,
         // but the layer ends up marked opaque, which turns those cells black. Undo that.
         terminalView.isOpaque = false

@@ -90,10 +90,14 @@ private struct TerminalPreviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("~ $ ls")
-            Text("Documents  Movies  Music")
             HStack(spacing: 0) {
-                Text("~ $ ")
+                prompt
+                Text("ls")
+            }
+            // Folders in blue, a script in green, like a colored `ls`.
+            Text("\(folder("Documents"))  \(folder("Movies"))  notes.txt  \(Text("run.sh").foregroundStyle(theme.terminalANSIColor(10)))")
+            HStack(spacing: 0) {
+                prompt
                 cursor
             }
         }
@@ -111,6 +115,15 @@ private struct TerminalPreviewView: View {
                 cursorVisible.toggle()
             }
         }
+    }
+
+    /// "~ $ " with the folder in the theme's blue, like a colored shell prompt.
+    private var prompt: some View {
+        Text("\(Text("~").foregroundStyle(theme.terminalANSIColor(4))) $ ")
+    }
+
+    private func folder(_ name: String) -> Text {
+        Text(name).foregroundStyle(theme.terminalANSIColor(12))
     }
 
     /// Sized from a character so it matches the font, like the real cursor.
