@@ -7,6 +7,7 @@ struct FilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var smbStore: SMBStore
     @EnvironmentObject private var machineStatus: MachineStatusStore
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
     @AppStorage(MachineListLayout.filesStorageKey) private var layout = MachineListLayout.list
@@ -35,6 +36,8 @@ struct FilesView: View {
                         editing = .add
                     }
                 }
+            } below: {
+                favoritesSection
             }
             // All machines, not just these: the checks are shared with the other tabs.
             .refreshable {
@@ -69,7 +72,12 @@ struct FilesView: View {
             .navigationDestination(for: FilesPlace.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID),
                    let place = machine.place(withID: route.placeID) {
-                    ConnectionFilesView(machine: machine, place: place)
+                    ConnectionFilesView(machine: machine, place: place, openPath: route.openPath)
+                        .environment(\.filesOpenFolders) { folders in
+                            for folder in folders {
+                                navigationPath.append(folder)
+                            }
+                        }
                         .environment(\.filesNavigateToDepth) { depth in
                             // The stack is [places?, place, folder, folder, ...],
                             // so a folder at `depth` sits at position
@@ -116,6 +124,62 @@ struct FilesView: View {
         }
     }
 
+    // MARK: - Favorites
+
+    /// Favorites whose machine and place are still here, with the machine.
+    private var favorites: [(FavoriteFolder, Machine)] {
+        favoritesStore.favorites.compactMap { favorite in
+            guard let machine = machines.first(where: { $0.id == favorite.machineID }),
+                  machine.place(withID: favorite.placeID) != nil
+            else { return nil }
+            return (favorite, machine)
+        }
+    }
+
+    /// Starred folders, below the machines: a list section, or tiles.
+    @ViewBuilder
+    private var favoritesSection: some View {
+        let favorites = favorites
+        if !favorites.isEmpty {
+            switch layout {
+            case .list:
+                Section("Favorites") {
+                    ForEach(favorites, id: \.0.id) { favorite, machine in
+                        favoriteLink(favorite, machine: machine)
+                            .swipeActions(edge: .trailing) {
+                                removeFavoriteButton(favorite)
+                            }
+                    }
+                }
+            case .tiles:
+                TileSectionHeader(title: "Favorites")
+                    .padding(.top, 8)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    ForEach(favorites, id: \.0.id) { favorite, machine in
+                        favoriteLink(favorite, machine: machine)
+                            .buttonStyle(.plain)
+                            .contextMenu { removeFavoriteButton(favorite) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Opens the favorite's place, then the folders down to it.
+    private func favoriteLink(_ favorite: FavoriteFolder, machine: Machine) -> some View {
+        NavigationLink(value: FilesPlace(machineID: machine.id, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
+            FavoriteFolderLabel(favorite: favorite, machineName: machine.name, isTile: layout == .tiles)
+        }
+    }
+
+    private func removeFavoriteButton(_ favorite: FavoriteFolder) -> some View {
+        Button(role: .destructive) {
+            favoritesStore.remove(favorite)
+        } label: {
+            Label("Remove from Favorites", systemImage: "star.slash")
+        }
+    }
+
     private var missingMachine: some View {
         ContentUnavailableView("Machine Not Found", systemImage: "questionmark.folder")
     }
@@ -134,6 +198,60 @@ struct FilesPlace: Hashable {
     /// How many screens sit before this one in the Files stack (1 when it was
     /// opened from the machine's list of places).
     let stackOffset: Int
+    /// A folder to open once connected, for a favorite.
+    var openPath: String? = nil
+}
+
+/// A favorite folder on the Files tab: its name, and the machine it's on.
+private struct FavoriteFolderLabel: View {
+    let favorite: FavoriteFolder
+    let machineName: String
+    let isTile: Bool
+
+    var body: some View {
+        if isTile {
+            VStack(alignment: .leading, spacing: 8) {
+                icon
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(favorite.name)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    Text(machineName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .combine)
+        } else {
+            HStack(spacing: 12) {
+                icon
+                Text(favorite.name)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(machineName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var icon: some View {
+        Image(systemName: "folder.fill")
+            .font(.system(size: 16))
+            .foregroundStyle(.tint)
+            .frame(width: 24)
+            .accessibilityHidden(true)
+    }
 }
 
 private struct FilesMachineRow: View {

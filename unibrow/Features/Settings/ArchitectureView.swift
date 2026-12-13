@@ -69,7 +69,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "One Way to Read Files",
-                    detail: "Everything in Files comes down to listing folders and reading parts of files. SMB and SFTP both do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same over either.",
+                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB and SFTP both do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same over either.",
                     systemImage: "doc.on.doc"
                 )
                 DocRow(

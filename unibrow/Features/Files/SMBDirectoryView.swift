@@ -25,6 +25,9 @@ struct SMBDirectoryView: View {
     @State private var sendItem: SMBItem?
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
+    @State private var showingNewFolder = false
+    @State private var newFolderName = ""
     /// Gallery mode stays on once chosen: every folder with photos or videos
     /// opens as a gallery until you switch back to Files.
     @AppStorage(Self.galleryModeKey) private var galleryMode = false
@@ -87,6 +90,37 @@ struct SMBDirectoryView: View {
                         ViewModeToolbarButton(showGrid: $showGrid)
                     }
                 }
+                if let place = currentPlace {
+                    ToolbarItem(id: "favorite", placement: .topBarTrailing) {
+                        let isFavorite = favoritesStore.favorite(machineID: place.machineID, placeID: place.placeID, path: path) != nil
+                        Button {
+                            toggleFavorite(path: path, name: title)
+                        } label: {
+                            Image(systemName: isFavorite ? "star.fill" : "star")
+                        }
+                        .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                    }
+                }
+                if !isGallery {
+                    ToolbarItem(id: "newFolder", placement: .topBarTrailing) {
+                        Button {
+                            newFolderName = ""
+                            showingNewFolder = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New Folder")
+                    }
+                }
+            }
+            .alert("New Folder", isPresented: $showingNewFolder) {
+                TextField("Name", text: $newFolderName)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Create") {
+                    Task { await createFolder() }
+                }
+                Button("Cancel", role: .cancel) { }
             }
             .fullScreenCover(item: $selectedImageItem) { tappedItem in
                 ImageGalleryView(
@@ -161,6 +195,45 @@ struct SMBDirectoryView: View {
         smbStore.thumbnails.prefetch(around: index, in: directoryItems, ahead: ahead, behind: behind)
     }
 
+    // MARK: - Favorites and new folders
+
+    /// The machine and place being browsed, for favorites.
+    private var currentPlace: (machineID: UUID, placeID: String)? {
+        guard let placeID = smbStore.activePlaceID,
+              let machine = machinesStore.machines.first(where: { $0.place(withID: placeID) != nil })
+        else { return nil }
+        return (machine.id, placeID)
+    }
+
+    private func toggleFavorite(path: String, name: String) {
+        guard let place = currentPlace else { return }
+        favoritesStore.toggle(machineID: place.machineID, placeID: place.placeID, path: path, name: name)
+    }
+
+    /// Star or unstar a folder from its long-press menu.
+    private func favoriteMenuAction(for item: SMBItem) -> FavoriteMenuAction? {
+        guard item.isDirectory, let place = currentPlace else { return nil }
+        let isFavorite = favoritesStore.favorite(machineID: place.machineID, placeID: place.placeID, path: item.path) != nil
+        return FavoriteMenuAction(isFavorite: isFavorite) {
+            toggleFavorite(path: item.path, name: item.name)
+        }
+    }
+
+    private func createFolder() async {
+        let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        guard !name.contains("/") else {
+            previewError = "A folder name can't contain “/”."
+            return
+        }
+        do {
+            try await smbStore.createFolder(named: name, in: path)
+            await loadDirectory()
+        } catch {
+            previewError = "Couldn't create “\(name)”: \(error.localizedDescription)"
+        }
+    }
+
     /// Lists the folder. The first time, the spinner shows until it's ready.
     /// After that (coming back from a subfolder, a photo or a video, which runs
     /// this again) the listing stays up and is refreshed in place, so the
@@ -195,7 +268,7 @@ struct SMBDirectoryView: View {
                 gridCellContent(for: item)
             }
             .buttonStyle(.plain)
-            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
             .task(id: item.id) {
                 await smbStore.loadFolderItemCount(for: item)
             }
@@ -206,7 +279,7 @@ struct SMBDirectoryView: View {
                 gridCellContent(for: item)
             }
             .buttonStyle(.plain)
-            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
         }
     }
 
@@ -216,7 +289,7 @@ struct SMBDirectoryView: View {
             NavigationLink(value: SMBDirectoryDestination(path: item.path, title: item.name)) {
                 listRowContent(for: item)
             }
-            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
         } else {
             Button {
                 handleTap(on: item)
@@ -224,7 +297,7 @@ struct SMBDirectoryView: View {
                 listRowContent(for: item)
             }
             .buttonStyle(.plain)
-            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 })
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
         }
     }
 
@@ -534,19 +607,37 @@ private struct FolderItemCountLabel: View {
     }
 }
 
+/// Starring or unstarring a folder from its long-press menu.
+struct FavoriteMenuAction {
+    let isFavorite: Bool
+    let toggle: () -> Void
+}
+
 extension View {
-    /// Long-press menu on a file or folder: Get Info, Send To (files only),
-    /// and copying its name or path.
+    /// Long-press menu on a file or folder: Get Info, Add to Favorites
+    /// (folders), Send To, and copying its name or path.
     func itemContextMenu(
         for item: SMBItem,
         showInfo: @escaping (SMBItem) -> Void,
-        sendTo: ((SMBItem) -> Void)? = nil
+        sendTo: ((SMBItem) -> Void)? = nil,
+        favorite: FavoriteMenuAction? = nil
     ) -> some View {
         contextMenu {
             Button {
                 showInfo(item)
             } label: {
                 Label("Get Info", systemImage: "info.circle")
+            }
+
+            if let favorite {
+                Button {
+                    favorite.toggle()
+                } label: {
+                    Label(
+                        favorite.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                        systemImage: favorite.isFavorite ? "star.slash" : "star"
+                    )
+                }
             }
 
             if let sendTo {

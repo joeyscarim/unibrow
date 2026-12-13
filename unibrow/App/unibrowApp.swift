@@ -10,6 +10,8 @@ struct unibrowApp: App {
     @StateObject private var smbStore = SMBStore()
     @StateObject private var machinesStore: MachinesStore
     @StateObject private var sshSnippetsStore = SSHSnippetsStore()
+    /// Folders starred in Files.
+    @StateObject private var favoriteFoldersStore = FavoriteFoldersStore()
     /// One SSH connection per machine, shared by Terminal, Files, Send To and quick actions.
     @StateObject private var sshPool = SSHConnectionPool()
     /// Which machines' services answer, shown in Files, Terminal and Machines.
@@ -33,6 +35,7 @@ struct unibrowApp: App {
                 .environmentObject(smbStore)
                 .environmentObject(machinesStore)
                 .environmentObject(sshSnippetsStore)
+                .environmentObject(favoriteFoldersStore)
                 .environmentObject(sshPool)
                 .environmentObject(machineStatus)
                 .environment(\.appTheme, theme)

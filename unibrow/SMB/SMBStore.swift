@@ -184,6 +184,24 @@ final class SMBStore: ObservableObject {
         return Self.items(from: entries, hideHiddenFiles: hideHiddenFiles)
     }
 
+    /// Makes a folder called `name` inside `folder`, and returns its path.
+    @discardableResult
+    func createFolder(named name: String, in folder: String) async throws -> String {
+        guard let fileSystem else {
+            throw SMBStoreError.notConnected
+        }
+        let path = Self.join(folder, name)
+        try await fileSystem.createDirectory(at: path)
+        folderItemCounts[folder] = nil
+        return path
+    }
+
+    /// `name` inside `folder`, keeping the folder's style ("/a" or "a").
+    static func join(_ folder: String, _ name: String) -> String {
+        if folder.isEmpty { return name }
+        return folder.hasSuffix("/") ? folder + name : folder + "/" + name
+    }
+
     func folderItemCountLabel(for path: String) -> String? {
         guard let count = folderItemCounts[path] else { return nil }
         return count == 1 ? "1 item" : "\(count) items"

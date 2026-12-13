@@ -69,9 +69,9 @@ private struct RoadmapArea: Identifiable {
                 systemImage: "magnifyingglass"
             ),
             RoadmapItem(
-                title: "Favorites and Recents",
-                detail: "Quick access to the folders and servers you use most.",
-                systemImage: "star"
+                title: "Recents",
+                detail: "Quick access to the folders you opened lately.",
+                systemImage: "clock"
             ),
         ]),
         RoadmapArea(title: "Video", items: [

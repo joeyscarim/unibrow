@@ -8,8 +8,11 @@ struct ConnectionFilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
     @Environment(\.filesNavigateToDepth) private var navigateToDepth
+    @Environment(\.filesOpenFolders) private var openFolders
     let machine: Machine
     let place: MachinePlace
+    /// A folder to open once connected (a favorite), with the folders above it.
+    var openPath: String? = nil
 
     @State private var showGrid = true
     @State private var phase: ConnectionPhase = .connecting
@@ -19,6 +22,8 @@ struct ConnectionFilesView: View {
     @State private var rootPath = "/"
     /// While connecting over SFTP, so a new host key can be shown for approval.
     @State private var connectingSession: SFTPSession?
+    /// Whether `openPath` has been opened, so coming back up doesn't reopen it.
+    @State private var openedPath = false
 
     private enum ConnectionPhase: Equatable {
         case connecting
@@ -48,6 +53,7 @@ struct ConnectionFilesView: View {
                     title: title,
                     showGrid: $showGrid
                 )
+                .onAppear(perform: openFavoriteIfNeeded)
                 .navigationDestination(for: SMBDirectoryDestination.self) { destination in
                     SMBDirectoryView(
                         path: destination.path,
@@ -82,6 +88,31 @@ struct ConnectionFilesView: View {
         }
         .task(id: placeID) {
             await connect()
+        }
+    }
+
+    /// Pushes the folders from the top of the place down to `openPath`, so the
+    /// breadcrumbs and Back work as if you'd tapped your way there.
+    private func openFavoriteIfNeeded() {
+        guard let openPath, !openedPath else { return }
+        openedPath = true
+        openFolders?(Self.folders(downTo: openPath, from: rootPath))
+    }
+
+    static func folders(downTo path: String, from root: String) -> [SMBDirectoryDestination] {
+        let parts = path.split(separator: "/").map(String.init)
+        let rootParts = root.split(separator: "/").map(String.init)
+        guard parts.count > rootParts.count, parts.starts(with: rootParts) else {
+            // Not below the place's top (its start folder changed): just that folder.
+            guard !parts.isEmpty, parts != rootParts else { return [] }
+            return [SMBDirectoryDestination(path: path, title: parts.last ?? path)]
+        }
+        let prefix = path.hasPrefix("/") ? "/" : ""
+        return (rootParts.count..<parts.count).map { index in
+            SMBDirectoryDestination(
+                path: prefix + parts[...index].joined(separator: "/"),
+                title: parts[index]
+            )
         }
     }
 

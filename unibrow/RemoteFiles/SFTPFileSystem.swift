@@ -116,6 +116,11 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         return attributes.size.map { Int64(clamping: $0) } ?? 0
     }
 
+    func createDirectory(at path: String) async throws {
+        try requireActive()
+        try await sftp.createDirectory(atPath: path)
+    }
+
     func makeParallelConnection() async throws -> any RemoteFileSystem {
         self
     }

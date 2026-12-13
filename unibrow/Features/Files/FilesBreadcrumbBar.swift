@@ -8,6 +8,8 @@ extension EnvironmentValues {
     @Entry var filesRootPath: String = "/"
     /// Pops the Files stack back to a folder depth (0 = the share's top level).
     @Entry var filesNavigateToDepth: ((Int) -> Void)? = nil
+    /// Pushes folders onto the Files stack, to open a favorite inside a place.
+    @Entry var filesOpenFolders: (([SMBDirectoryDestination]) -> Void)? = nil
 }
 
 /// Shows where you are in the share, e.g. "Macbook › Downloads › wallpaper".

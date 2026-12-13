@@ -80,6 +80,10 @@ nonisolated final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         return (attributes[.fileSizeKey] as? Int64) ?? 0
     }
 
+    func createDirectory(at path: String) async throws {
+        try await client.createDirectory(atPath: path)
+    }
+
     func makeParallelConnection() async throws -> any RemoteFileSystem {
         try await Self.connect(serverURL: serverURL, credential: credential, share: share, encrypted: encrypted)
     }

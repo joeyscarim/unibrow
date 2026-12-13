@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Browsing, thumbnails, the image viewer, both video players and Send To all
 /// come down to listing folders and reading byte ranges, so anything that can
-/// do those (SMB, SFTP) works with all of them.
+/// do those (SMB, SFTP) works with all of them. The one change it can make is
+/// a new folder.
 nonisolated protocol RemoteFileSystem: AnyObject, Sendable {
     /// A folder's contents, hidden entries included (callers decide what to show).
     func contentsOfDirectory(at path: String) async throws -> [RemoteFileEntry]
@@ -15,6 +16,9 @@ nonisolated protocol RemoteFileSystem: AnyObject, Sendable {
 
     /// The file's size in bytes.
     func size(of path: String) async throws -> Int64
+
+    /// Makes a new, empty folder at `path`. Its parent must exist.
+    func createDirectory(at path: String) async throws
 
     /// Another connection for work that should run alongside this one, like
     /// thumbnails. Returns `self` when one connection already handles several
