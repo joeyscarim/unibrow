@@ -54,18 +54,6 @@ struct ConnectionFilesView: View {
                     showGrid: $showGrid
                 )
                 .onAppear(perform: openFavoriteIfNeeded)
-                .navigationDestination(for: SMBDirectoryDestination.self) { destination in
-                    SMBDirectoryView(
-                        path: destination.path,
-                        title: destination.title,
-                        showGrid: $showGrid
-                    )
-                    // Pushed folders don't always inherit this view's
-                    // environment, so hand the breadcrumb its values directly.
-                    .environment(\.filesRootTitle, title)
-                    .environment(\.filesRootPath, rootPath)
-                    .environment(\.filesNavigateToDepth, navigateToDepth)
-                }
 
             case .failed(let message):
                 ContentUnavailableView {
@@ -78,6 +66,21 @@ struct ConnectionFilesView: View {
                     }
                 }
             }
+        }
+        // Registered outside the `connected` branch: declared inside it, the
+        // destination didn't exist yet when a favorite pushed its folders on
+        // connecting, and the push showed a warning screen instead.
+        .navigationDestination(for: SMBDirectoryDestination.self) { destination in
+            SMBDirectoryView(
+                path: destination.path,
+                title: destination.title,
+                showGrid: $showGrid
+            )
+            // Pushed folders don't always inherit this view's
+            // environment, so hand the breadcrumb its values directly.
+            .environment(\.filesRootTitle, title)
+            .environment(\.filesRootPath, rootPath)
+            .environment(\.filesNavigateToDepth, navigateToDepth)
         }
         .environment(\.filesRootTitle, title)
         .environment(\.filesRootPath, rootPath)
