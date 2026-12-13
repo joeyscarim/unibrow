@@ -95,13 +95,13 @@ struct AppIconSection: View {
         Section {
             iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
         } header: {
-            Text("Logo Icons – Light")
+            Text("Logo Icons · Light")
         }
 
         Section {
             iconGrid(AppIconOption.themed.filter { !$0.hasLightBackground })
         } header: {
-            Text("Logo Icons – Dark")
+            Text("Logo Icons · Dark")
         }
 
         Section {
