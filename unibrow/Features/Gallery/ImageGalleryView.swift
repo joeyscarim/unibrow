@@ -188,6 +188,11 @@ struct ImageGalleryView: View {
 
 /// Swipes between photos with the system's paging, so pages always move side
 /// by side. Only pages near the one on screen are made.
+///
+/// Every gesture here is UIKit's, so they hand off to the scroll view the way
+/// they do in Photos: zooming and moving around a photo is its own scroll view,
+/// and pulling down only starts on a downward drag. (SwiftUI drag gestures on
+/// the pages stopped the pages from swiping.)
 private struct PagingImageViewer: View {
     let items: [SMBItem]
     @Binding var selectedIndex: Int
@@ -199,11 +204,9 @@ private struct PagingImageViewer: View {
 
     /// The page on screen, as the scroll view sees it.
     @State private var position: SMBItem.ID?
-    /// How far the photo on screen is zoomed in. Swiping is off while zoomed,
+    /// Whether the photo on screen is zoomed in. Swiping is off while it is,
     /// so dragging moves around the photo instead.
-    @State private var currentScale: CGFloat = 1
-
-    private var isZoomed: Bool { currentScale > 1.01 }
+    @State private var isZoomed = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -222,7 +225,13 @@ private struct PagingImageViewer: View {
             .scrollPosition(id: $position)
             .scrollIndicators(.hidden)
             .scrollDisabled(isZoomed)
-            .simultaneousGesture(dismissDrag)
+            .gesture(
+                PullDownGesture(
+                    isEnabled: !isZoomed,
+                    onChanged: onDismissDrag,
+                    onEnded: onDismissDragEnded
+                )
+            )
             .onAppear {
                 guard items.indices.contains(selectedIndex) else { return }
                 let id = items[selectedIndex].id
@@ -232,7 +241,7 @@ private struct PagingImageViewer: View {
             .onChange(of: position) { _, id in
                 guard let id, let index = items.firstIndex(where: { $0.id == id }), index != selectedIndex else { return }
                 selectedIndex = index
-                currentScale = 1
+                isZoomed = false
             }
         }
         .background(Color.black)
@@ -244,7 +253,11 @@ private struct PagingImageViewer: View {
             // Far from the current photo: nothing to show or load.
             Color.black
         } else if let image = loadedImages[item.path] {
-            ZoomablePagedImageView(image: image, currentScale: scaleBinding(for: index))
+            ZoomableImageView(image: image) { zoomed in
+                if index == selectedIndex {
+                    isZoomed = zoomed
+                }
+            }
         } else {
             LoadingPhotoView(
                 entry: smbStore.thumbnails.entry(for: item),
@@ -252,37 +265,58 @@ private struct PagingImageViewer: View {
             )
         }
     }
+}
 
-    private func scaleBinding(for index: Int) -> Binding<CGFloat> {
-        Binding(
-            get: { index == selectedIndex ? currentScale : 1 },
-            set: { newValue in
-                if index == selectedIndex {
-                    currentScale = newValue
-                }
-            }
-        )
+/// Pulling down to close the gallery. It only starts on a mostly downward drag,
+/// so sideways swipes are left to the pages.
+private struct PullDownGesture: UIGestureRecognizerRepresentable {
+    var isEnabled: Bool
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
     }
 
-    /// Pulling down closes the gallery, unless the photo is zoomed in.
-    private var dismissDrag: some Gesture {
-        DragGesture()
-            .onChanged { value in
-                guard !isZoomed, isDownward(value.translation) else { return }
-                onDismissDrag(value.translation.height)
-            }
-            .onEnded { value in
-                guard !isZoomed else { return }
-                if isDownward(value.translation) {
-                    onDismissDragEnded(value.translation.height, value.predictedEndTranslation.height)
-                } else {
-                    onDismissDragEnded(0, 0)
-                }
-            }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
     }
 
-    private func isDownward(_ translation: CGSize) -> Bool {
-        translation.height > 0 && translation.height > abs(translation.width)
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let translation = max(recognizer.translation(in: recognizer.view).y, 0)
+        switch recognizer.state {
+        case .changed:
+            onChanged(translation)
+        case .ended, .cancelled, .failed:
+            // Where a flick would carry it, like SwiftUI's predicted end.
+            let velocity = recognizer.velocity(in: recognizer.view).y
+            onEnded(translation, translation + velocity * 0.25)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled = true
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.y > 0 && velocity.y > abs(velocity.x)
+        }
+
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
     }
 }
 
@@ -317,84 +351,122 @@ private struct LoadingPhotoView: View {
     }
 }
 
-private struct ZoomablePagedImageView: View {
+/// A photo you can pinch, double-tap and drag around, in its own UIKit scroll
+/// view. At normal size it can't scroll, so swipes go to the pages around it.
+private struct ZoomableImageView: UIViewRepresentable {
     let image: UIImage
-    @Binding var currentScale: CGFloat
+    let onZoomChange: (Bool) -> Void
 
-    @State private var scale: CGFloat = 1
-    @State private var baseScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var baseOffset: CGSize = .zero
+    func makeUIView(context: Context) -> ZoomingImageScrollView {
+        let view = ZoomingImageScrollView()
+        view.onZoomChange = onZoomChange
+        view.image = image
+        return view
+    }
 
-    var body: some View {
-        GeometryReader { proxy in
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale)
-                .offset(offset)
-                .frame(
-                    width: max(proxy.size.width, 1),
-                    height: max(proxy.size.height, 1)
-                )
-                .contentShape(Rectangle())
-                .onAppear {
-                    currentScale = scale
-                }
-                .onTapGesture(count: 2) {
-                    withAnimation(.spring()) {
-                        if scale > 1 {
-                            scale = 1
-                            baseScale = 1
-                            offset = .zero
-                            baseOffset = .zero
-                        } else {
-                            scale = 2
-                            baseScale = 2
-                        }
-                        currentScale = scale
-                    }
-                }
-                .simultaneousGesture(
-                    MagnificationGesture()
-                        .onChanged { value in
-                            scale = min(max(baseScale * value, 1), 5)
-                            currentScale = scale
-                        }
-                        .onEnded { value in
-                            baseScale = min(max(baseScale * value, 1), 5)
-
-                            if baseScale <= 1 {
-                                withAnimation(.spring()) {
-                                    scale = 1
-                                    baseScale = 1
-                                    offset = .zero
-                                    baseOffset = .zero
-                                }
-                            } else {
-                                scale = baseScale
-                            }
-
-                            currentScale = scale
-                        }
-                )
-                .simultaneousGesture(
-                    // Moves around a zoomed-in photo. Otherwise the drag is the
-                    // scroll view's (swiping) or the gallery's (pulling down).
-                    DragGesture()
-                        .onChanged { value in
-                            guard scale > 1.01 else { return }
-                            offset = CGSize(
-                                width: baseOffset.width + value.translation.width,
-                                height: baseOffset.height + value.translation.height
-                            )
-                        }
-                        .onEnded { _ in
-                            guard scale > 1.01 else { return }
-                            baseOffset = offset
-                        }
-                )
-                .background(Color.black)
+    func updateUIView(_ view: ZoomingImageScrollView, context: Context) {
+        view.onZoomChange = onZoomChange
+        if view.image !== image {
+            view.image = image
         }
+    }
+}
+
+final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
+    var onZoomChange: ((Bool) -> Void)?
+
+    var image: UIImage? {
+        get { imageView.image }
+        set {
+            imageView.image = newValue
+            fittedSize = .zero
+            setNeedsLayout()
+        }
+    }
+
+    private let imageView = UIImageView()
+    /// The size the photo was last fitted to, so it's refitted after rotating.
+    private var fittedSize: CGSize = .zero
+    private var wasZoomed = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 5
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        decelerationRate = .fast
+        backgroundColor = .black
+        addSubview(imageView)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != fittedSize {
+            fitImage()
+        }
+        centerImage()
+    }
+
+    /// Sizes the photo to fit the screen at normal zoom.
+    private func fitImage() {
+        guard let image = imageView.image, bounds.width > 0, bounds.height > 0,
+              image.size.width > 0, image.size.height > 0
+        else { return }
+        fittedSize = bounds.size
+        zoomScale = 1
+        let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        imageView.frame = CGRect(origin: .zero, size: size)
+        contentSize = size
+        reportZoom()
+    }
+
+    /// Keeps the photo in the middle while it's smaller than the screen.
+    private func centerImage() {
+        var frame = imageView.frame
+        frame.origin.x = frame.width < bounds.width ? (bounds.width - frame.width) / 2 : 0
+        frame.origin.y = frame.height < bounds.height ? (bounds.height - frame.height) / 2 : 0
+        imageView.frame = frame
+    }
+
+    @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
+        if zoomScale > minimumZoomScale {
+            setZoomScale(minimumZoomScale, animated: true)
+        } else {
+            let point = recognizer.location(in: imageView)
+            let scale: CGFloat = 2.5
+            let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            zoom(to: rect, animated: true)
+        }
+    }
+
+    private func reportZoom() {
+        let zoomed = zoomScale > minimumZoomScale + 0.01
+        guard zoomed != wasZoomed else { return }
+        wasZoomed = zoomed
+        onZoomChange?(zoomed)
+    }
+
+    // MARK: UIScrollViewDelegate
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerImage()
+        reportZoom()
     }
 }
