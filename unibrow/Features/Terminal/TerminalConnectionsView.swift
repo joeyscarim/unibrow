@@ -176,7 +176,7 @@ struct TerminalConnectionsView: View {
                             ForEach(group.snippets) { snippet in
                                 quickActionButton(snippet)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        quickActionMenu(snippet)
+                                        quickActionMenu(snippet, iconOnly: true)
                                     }
                             }
                         } label: {
@@ -250,18 +250,30 @@ struct TerminalConnectionsView: View {
         }
     }
 
+    /// Edit and Remove, for the long-press menu, or as icons only when
+    /// swiping a row (the names don't fit beside it).
     @ViewBuilder
-    private func quickActionMenu(_ snippet: SSHSnippet) -> some View {
+    private func quickActionMenu(_ snippet: SSHSnippet, iconOnly: Bool = false) -> some View {
         Button {
             snippetToEdit = snippet
         } label: {
-            Label("Edit", systemImage: "pencil")
+            if iconOnly {
+                Image(systemName: "pencil")
+            } else {
+                Label("Edit", systemImage: "pencil")
+            }
         }
+        .accessibilityLabel("Edit")
         Button {
             snippetsStore.setQuickAction(snippet, false)
         } label: {
-            Label("Remove Quick Action", systemImage: "bolt.slash")
+            if iconOnly {
+                Image(systemName: "bolt.slash")
+            } else {
+                Label("Remove Quick Action", systemImage: "bolt.slash")
+            }
         }
+        .accessibilityLabel("Remove Quick Action")
         .tint(.orange)
     }
 
