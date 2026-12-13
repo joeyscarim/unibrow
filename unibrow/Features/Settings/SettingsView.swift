@@ -18,7 +18,7 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("The computers, NAS and servers you connect to, and what each offers.")
+                Text("Connected computers, servers, and NAS")
             }
 
             Section("General") {
