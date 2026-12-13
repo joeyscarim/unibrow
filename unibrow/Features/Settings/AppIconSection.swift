@@ -9,6 +9,8 @@ struct AppIconOption: Identifiable {
     let key: String
     /// The alternate icon to ask iOS for; nil is the primary icon.
     let alternateIconName: String?
+    /// The icon's background is light (white or paper) rather than dark.
+    var hasLightBackground = false
 
     var id: String { key }
 
@@ -20,7 +22,8 @@ struct AppIconOption: Identifiable {
         AppIconOption(
             name: theme.name,
             key: theme.name,
-            alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)"
+            alternateIconName: theme == .classic ? nil : "AppIcon-\(theme.name)",
+            hasLightBackground: theme == .classic || theme == .paper
         )
     }
 
@@ -75,7 +78,8 @@ struct AppIconSettingsView: View {
     }
 }
 
-/// Settings → Icons: grids of the logo icons (one per theme),
+/// Settings → Icons: grids of the logo icons (one per theme, dark backgrounds
+/// then light),
 /// the Cyclops icons, then the limited edition ones.
 /// The icon is picked separately from the theme, since iOS shows an alert on every icon change.
 struct AppIconSection: View {
@@ -89,9 +93,15 @@ struct AppIconSection: View {
 
     var body: some View {
         Section {
-            iconGrid(AppIconOption.themed)
+            iconGrid(AppIconOption.themed.filter { !$0.hasLightBackground })
         } header: {
-            Text("Logo Icons")
+            Text("Logo Icons · Dark Background")
+        }
+
+        Section {
+            iconGrid(AppIconOption.themed.filter(\.hasLightBackground))
+        } header: {
+            Text("Logo Icons · Light Background")
         }
 
         Section {
