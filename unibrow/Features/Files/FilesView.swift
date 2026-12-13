@@ -17,7 +17,7 @@ struct FilesView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            MachineCollection(layout: layout, machines: machines) { machine in
+            MachineCollection(layout: layout, machines: machines, machinesTitle: "Machines") { machine in
                 machineLink(machine)
             } actions: { machine in
                 Button {

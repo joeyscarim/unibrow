@@ -32,7 +32,7 @@ struct TerminalConnectionsView: View {
             MachineCollection(
                 layout: layout,
                 machines: machines,
-                machinesTitle: snippetsStore.quickActions.isEmpty ? nil : "Machines"
+                machinesTitle: "Machines"
             ) { machine in
                 if let connection = machine.sshConnection {
                     NavigationLink(value: connection) {

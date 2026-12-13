@@ -129,11 +129,12 @@ extension MachineCollection where Below == EmptyView {
         layout: MachineListLayout,
         machines: [Machine],
         onMove: ((IndexSet, Int) -> Void)? = nil,
+        machinesTitle: String? = nil,
         @ViewBuilder item: @escaping (Machine) -> Item,
         @ViewBuilder actions: @escaping (Machine) -> Actions,
         @ViewBuilder empty: @escaping () -> Empty
     ) {
-        self.init(layout: layout, machines: machines, onMove: onMove, item: item, actions: actions, empty: empty) {
+        self.init(layout: layout, machines: machines, onMove: onMove, machinesTitle: machinesTitle, item: item, actions: actions, empty: empty) {
             EmptyView()
         }
     }
