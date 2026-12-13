@@ -113,7 +113,7 @@ struct SettingsView: View {
     /// plain numbers, so the stage lives here. Empty once it's a full release.
     private static let releaseStage = "alpha"
 
-    /// e.g. "0.2-alpha (1)": the marketing version, release stage and build number.
+    /// e.g. "0.3-alpha (1)": the marketing version, release stage and build number.
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
