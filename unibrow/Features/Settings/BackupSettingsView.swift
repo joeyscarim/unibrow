@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → Backups: save machines and snippets to a file in Files, and
+/// Settings → General → Backups: save machines and snippets to a file in Files, and
 /// restore them from one.
 struct BackupSettingsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
