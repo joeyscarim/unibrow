@@ -100,9 +100,17 @@ struct QuickActionOutputView: View {
         case .connecting, .running:
             ProgressView()
                 .controlSize(.small)
-        case .finished(let exitCode):
-            Image(systemName: exitCode == 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(exitCode == 0 ? .green : .red)
+        case .finished(0):
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .finished(let exitCode) where Self.couldNotRun(exitCode):
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(.red)
+        case .finished:
+            // Many commands use a nonzero code as an answer, not a failure:
+            // `grep` and `pgrep` exit with 1 when nothing matched.
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(.secondary)
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -117,10 +125,17 @@ struct QuickActionOutputView: View {
         case .connecting: "Connecting to \(run.machineName)…"
         case .running: "Running on \(run.machineName)…"
         case .finished(0): "Done"
+        case .finished(127): "Command not found (code 127)"
+        case .finished(126): "Command couldn't run (code 126)"
         case .finished(let exitCode): "Exited with code \(exitCode)"
         case .failed(let message): message
         case .stopped: "Stopped"
         }
+    }
+
+    /// The shell's codes for a command it couldn't find (127) or couldn't run (126).
+    private static func couldNotRun(_ exitCode: Int) -> Bool {
+        exitCode == 126 || exitCode == 127
     }
 
     // MARK: - Toolbar
