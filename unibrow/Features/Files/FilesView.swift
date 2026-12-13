@@ -147,7 +147,13 @@ struct FilesView: View {
                     ForEach(favorites, id: \.0.id) { favorite, machine in
                         favoriteLink(favorite, machine: machine)
                             .swipeActions(edge: .trailing) {
-                                removeFavoriteButton(favorite)
+                                // Just the icon: the name didn't fit beside the row.
+                                Button(role: .destructive) {
+                                    favoritesStore.remove(favorite)
+                                } label: {
+                                    Image(systemName: "star.slash")
+                                }
+                                .accessibilityLabel("Remove from Favorites")
                             }
                     }
                 }
