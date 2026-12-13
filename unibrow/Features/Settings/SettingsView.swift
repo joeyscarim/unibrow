@@ -88,6 +88,12 @@ struct SettingsView: View {
 
             Section("About") {
                 NavigationLink {
+                    MeetBrowskiView()
+                } label: {
+                    Label("Meet Browski", systemImage: "eye")
+                }
+
+                NavigationLink {
                     DocsView()
                 } label: {
                     Label("Docs", systemImage: "book")
