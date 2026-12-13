@@ -107,8 +107,7 @@ struct MachineFormView: View {
     var body: some View {
         Form {
             machineSection
-            sshSection
-            smbSection
+            servicesSection
 
             if !errorMessage.isEmpty {
                 Section {
@@ -146,9 +145,6 @@ struct MachineFormView: View {
             )
         }
         .scrollDismissesKeyboard(.interactively)
-        .hostKeyTrustAlert(challenge: sshTester.pendingHostKey) { trusted in
-            sshTester.resolveHostKey(trusted: trusted)
-        }
         .onAppear(perform: loadPasswords)
         .onChange(of: [host, sshPort, sshUsername, sshPassword]) {
             sshTester.clearResult()
@@ -172,22 +168,73 @@ struct MachineFormView: View {
                 }
                 .disabled(!canSave)
             }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button {
-                    focusedField = nil
-                } label: {
-                    Image(systemName: "checkmark.circle.fill")
-                }
+            keyboardDoneButton
+        }
+    }
+
+    /// Hides the keyboard, above it.
+    private var keyboardDoneButton: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button {
+                focusedField = nil
+            } label: {
+                Image(systemName: "checkmark.circle.fill")
             }
         }
     }
 
     // MARK: Sections
     //
-    // Each service is a switch on its own, then small sections for what it
-    // needs, each with a header: its login (with Test Connection), then where
-    // it's used. Fields have labels on the left, like Settings.
+    // The machine itself, then a row for each service that opens its own
+    // page. On a service's page: a switch on its own, then small sections for
+    // what it needs, each with a header: its login (with Test Connection),
+    // then where it's used. Fields have labels on the left, like Settings.
+
+    private var servicesSection: some View {
+        Section {
+            NavigationLink {
+                servicePage(title: "SSH") { sshSection }
+                    .hostKeyTrustAlert(challenge: sshTester.pendingHostKey) { trusted in
+                        sshTester.resolveHostKey(trusted: trusted)
+                    }
+            } label: {
+                LabeledContent {
+                    Text(sshEnabled ? "On" : "Off")
+                } label: {
+                    Label("SSH", systemImage: "lock.shield")
+                }
+            }
+
+            NavigationLink {
+                servicePage(title: "File Sharing") { smbSection }
+            } label: {
+                LabeledContent {
+                    Text(smbEnabled ? "On" : "Off")
+                } label: {
+                    Label("File Sharing (SMB)", systemImage: "folder")
+                }
+            }
+        } header: {
+            Text("Services")
+        } footer: {
+            if !sshEnabled && !smbEnabled {
+                Text("Turn on SSH, file sharing or both.")
+            }
+        }
+    }
+
+    /// A service's page, pushed from the form. Its fields edit the form's
+    /// values; Save is back on the form.
+    private func servicePage<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        Form {
+            content()
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar { keyboardDoneButton }
+    }
 
     private var machineSection: some View {
         Section {
@@ -266,7 +313,7 @@ struct MachineFormView: View {
                     action: testSSH
                 )
             } header: {
-                Text("SSH · Login")
+                Text("Login")
             } footer: {
                 Text("Passwords are stored in the iOS Keychain.")
             }
@@ -288,7 +335,7 @@ struct MachineFormView: View {
                     }
                 }
             } header: {
-                Text("SSH · Terminal")
+                Text("Terminal")
             }
 
             Section {
@@ -308,7 +355,7 @@ struct MachineFormView: View {
                     }
                 }
             } header: {
-                Text("SSH · Files (SFTP)")
+                Text("Files (SFTP)")
             } footer: {
                 if sshUseInFiles {
                     Text("Files opens your home folder unless you enter another, like /mnt/media or ~/Movies.")
@@ -353,7 +400,7 @@ struct MachineFormView: View {
                     action: testSMB
                 )
             } header: {
-                Text("File Sharing · Login")
+                Text("Login")
             } footer: {
                 Text("Passwords are stored in the iOS Keychain. Test Connection opens the first share.")
             }
@@ -378,7 +425,7 @@ struct MachineFormView: View {
                     Toggle("Show Shares in Files", isOn: $showSharesInFiles)
                 }
             } header: {
-                Text("File Sharing · Shares")
+                Text("Shares")
             } footer: {
                 Text(sshEnabled
                      ? "A share is a folder the machine shares, like “Media” or your user folder. Each one is a place in Files. Its folder on the machine lets this machine copy files straight to others over SSH; it's found the first time if left empty."
