@@ -152,7 +152,7 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 | Video being played | Memory only | Not written to disk |
 | SSH host keys (public) | UserDefaults | Standard app sandbox |
 | Hide hidden files preference | UserDefaults | Non-sensitive |
-| Backup file (Settings → General → Backups) | Wherever you save it in Files | Plain JSON with machines and snippets. **No passwords** |
+| Backup file (Settings → General → Backup Settings) | Wherever you save it in Files | Plain JSON with machines and snippets. **No passwords** |
 
 ---
 

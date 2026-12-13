@@ -82,7 +82,7 @@ struct SettingsView: View {
                 NavigationLink {
                     BackupSettingsView()
                 } label: {
-                    Label("Backups", systemImage: "externaldrive.badge.timemachine")
+                    Label("Backup Settings", systemImage: "externaldrive.badge.timemachine")
                 }
             }
 
