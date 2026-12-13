@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Docs → Architecture: how the code is organized, in brief.
+/// Settings → About → Docs → Architecture: how the code is organized, in brief.
 /// Keep it in step with `docs/ARCHITECTURE.md`.
 struct ArchitectureView: View {
     var body: some View {

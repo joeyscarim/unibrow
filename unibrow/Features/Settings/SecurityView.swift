@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Docs → Security: how the app handles connections, passwords
+/// Settings → About → Docs → Security: how the app handles connections, passwords
 /// and files, in plain terms. Keep it in step with `docs/SECURITY.md`.
 struct SecurityView: View {
     var body: some View {

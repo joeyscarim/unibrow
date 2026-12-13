@@ -2,7 +2,7 @@
 
 How Unibrow stays quick when everything it shows lives on another machine. The rule throughout: read straight from the machine, ask for as little as possible, and do the work off the main thread.
 
-The app has a plain-language version of this page at Settings → Docs → Performance (`unibrow/Features/Settings/PerformanceView.swift`). Keep the two in step.
+The app has a plain-language version of this page at Settings → About → Docs → Performance (`unibrow/Features/Settings/PerformanceView.swift`). Keep the two in step.
 
 ---
 

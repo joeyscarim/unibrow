@@ -86,33 +86,13 @@ struct SettingsView: View {
                 AppIconSettingsRow()
             }
 
-            Section("Docs") {
-                NavigationLink {
-                    RoadmapView()
-                } label: {
-                    Label("Roadmap", systemImage: "map")
-                }
-
-                NavigationLink {
-                    SecurityView()
-                } label: {
-                    Label("Security", systemImage: "lock.shield")
-                }
-
-                NavigationLink {
-                    PerformanceView()
-                } label: {
-                    Label("Performance", systemImage: "gauge.with.dots.needle.67percent")
-                }
-
-                NavigationLink {
-                    ArchitectureView()
-                } label: {
-                    Label("Architecture", systemImage: "square.stack.3d.up")
-                }
-            }
-
             Section("About") {
+                NavigationLink {
+                    DocsView()
+                } label: {
+                    Label("Docs", systemImage: "book")
+                }
+
                 NavigationLink {
                     OpenSourcePackagesView()
                 } label: {
@@ -146,5 +126,41 @@ struct SettingsView: View {
         let build = info?["CFBundleVersion"] as? String ?? "—"
         let stage = releaseStage.isEmpty ? "" : "-\(releaseStage)"
         return "\(version)\(stage) (\(build))"
+    }
+}
+
+/// Settings → About → Docs: how the app works, and what's planned.
+struct DocsView: View {
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    RoadmapView()
+                } label: {
+                    Label("Roadmap", systemImage: "map")
+                }
+
+                NavigationLink {
+                    SecurityView()
+                } label: {
+                    Label("Security", systemImage: "lock.shield")
+                }
+
+                NavigationLink {
+                    PerformanceView()
+                } label: {
+                    Label("Performance", systemImage: "gauge.with.dots.needle.67percent")
+                }
+
+                NavigationLink {
+                    ArchitectureView()
+                } label: {
+                    Label("Architecture", systemImage: "square.stack.3d.up")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Docs")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
