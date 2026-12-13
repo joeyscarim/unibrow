@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
+    @EnvironmentObject private var snippetsStore: SSHSnippetsStore
 
     var body: some View {
         List {
@@ -37,6 +38,17 @@ struct SettingsView: View {
                     TerminalSettingsView()
                 } label: {
                     Label("Terminal", systemImage: "apple.terminal")
+                }
+
+                NavigationLink {
+                    SnippetsSettingsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(snippetsStore.snippets.count)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Snippets", systemImage: "curlybraces")
+                    }
                 }
 
                 NavigationLink {

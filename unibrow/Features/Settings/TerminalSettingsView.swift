@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Settings → Terminal: links to its three pages.
+/// Settings → Terminal: links to Appearance and Known Hosts.
 struct TerminalSettingsView: View {
-    @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @State private var knownHostCount = SSHKnownHostsStore.count
     private var preferences = StoredTerminalPreferences()
 
@@ -20,21 +19,6 @@ struct TerminalSettingsView: View {
                 }
             } footer: {
                 Text("The font, cursor, bell and scrollback.")
-            }
-
-            Section {
-                NavigationLink {
-                    SnippetsSettingsView()
-                } label: {
-                    LabeledContent {
-                        Text("\(snippetsStore.snippets.count)")
-                            .monospacedDigit()
-                    } label: {
-                        Label("Snippets", systemImage: "curlybraces")
-                    }
-                }
-            } footer: {
-                Text("Commands you run with one tap from the snippets panel in a terminal.")
             }
 
             Section {

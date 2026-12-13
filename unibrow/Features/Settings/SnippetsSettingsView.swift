@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Terminal → Snippets: every snippet and folder in one place, with
+/// Settings → Snippets: every snippet and folder in one place, with
 /// which machine each folder shows on. Tap a snippet to edit it.
 struct SnippetsSettingsView: View {
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
