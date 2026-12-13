@@ -320,11 +320,14 @@ private struct PullDownGesture: UIGestureRecognizerRepresentable {
     }
 }
 
-/// A photo that's still downloading: its thumbnail if there is one, with a
-/// spinner, or a note if it couldn't be opened.
+/// A photo that's still downloading: its thumbnail if there is one, or a note
+/// if it couldn't be opened. Most photos open almost at once, so the spinner
+/// only shows for one that's still loading after a second, instead of flashing.
 private struct LoadingPhotoView: View {
     let entry: ThumbnailEntry
     let failed: Bool
+
+    @State private var isSlow = false
 
     var body: some View {
         ZStack {
@@ -341,13 +344,17 @@ private struct LoadingPhotoView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.black.opacity(0.6), in: Capsule())
-            } else {
+            } else if isSlow {
                 ProgressView()
                     .tint(.white)
                     .controlSize(.large)
             }
         }
         .contentShape(Rectangle())
+        .task {
+            try? await Task.sleep(for: .seconds(1))
+            isSlow = true
+        }
     }
 }
 
