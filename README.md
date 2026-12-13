@@ -51,6 +51,8 @@ See **[Privacy & Security](docs/SECURITY.md)** for the full threat model, data h
 
 See **[Performance](docs/PERFORMANCE.md)** for how thumbnails, video streaming, SSH connections and copying are kept fast.
 
+See **[Architecture](docs/ARCHITECTURE.md)** for how the codebase is organized.
+
 ---
 
 ## Tech stack

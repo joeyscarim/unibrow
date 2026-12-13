@@ -81,6 +81,12 @@ struct SettingsView: View {
                 } label: {
                     Label("Performance", systemImage: "gauge.with.dots.needle.67percent")
                 }
+
+                NavigationLink {
+                    ArchitectureView()
+                } label: {
+                    Label("Architecture", systemImage: "square.stack.3d.up")
+                }
             }
 
             Section("About") {

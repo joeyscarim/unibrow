@@ -1,0 +1,105 @@
+import SwiftUI
+
+/// Settings → Docs → Architecture: how the code is organized, in brief.
+/// Keep it in step with `docs/ARCHITECTURE.md`.
+struct ArchitectureView: View {
+    var body: some View {
+        List {
+            Section {
+                DocRow(
+                    title: "A SwiftUI App",
+                    detail: "Screens are SwiftUI, with UIKit only where SwiftUI falls short: the terminal, the keyboard area under it, and the video players. There's no server of its own; the app talks straight to your machines.",
+                    systemImage: "swift"
+                )
+                DocRow(
+                    title: "Shared Stores",
+                    detail: "Five objects made at launch are shared with every screen: the machines, the snippets, the open place in Files, the SSH connections, and which services are online.",
+                    systemImage: "shippingbox"
+                )
+            }
+
+            Section("Folders") {
+                DocRow(
+                    title: "App",
+                    detail: "Launch, the shared stores, and the tabs.",
+                    systemImage: "app"
+                )
+                DocRow(
+                    title: "Features",
+                    detail: "One folder per part of the app: Files (with Copy To), Gallery, Video, Terminal, the machine form, and Settings.",
+                    systemImage: "square.grid.2x2"
+                )
+                DocRow(
+                    title: "Machines",
+                    detail: "What a machine is, saving them, their passwords, and the online checks.",
+                    systemImage: "externaldrive"
+                )
+                DocRow(
+                    title: "RemoteFiles",
+                    detail: "One way to list folders and read files, with an SMB and an SFTP version, plus the bridge that feeds files to Apple's video player.",
+                    systemImage: "folder.badge.gearshape"
+                )
+                DocRow(
+                    title: "SMB",
+                    detail: "The store behind Files (whichever protocol a place uses) and the thumbnail pipeline.",
+                    systemImage: "photo.on.rectangle"
+                )
+                DocRow(
+                    title: "SSH",
+                    detail: "The shared connections, terminal sessions, SFTP, quick actions, snippets and known hosts.",
+                    systemImage: "apple.terminal"
+                )
+                DocRow(
+                    title: "Security",
+                    detail: "The Keychain and the encrypted thumbnail cache.",
+                    systemImage: "lock.shield"
+                )
+                DocRow(
+                    title: "Shared",
+                    detail: "Pieces used across screens: machine rows and tiles, tags, themes, and backups.",
+                    systemImage: "square.on.square"
+                )
+            }
+
+            Section("How It Fits Together") {
+                DocRow(
+                    title: "One Machine, Many Uses",
+                    detail: "A machine can have file sharing (SMB), SSH, or both. Files and Terminal list the same machines, each showing the ones it can use.",
+                    systemImage: "rectangle.3.group"
+                )
+                DocRow(
+                    title: "One Way to Read Files",
+                    detail: "Everything in Files comes down to listing folders and reading parts of files. SMB and SFTP both do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same over either.",
+                    systemImage: "doc.on.doc"
+                )
+                DocRow(
+                    title: "One SSH Connection per Machine",
+                    detail: "The terminal, SFTP, Copy To and quick actions each open their own channel on one shared connection, so a machine is signed in to once.",
+                    systemImage: "point.3.connected.trianglepath.dotted"
+                )
+                DocRow(
+                    title: "Where Things Are Saved",
+                    detail: "Machines, snippets, settings and trusted keys in the app's settings storage; passwords in the Keychain; thumbnails in an encrypted cache. Nothing else is kept.",
+                    systemImage: "internaldrive"
+                )
+            }
+
+            Section("Built On") {
+                DocRow(
+                    title: "Open Source Packages",
+                    detail: "AMSMB2 for file sharing, Citadel and SwiftNIO SSH for SSH and SFTP, SwiftTerm for the terminal, and VLCKit for videos Apple's player can't play. Settings → Open Source Packages has versions and licenses.",
+                    systemImage: "shippingbox.and.arrow.backward"
+                )
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Architecture")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+#Preview {
+    NavigationStack {
+        ArchitectureView()
+    }
+}
