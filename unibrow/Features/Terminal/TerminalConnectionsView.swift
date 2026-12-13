@@ -269,6 +269,14 @@ private struct QuickActionLabel: View {
     let isTile: Bool
 
     var body: some View {
+        // Plain colors, not the button's tint: the theme's accent on every
+        // name and tag was too much.
+        content
+            .foregroundStyle(Color.primary)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if isTile {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
