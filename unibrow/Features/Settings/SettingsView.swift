@@ -86,6 +86,8 @@ struct SettingsView: View {
                 }
             }
 
+            GuidesSection()
+
             Section("About") {
                 NavigationLink {
                     MeetBrowskiView()
