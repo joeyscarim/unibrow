@@ -274,7 +274,7 @@ private struct FavoriteFolderLabel: View {
     }
 
     private var icon: some View {
-        Image(systemName: "folder.fill")
+        Image(systemName: "folder")
             .font(.system(size: 16))
             .foregroundStyle(.tint)
             .frame(width: 24)
