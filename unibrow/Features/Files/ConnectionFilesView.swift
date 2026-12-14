@@ -84,7 +84,7 @@ struct ConnectionFilesView: View {
                         Label("Not Connected", systemImage: "externaldrive.badge.questionmark")
                     }
                 } description: {
-                    Text(message)
+                    ErrorMessageText(message)
                 } actions: {
                     Button("Try Again") {
                         Task { await connect() }

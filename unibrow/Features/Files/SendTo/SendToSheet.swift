@@ -784,7 +784,7 @@ private struct RemoteFolderScreen: View {
             ContentUnavailableView {
                 Label("Couldn't Connect", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(message)
+                ErrorMessageText(message)
             } actions: {
                 Button("Try Again") {
                     session.connect(password: machinesStore.password(forMachineID: session.connection.id, kind: .ssh))
@@ -793,7 +793,11 @@ private struct RemoteFolderScreen: View {
 
         case .connected:
             if let loadError {
-                ContentUnavailableView("Couldn't Open Folder", systemImage: "folder.badge.questionmark", description: Text(loadError))
+                ContentUnavailableView {
+                    Label("Couldn't Open Folder", systemImage: "folder.badge.questionmark")
+                } description: {
+                    ErrorMessageText(loadError)
+                }
             } else if let entries {
                 List {
                     // At the machine's top level: its favorite folders, to jump straight there.

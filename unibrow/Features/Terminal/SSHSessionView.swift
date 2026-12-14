@@ -137,7 +137,7 @@ struct SSHSessionView: View {
                     systemImage: message == nil ? "bolt.horizontal.circle" : "exclamationmark.triangle"
                 )
             } description: {
-                Text(message ?? "The session to \(session.connection.displayAddress) has ended.")
+                ErrorMessageText(message ?? "The session to \(session.connection.displayAddress) has ended.")
             } actions: {
                 Button("Reconnect") {
                     session.connect()
