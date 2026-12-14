@@ -86,7 +86,13 @@ struct SettingsView: View {
                 }
             }
 
-            GuidesSection()
+            Section {
+                NavigationLink {
+                    GuidesView()
+                } label: {
+                    Label("Guides", systemImage: "text.book.closed")
+                }
+            }
 
             Section("About") {
                 NavigationLink {

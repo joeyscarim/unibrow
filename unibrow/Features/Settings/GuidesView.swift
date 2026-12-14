@@ -1,11 +1,14 @@
 import SwiftUI
 
 /// Settings → Guides: how to set up the machines Unibrow connects to, and
-/// what to do when something doesn't work. Each guide is one page.
+/// what to do when something doesn't work. Each guide is one page, listed
+/// under the kind of machine it's for.
 enum Guide: String, CaseIterable, Identifiable {
-    case smbOrSFTP
     case macFileSharing
-    case ssh
+    case macSSH
+    case macWakeOnLAN
+    case linuxSSH
+    case smbOrSFTP
     case zshColors
     case awayFromHome
     case troubleshooting
@@ -14,9 +17,11 @@ enum Guide: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .macFileSharing: "File Sharing"
+        case .macSSH: "Remote Login (SSH)"
+        case .macWakeOnLAN: "Wake on LAN"
+        case .linuxSSH: "Turn On SSH"
         case .smbOrSFTP: "SMB or SFTP?"
-        case .macFileSharing: "File Sharing on a Mac"
-        case .ssh: "Turn On SSH"
         case .zshColors: "Colors in zsh"
         case .awayFromHome: "Away From Home"
         case .troubleshooting: "Can't Connect?"
@@ -25,36 +30,74 @@ enum Guide: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .smbOrSFTP: "arrow.triangle.branch"
         case .macFileSharing: "externaldrive.connected.to.line.below"
-        case .ssh: "apple.terminal"
+        case .macSSH, .linuxSSH: "apple.terminal"
+        case .macWakeOnLAN: "power"
+        case .smbOrSFTP: "arrow.triangle.branch"
         case .zshColors: "paintpalette"
         case .awayFromHome: "globe"
         case .troubleshooting: "wrench.and.screwdriver"
         }
     }
 
+    var device: Device {
+        switch self {
+        case .macFileSharing, .macSSH, .macWakeOnLAN: .mac
+        case .linuxSSH: .linux
+        case .smbOrSFTP, .zshColors, .awayFromHome, .troubleshooting: .anyMachine
+        }
+    }
+
     @ViewBuilder
     var page: some View {
         switch self {
-        case .smbOrSFTP: SMBOrSFTPGuide()
         case .macFileSharing: MacFileSharingGuide()
-        case .ssh: SSHGuide()
+        case .macSSH: MacSSHGuide()
+        case .macWakeOnLAN: MacWakeOnLANGuide()
+        case .linuxSSH: LinuxSSHGuide()
+        case .smbOrSFTP: SMBOrSFTPGuide()
         case .zshColors: ZshColorsGuide()
         case .awayFromHome: AwayFromHomeGuide()
         case .troubleshooting: TroubleshootingGuide()
         }
     }
-}
 
-/// The Guides section of Settings: a row for each guide.
-struct GuidesSection: View {
-    var body: some View {
-        Section("Guides") {
-            ForEach(Guide.allCases) { guide in
-                GuideLink(guide)
+    /// The kind of machine a guide is for, a section each on the Guides page.
+    enum Device: CaseIterable, Identifiable {
+        case mac
+        case linux
+        case anyMachine
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .mac: "Mac"
+            case .linux: "Linux"
+            case .anyMachine: "Any Machine"
             }
         }
+
+        var guides: [Guide] {
+            Guide.allCases.filter { $0.device == self }
+        }
+    }
+}
+
+/// Settings → Guides: every guide, grouped by the kind of machine it's for.
+struct GuidesView: View {
+    var body: some View {
+        List {
+            ForEach(Guide.Device.allCases) { device in
+                Section(device.title) {
+                    ForEach(device.guides) { guide in
+                        GuideLink(guide)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Guides")
     }
 }
 
@@ -120,14 +163,6 @@ private struct SMBOrSFTPGuide: View {
                     systemImage: "globe"
                 )
             }
-
-            Section {
-                GuideLink(.macFileSharing)
-                GuideLink(.ssh)
-                GuideLink(.awayFromHome)
-            } header: {
-                Text("More Guides")
-            }
         }
     }
 }
@@ -165,25 +200,22 @@ private struct MacFileSharingGuide: View {
                 Text("On a laptop, open **System Settings → Battery → Options**, turn on **Prevent automatic sleeping on power adapter when the display is off**, and keep it plugged in.")
             } header: {
                 Text("Keep It Awake")
+            } footer: {
+                Text("Or let it sleep and wake it when you need it: see Wake on LAN.")
             }
 
             Section {
-                GuideLink(.ssh)
-                GuideLink(.troubleshooting)
-            } header: {
-                Text("More Guides")
-            } footer: {
-                Text("Turn on SSH on the Mac too, and Copy To can send files straight from it to your other machines.")
+                Text("Turn on Remote Login (SSH) on the Mac too, and Copy To can send files straight from it to your other machines.")
             }
         }
     }
 }
 
-private struct SSHGuide: View {
+private struct MacSSHGuide: View {
     var body: some View {
-        GuidePage(.ssh) {
+        GuidePage(.macSSH) {
             Section {
-                Text("SSH is for the terminal, browsing files over SFTP, and Copy To.")
+                Text("SSH is for the terminal, browsing files over SFTP, and Copy To. On a Mac it's called Remote Login.")
             }
 
             Section {
@@ -191,7 +223,19 @@ private struct SSHGuide: View {
                 GuideStep(2, "Click ⓘ next to Remote Login and choose who can log in.")
                 GuideStep(3, "Turn on **Allow full disk access for remote users**. Without it, Desktop, Documents, Downloads and external drives look empty over SFTP.")
             } header: {
-                Text("On a Mac")
+                Text("On the Mac")
+            }
+
+            SSHInUnibrowSection()
+        }
+    }
+}
+
+private struct LinuxSSHGuide: View {
+    var body: some View {
+        GuidePage(.linuxSSH) {
+            Section {
+                Text("SSH is for the terminal, browsing files over SFTP, and Copy To.")
             }
 
             Section {
@@ -201,25 +245,88 @@ private struct SSHGuide: View {
                 Text("Fedora:")
                 GuideCommand("sudo dnf install openssh-server")
                 GuideCommand("sudo systemctl enable --now sshd")
+                Text("Bazzite and other Fedora Atomic systems have it installed, so just turn it on:")
+                GuideCommand("sudo systemctl enable --now sshd")
             } header: {
-                Text("On Linux")
+                Text("On the Machine")
             } footer: {
                 Text("Most servers have SSH on already. For a Raspberry Pi, you can turn it on while setting up the card in Raspberry Pi Imager.")
             }
 
+            SSHInUnibrowSection()
+        }
+    }
+}
+
+/// Adding SSH to a machine in Unibrow, the same for a Mac or Linux.
+private struct SSHInUnibrowSection: View {
+    var body: some View {
+        Section {
+            GuideStep(1, "In **Settings → Machines**, open the machine and turn on **SSH**.")
+            GuideStep(2, "Enter the username and password you log in to the machine with. Leave the port at 22 unless you've changed it.")
+            GuideStep(3, "Tap **Test Connection**. The first time, you're shown the machine's key to trust.")
+        } header: {
+            Text("In Unibrow")
+        }
+    }
+}
+
+private struct MacWakeOnLANGuide: View {
+    var body: some View {
+        GuidePage(.macWakeOnLAN) {
             Section {
-                GuideStep(1, "In **Settings → Machines**, open the machine and turn on **SSH**.")
-                GuideStep(2, "Enter the username and password you log in to the machine with. Leave the port at 22 unless you've changed it.")
-                GuideStep(3, "Tap **Test Connection**. The first time, you're shown the machine's key to trust.")
-            } header: {
-                Text("In Unibrow")
+                Text("A sleeping Mac can't share files or answer SSH. Instead of keeping it awake all the time, let it sleep and wake it over the network when you need it.")
             }
 
             Section {
-                GuideLink(.zshColors)
-                GuideLink(.awayFromHome)
+                GuideStep(1, "On a desktop Mac, open **System Settings → Energy** and turn on **Wake for network access**.")
+                GuideStep(2, "On a laptop, open **System Settings → Battery → Options** and set **Wake for network access** to **Always** or **Only on Power Adapter**. Keep it plugged in.")
+                GuideStep(3, "Connect it with Ethernet if you can. Waking over Wi-Fi is hit or miss.")
             } header: {
-                Text("More Guides")
+                Text("On the Mac")
+            } footer: {
+                Text("To check it's on, run this in the Mac's Terminal. womp 1 means it is.")
+            }
+
+            Section {
+                GuideCommand("pmset -g | grep womp")
+            }
+
+            Section {
+                Text("With an Apple TV or HomePod at home, you may not need anything else. It answers for the sleeping Mac and wakes it when something connects to it.")
+                Text("Open the Mac in Unibrow and give it a few seconds. If the first try times out, try again once it's awake.")
+            } header: {
+                Text("Wake It by Connecting")
+            }
+
+            Section {
+                Text("Another machine at home that's always on, like a Linux server or Raspberry Pi, can wake the Mac with a magic packet. Unibrow doesn't send one itself.")
+                Text("On the Mac, find its Ethernet address. Use the one under the port it's plugged in with:")
+                GuideCommand("networksetup -listallhardwareports")
+                Text("On the always-on machine, with Debian, Ubuntu or Raspberry Pi OS:")
+                GuideCommand("sudo apt install wakeonlan")
+                GuideCommand("wakeonlan aa:bb:cc:dd:ee:ff")
+                Text("Or on another Mac with Homebrew:")
+                GuideCommand("brew install wakeonlan")
+            } header: {
+                Text("Wake It With a Magic Packet")
+            } footer: {
+                Text("Save the wakeonlan command as a snippet for the always-on machine, and waking the Mac is one tap in Terminal.")
+            }
+
+            Section {
+                DocRow(
+                    title: "Sleep, Not Shut Down",
+                    detail: "A Mac only wakes from sleep. Once it's shut down, it has to be turned on by hand. On a desktop Mac, turn on Start up automatically after a power failure in Energy so a power cut doesn't leave it off.",
+                    systemImage: "moon"
+                )
+                DocRow(
+                    title: "Away From Home",
+                    detail: "Magic packets only travel on your home network, so they can't be sent over Tailscale. Connect to the always-on machine over Tailscale and send it from there.",
+                    systemImage: "globe"
+                )
+            } header: {
+                Text("Good to Know")
             }
         }
     }
@@ -403,14 +510,6 @@ private struct TroubleshootingGuide: View {
             } header: {
                 Text("SSH")
             }
-
-            Section {
-                GuideLink(.macFileSharing)
-                GuideLink(.ssh)
-                GuideLink(.awayFromHome)
-            } header: {
-                Text("More Guides")
-            }
         }
     }
 }
@@ -519,9 +618,6 @@ private struct GuideCommand: View {
 
 #Preview {
     NavigationStack {
-        List {
-            GuidesSection()
-        }
-        .listStyle(.insetGrouped)
+        GuidesView()
     }
 }
