@@ -19,8 +19,9 @@ struct MediaGalleryGrid: View {
         Self.orderedMedia(in: items, store: smbStore)
     }
 
-    /// The folder's photos and videos, kept in the file list's order (by name)
-    /// so switching between the list and the gallery doesn't reorder them.
+    /// The folder's photos and videos, kept in the file list's order (see
+    /// `FileSortOrder`) so switching between the list and the gallery doesn't
+    /// reorder them.
     static func orderedMedia(in items: [SMBItem], store: SMBStore) -> [SMBItem] {
         items.filter { !$0.isDirectory && (store.isImageFile($0.name) || store.isVideoFile($0.name)) }
     }

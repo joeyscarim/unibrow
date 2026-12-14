@@ -165,6 +165,10 @@ struct SMBDirectoryView: View {
                     await loadDirectory()
                 }
             }
+            // Reorders what's already listed; no need to ask the machine again.
+            .onChange(of: smbStore.sortOrder) { _, order in
+                directoryItems = order.sorted(directoryItems)
+            }
             .alert("Error", isPresented: Binding(
                 get: { !previewError.isEmpty },
                 set: { if !$0 { previewError = "" } }

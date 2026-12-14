@@ -48,6 +48,18 @@ final class SMBStore: ObservableObject {
         }
     }
 
+    /// The order folders are listed in, in the list and the gallery alike.
+    var sortOrder: FileSortOrder {
+        get {
+            UserDefaults.standard.string(forKey: FileSortOrder.storageKey)
+                .flatMap(FileSortOrder.init(rawValue:)) ?? .name
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: FileSortOrder.storageKey)
+            objectWillChange.send()
+        }
+    }
+
     init() {
         ProtectedFileStorage.sweepStaleTempVideos()
     }
@@ -198,7 +210,7 @@ final class SMBStore: ObservableObject {
         }
 
         let entries = try await fileSystem.contentsOfDirectory(at: path)
-        return Self.items(from: entries, hideHiddenFiles: hideHiddenFiles)
+        return sortOrder.sorted(Self.items(from: entries, hideHiddenFiles: hideHiddenFiles))
     }
 
     /// Makes a folder called `name` inside `folder`, and returns its path.
@@ -266,12 +278,6 @@ final class SMBStore: ObservableObject {
                     modificationDate: entry.modificationDate,
                     creationDate: entry.creationDate
                 )
-            }
-            .sorted { lhs, rhs in
-                if lhs.isDirectory != rhs.isDirectory {
-                    return lhs.isDirectory && !rhs.isDirectory
-                }
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
     }
 

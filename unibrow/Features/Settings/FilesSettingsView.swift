@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Files → Browsing: what folders show.
+/// Settings → Files → Browsing: what folders show, and in what order.
 struct FilesBrowsingSettingsView: View {
     static let showBreadcrumbsKey = "files_show_breadcrumbs"
 
@@ -22,6 +22,21 @@ struct FilesBrowsingSettingsView: View {
                 }
             } footer: {
                 Text("Hidden files are ones whose names start with a dot, and ones the server marks hidden. Breadcrumbs are the path bar at the top of a folder; tap a folder in it to go back there.")
+            }
+
+            Section {
+                Picker(selection: Binding(
+                    get: { smbStore.sortOrder },
+                    set: { smbStore.sortOrder = $0 }
+                )) {
+                    ForEach(FileSortOrder.allCases) { order in
+                        Text(order.title).tag(order)
+                    }
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                }
+            } footer: {
+                Text("The file list and the gallery use the same order, with folders first. Newest and Oldest go by when each file was last changed, which copying it to another machine can reset.")
             }
         }
         .listStyle(.insetGrouped)

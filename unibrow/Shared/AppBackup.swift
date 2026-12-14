@@ -63,6 +63,7 @@ struct AppBackup: Codable {
         // Files
         FilesBrowsingSettingsView.showBreadcrumbsKey,
         SMBStore.hideHiddenFilesKey,
+        FileSortOrder.storageKey,
         SMBDirectoryView.galleryModeKey,
         MachineListLayout.filesStorageKey,
         // Video Player
