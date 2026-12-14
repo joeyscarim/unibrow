@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// The Files tab: machines with file sharing or SSH. A machine with one place
 /// (a share, or its SSH home folder over SFTP) opens straight into it; with
 /// several, it lists them first. Folders picked from the Files app are listed
-/// under "Files App", like one more machine.
+/// under "Files App", a row each.
 struct FilesView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var smbStore: SMBStore
@@ -100,9 +100,6 @@ struct FilesView: View {
             } message: {
                 Text(folderPickerError ?? "")
             }
-            .navigationDestination(for: FilesAppRoute.self) { _ in
-                FilesAppFoldersView()
-            }
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
                     FilesPlacesView(machine: machine)
@@ -172,34 +169,51 @@ struct FilesView: View {
 
     // MARK: - Files App
 
-    /// The folders picked from the Files app, as one machine-like row (or tile)
-    /// that opens their list.
+    /// The folders picked from the Files app, a row (or tile) each that opens
+    /// the folder, like favorites.
     @ViewBuilder
     private var filesAppSection: some View {
         let folders = filesAppFolders.folders
         if !folders.isEmpty {
-            let subtitle = folders.count == 1 ? folders[0].displayPath : "\(folders.count) folders"
             switch effectiveLayout {
             case .list:
-                Section {
-                    NavigationLink(value: FilesAppRoute()) {
-                        MachineRowLabel(icon: FilesAppRoute.icon, name: FilesAppRoute.title, address: subtitle) {
-                            EmptyView()
-                        }
+                Section(FilesAppGroup.title) {
+                    ForEach(folders) { folder in
+                        filesAppFolderLink(folder)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                // Just the icon, like removing a favorite.
+                                Button(role: .destructive) {
+                                    filesAppFolders.remove(folder)
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .accessibilityLabel("Remove")
+                            }
                     }
                 }
             case .tiles:
+                TileSectionHeader(title: FilesAppGroup.title)
+                    .padding(.top, 8)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                    NavigationLink(value: FilesAppRoute()) {
-                        MachineTileLabel(icon: FilesAppRoute.icon, name: FilesAppRoute.title, address: subtitle) {
-                            EmptyView()
-                        } labels: {
-                            EmptyView()
-                        }
+                    ForEach(folders) { folder in
+                        filesAppFolderLink(folder)
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    filesAppFolders.remove(folder)
+                                } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
                     }
-                    .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    private func filesAppFolderLink(_ folder: FilesAppFolder) -> some View {
+        NavigationLink(value: FilesPlace(machineID: FilesAppFolder.machineID, placeID: folder.placeID, stackOffset: 0)) {
+            FolderLinkLabel(name: folder.name, systemImage: folder.systemImage, isTile: effectiveLayout == .tiles)
         }
     }
 
@@ -234,7 +248,7 @@ struct FilesView: View {
             $0.machineID == FilesAppFolder.machineID && filesAppFolders.folder(withPlaceID: $0.placeID) != nil
         }
         if !filesApp.isEmpty {
-            groups.append(FavoriteGroup(machineID: FilesAppFolder.machineID, icon: FilesAppRoute.icon, title: FilesAppRoute.title, favorites: filesApp))
+            groups.append(FavoriteGroup(machineID: FilesAppFolder.machineID, icon: FilesAppGroup.icon, title: FilesAppGroup.title, favorites: filesApp))
         }
         return groups
     }
@@ -317,7 +331,7 @@ struct FilesView: View {
     /// Opens the favorite's place, then the folders down to it.
     private func favoriteLink(_ favorite: FavoriteFolder, machineID: UUID, nested: Bool = false) -> some View {
         NavigationLink(value: FilesPlace(machineID: machineID, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
-            FavoriteFolderLabel(favorite: favorite, isTile: effectiveLayout == .tiles)
+            FolderLinkLabel(name: favorite.name, systemImage: "folder", isTile: effectiveLayout == .tiles)
                 .padding(.leading, nested ? 40 : 0)
         }
     }
@@ -340,8 +354,8 @@ struct FilesMachineRoute: Hashable {
     let machineID: UUID
 }
 
-/// The list of folders picked from the Files app.
-struct FilesAppRoute: Hashable {
+/// How the folders picked from the Files app are shown as a group.
+enum FilesAppGroup {
     static let title = "Files App"
     static let icon = ConnectionIcon.symbol(name: "iphone", color: .gray)
 }
@@ -358,16 +372,17 @@ struct FilesPlace: Hashable {
     var openPath: String? = nil
 }
 
-/// A favorite folder on the Files tab, under its machine.
-private struct FavoriteFolderLabel: View {
-    let favorite: FavoriteFolder
+/// A folder on the Files tab: a favorite, or one picked from the Files app.
+private struct FolderLinkLabel: View {
+    let name: String
+    let systemImage: String
     let isTile: Bool
 
     var body: some View {
         if isTile {
             VStack(alignment: .leading, spacing: 8) {
                 icon
-                Text(favorite.name)
+                Text(name)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
             }
@@ -382,7 +397,7 @@ private struct FavoriteFolderLabel: View {
         } else {
             HStack(spacing: 12) {
                 icon
-                Text(favorite.name)
+                Text(name)
                     .lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -390,7 +405,7 @@ private struct FavoriteFolderLabel: View {
     }
 
     private var icon: some View {
-        Image(systemName: "folder")
+        Image(systemName: systemImage)
             .font(.system(size: 16))
             .foregroundStyle(.tint)
             .frame(width: 24)

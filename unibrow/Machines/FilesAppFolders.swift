@@ -3,7 +3,7 @@ import Foundation
 
 /// A folder picked from the Files app: in iCloud Drive, On My iPhone, or
 /// another app's storage such as Dropbox. Files lists these under "Files App",
-/// like a machine's shares.
+/// a row each.
 ///
 /// iOS only lets the app into folders you pick, so each keeps a bookmark that
 /// reopens it on later launches without asking again. Bookmarks only work on
@@ -36,6 +36,11 @@ struct FilesAppFolder: Identifiable, Codable, Hashable {
     /// e.g. "iCloud Drive/Photos".
     var displayPath: String {
         location.map { "\($0)/\(name)" } ?? name
+    }
+
+    /// A cloud for iCloud Drive, a phone for the rest (On My iPhone, other apps).
+    var systemImage: String {
+        location == nil ? "iphone" : "icloud"
     }
 
     nonisolated static func isFilesAppPlace(_ placeID: String) -> Bool {
