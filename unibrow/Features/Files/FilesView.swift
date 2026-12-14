@@ -15,6 +15,8 @@ struct FilesView: View {
     @State private var editing: MachineSheet?
     @State private var showingFolderPicker = false
     @State private var folderPickerError: String?
+    @State private var renamingFolder: FilesAppFolder?
+    @State private var newFolderName = ""
     @AppStorage(MachineListLayout.filesStorageKey) private var layout = MachineListLayout.list
     /// Which machines' favorites are expanded (`ExpandedGroups`).
     @AppStorage("files_expanded_favorites") private var expandedFavoriteGroups = ""
@@ -100,6 +102,20 @@ struct FilesView: View {
             } message: {
                 Text(folderPickerError ?? "")
             }
+            .alert("Rename Folder", isPresented: Binding(
+                get: { renamingFolder != nil },
+                set: { if !$0 { renamingFolder = nil } }
+            )) {
+                TextField("Name", text: $newFolderName)
+                Button("Rename") {
+                    if let folder = renamingFolder {
+                        filesAppFolders.rename(folder, to: newFolderName)
+                    }
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Only changes the name here, not in the Files app.")
+            }
             .navigationDestination(for: FilesMachineRoute.self) { route in
                 if let machine = machinesStore.machine(withID: route.machineID) {
                     FilesPlacesView(machine: machine)
@@ -181,14 +197,21 @@ struct FilesView: View {
                     ForEach(folders) { folder in
                         filesAppFolderLink(folder)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                // Just the icon, like removing a favorite.
+                                // Just the icons, like removing a favorite.
                                 Button(role: .destructive) {
                                     filesAppFolders.remove(folder)
                                 } label: {
                                     Image(systemName: "minus.circle")
                                 }
                                 .accessibilityLabel("Remove")
+                                Button {
+                                    startRenaming(folder)
+                                } label: {
+                                    Image(systemName: "pencil")
+                                }
+                                .accessibilityLabel("Rename")
                             }
+                            .contextMenu { filesAppFolderActions(folder) }
                     }
                 }
             case .tiles:
@@ -198,13 +221,7 @@ struct FilesView: View {
                     ForEach(folders) { folder in
                         filesAppFolderLink(folder)
                             .buttonStyle(.plain)
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    filesAppFolders.remove(folder)
-                                } label: {
-                                    Label("Remove", systemImage: "minus.circle")
-                                }
-                            }
+                            .contextMenu { filesAppFolderActions(folder) }
                     }
                 }
             }
@@ -213,8 +230,29 @@ struct FilesView: View {
 
     private func filesAppFolderLink(_ folder: FilesAppFolder) -> some View {
         NavigationLink(value: FilesPlace(machineID: FilesAppFolder.machineID, placeID: folder.placeID, stackOffset: 0)) {
-            FolderLinkLabel(name: folder.name, systemImage: folder.systemImage, isTile: effectiveLayout == .tiles)
+            FolderLinkLabel(name: folder.name, isTile: effectiveLayout == .tiles) {
+                ConnectionIconView(icon: .symbol(name: folder.systemImage, color: .gray), size: 28)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func filesAppFolderActions(_ folder: FilesAppFolder) -> some View {
+        Button {
+            startRenaming(folder)
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            filesAppFolders.remove(folder)
+        } label: {
+            Label("Remove", systemImage: "minus.circle")
+        }
+    }
+
+    private func startRenaming(_ folder: FilesAppFolder) {
+        newFolderName = folder.name
+        renamingFolder = folder
     }
 
     /// One place opens straight in; several show the list of places first.
@@ -331,7 +369,12 @@ struct FilesView: View {
     /// Opens the favorite's place, then the folders down to it.
     private func favoriteLink(_ favorite: FavoriteFolder, machineID: UUID, nested: Bool = false) -> some View {
         NavigationLink(value: FilesPlace(machineID: machineID, placeID: favorite.placeID, stackOffset: 0, openPath: favorite.path)) {
-            FolderLinkLabel(name: favorite.name, systemImage: "folder", isTile: effectiveLayout == .tiles)
+            FolderLinkLabel(name: favorite.name, isTile: effectiveLayout == .tiles) {
+                Image(systemName: "folder")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.tint)
+                    .frame(width: 24)
+            }
                 .padding(.leading, nested ? 40 : 0)
         }
     }
@@ -373,15 +416,16 @@ struct FilesPlace: Hashable {
 }
 
 /// A folder on the Files tab: a favorite, or one picked from the Files app.
-private struct FolderLinkLabel: View {
+private struct FolderLinkLabel<Icon: View>: View {
     let name: String
-    let systemImage: String
     let isTile: Bool
+    @ViewBuilder let icon: Icon
 
     var body: some View {
         if isTile {
             VStack(alignment: .leading, spacing: 8) {
                 icon
+                    .accessibilityHidden(true)
                 Text(name)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
@@ -397,6 +441,7 @@ private struct FolderLinkLabel: View {
         } else {
             HStack(spacing: 12) {
                 icon
+                    .accessibilityHidden(true)
                 Text(name)
                     .lineLimit(1)
             }
@@ -404,13 +449,6 @@ private struct FolderLinkLabel: View {
         }
     }
 
-    private var icon: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 16))
-            .foregroundStyle(.tint)
-            .frame(width: 24)
-            .accessibilityHidden(true)
-    }
 }
 
 private struct FilesMachineRow: View {

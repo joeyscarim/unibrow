@@ -15,7 +15,7 @@ struct FilesAppFolder: Identifiable, Codable, Hashable {
     nonisolated static let placeIDPrefix = "files-app-"
 
     let id: UUID
-    /// The folder's name when it was picked.
+    /// The folder's name when it was picked, or what it was renamed to here.
     var name: String
     /// Where it lives, e.g. "iCloud Drive". nil when that can't be told.
     var location: String?
@@ -40,7 +40,7 @@ struct FilesAppFolder: Identifiable, Codable, Hashable {
 
     /// A cloud for iCloud Drive, a phone for the rest (On My iPhone, other apps).
     var systemImage: String {
-        location == nil ? "iphone" : "icloud"
+        location == nil ? "iphone" : "icloud.fill"
     }
 
     nonisolated static func isFilesAppPlace(_ placeID: String) -> Bool {
@@ -89,6 +89,13 @@ final class FilesAppFoldersStore: ObservableObject {
         )
         folders.append(folder)
         return folder
+    }
+
+    /// Only the name shown here; the folder itself keeps its name.
+    func rename(_ folder: FilesAppFolder, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        folders[index].name = trimmed
     }
 
     func remove(_ folder: FilesAppFolder) {
