@@ -13,6 +13,8 @@ struct FilesView: View {
     @EnvironmentObject private var filesAppFolders: FilesAppFoldersStore
     @State private var navigationPath = NavigationPath()
     @State private var editing: MachineSheet?
+    /// The machine whose Get Info sheet is open.
+    @State private var infoMachine: Machine?
     @State private var showingFolderPicker = false
     @State private var folderPickerError: String?
     @State private var renamingFolder: FilesAppFolder?
@@ -39,6 +41,14 @@ struct FilesView: View {
                     editing = .edit(machine)
                 } label: {
                     Label("Edit", systemImage: "pencil")
+                }
+                if machine.ssh != nil {
+                    Button {
+                        infoMachine = machine
+                    } label: {
+                        Label("Get Info", systemImage: "info.circle")
+                    }
+                    .tint(.blue)
                 }
             } empty: {
                 if filesAppFolders.folders.isEmpty {
@@ -137,6 +147,7 @@ struct FilesView: View {
                     missingMachine
                 }
             }
+            .machineInfoSheet(for: $infoMachine)
             .sheet(item: $editing) { sheet in
                 NavigationStack {
                     switch sheet {

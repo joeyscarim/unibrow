@@ -9,6 +9,8 @@ struct MachinesView: View {
     @EnvironmentObject private var status: MachineStatusStore
     @State private var editing: MachineSheet?
     @State private var machineToDelete: Machine?
+    /// The machine whose Get Info sheet is open.
+    @State private var infoMachine: Machine?
 
     var body: some View {
         MachineCollection(
@@ -31,6 +33,14 @@ struct MachinesView: View {
                 machineToDelete = machine
             } label: {
                 Label("Delete", systemImage: "trash")
+            }
+            if machine.ssh != nil {
+                Button {
+                    infoMachine = machine
+                } label: {
+                    Label("Get Info", systemImage: "info.circle")
+                }
+                .tint(.blue)
             }
         } empty: {
             ContentUnavailableView {
@@ -69,6 +79,7 @@ struct MachinesView: View {
                 }
             }
         }
+        .machineInfoSheet(for: $infoMachine)
         .confirmationDialog(
             "Delete “\(machineToDelete?.name ?? "")”?",
             isPresented: Binding(

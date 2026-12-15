@@ -11,6 +11,8 @@ struct TerminalConnectionsView: View {
     @StateObject private var sessionRegistry = SSHSessionRegistry()
     @State private var navigationPath: [SavedSSHConnection] = []
     @State private var editing: MachineSheet?
+    /// The machine whose Get Info sheet is open.
+    @State private var infoMachine: Machine?
     @AppStorage(MachineListLayout.terminalStorageKey) private var layout = MachineListLayout.list
     /// A quick action that can run on any machine, waiting for one to be picked.
     @State private var quickActionToRun: SSHSnippet?
@@ -47,6 +49,12 @@ struct TerminalConnectionsView: View {
                 } label: {
                     Label("Edit", systemImage: "pencil")
                 }
+                Button {
+                    infoMachine = machine
+                } label: {
+                    Label("Get Info", systemImage: "info.circle")
+                }
+                .tint(.blue)
             } empty: {
                 ContentUnavailableView {
                     Label("No Machines", systemImage: "apple.terminal")
@@ -109,6 +117,7 @@ struct TerminalConnectionsView: View {
                 .environment(\.appTheme, theme)
                 .tint(theme.accent)
             }
+            .machineInfoSheet(for: $infoMachine)
             .sheet(item: $snippetToEdit) { snippet in
                 NavigationStack {
                     EditSnippetView(snippetToEdit: snippet)
