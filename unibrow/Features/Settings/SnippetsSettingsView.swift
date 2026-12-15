@@ -199,13 +199,13 @@ struct SnippetsSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(snippet.displayName)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
 
                     if !snippet.name.isEmpty {
                         Text(snippet.command)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -222,7 +222,7 @@ struct SnippetsSettingsView: View {
                 if !snippet.runImmediately {
                     Image(systemName: "character.cursor.ibeam")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .accessibilityLabel("Types without running")
                 }
             }
