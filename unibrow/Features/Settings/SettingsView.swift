@@ -33,12 +33,6 @@ struct SettingsView: View {
                 } label: {
                     Label("Browsing", systemImage: "folder")
                 }
-
-                NavigationLink {
-                    FilesStorageSettingsView()
-                } label: {
-                    Label("Storage", systemImage: "internaldrive")
-                }
             }
 
             Section("Terminal") {
@@ -86,19 +80,17 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
-                NavigationLink {
-                    GuidesView()
-                } label: {
-                    Label("Guides", systemImage: "text.book.closed")
-                }
-            }
-
             Section("About") {
                 NavigationLink {
                     MeetBrowskiView()
                 } label: {
                     Label("Meet Browski", systemImage: "eye")
+                }
+
+                NavigationLink {
+                    GuidesView()
+                } label: {
+                    Label("Guides", systemImage: "text.book.closed")
                 }
 
                 NavigationLink {

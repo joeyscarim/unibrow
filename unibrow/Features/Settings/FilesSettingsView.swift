@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// Settings → Files → Browsing: what folders show, and in what order.
+/// Settings → Files → Browsing: what folders show, in what order, and the thumbnail cache.
 struct FilesBrowsingSettingsView: View {
     static let showBreadcrumbsKey = "files_show_breadcrumbs"
 
     @EnvironmentObject private var smbStore: SMBStore
     @AppStorage(Self.showBreadcrumbsKey) private var showBreadcrumbs = true
+
+    @State private var showingClearThumbnailCacheConfirmation = false
+    @State private var thumbnailCacheSize = "—"
+    @State private var isClearingCache = false
 
     var body: some View {
         List {
@@ -38,23 +42,7 @@ struct FilesBrowsingSettingsView: View {
             } footer: {
                 Text("The file list and the gallery use the same order, with folders first. Newest and Oldest go by when each file was last changed, which copying it to another machine can reset.")
             }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Browsing")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
 
-/// Settings → Files → Storage: the thumbnail cache.
-struct FilesStorageSettingsView: View {
-    @EnvironmentObject private var smbStore: SMBStore
-
-    @State private var showingClearThumbnailCacheConfirmation = false
-    @State private var thumbnailCacheSize = "—"
-    @State private var isClearingCache = false
-
-    var body: some View {
-        List {
             Section {
                 HStack {
                     Label("Thumbnail Cache", systemImage: "internaldrive")
@@ -78,7 +66,7 @@ struct FilesStorageSettingsView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Storage")
+        .navigationTitle("Browsing")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshCacheSize()

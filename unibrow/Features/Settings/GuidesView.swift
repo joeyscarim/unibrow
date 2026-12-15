@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Guides: how to set up the machines Unibrow connects to, and
+/// Settings → About → Guides: how to set up the machines Unibrow connects to, and
 /// what to do when something doesn't work. Each guide is one page, listed
 /// under the kind of machine it's for.
 enum Guide: String, CaseIterable, Identifiable {
@@ -84,7 +84,7 @@ enum Guide: String, CaseIterable, Identifiable {
     }
 }
 
-/// Settings → Guides: every guide, grouped by the kind of machine it's for.
+/// Settings → About → Guides: every guide, grouped by the kind of machine it's for.
 struct GuidesView: View {
     var body: some View {
         List {
