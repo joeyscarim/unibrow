@@ -15,7 +15,7 @@ struct FilePreviewProgressView: View {
                 .onTapGesture { }
 
             VStack(spacing: 14) {
-                DocumentIcon(height: 44)
+                DocumentIcon(height: 44, fileName: download.item.name)
 
                 Text(download.item.name)
                     .font(.headline)

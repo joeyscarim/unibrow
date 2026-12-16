@@ -476,7 +476,7 @@ struct SMBDirectoryView: View {
             )
 
         } else {
-            DocumentIcon(height: style.documentIconSize)
+            DocumentIcon(height: style.documentIconSize, fileName: item.name)
         }
     }
 

@@ -113,7 +113,7 @@ struct FileDetailsSheet: View {
                 .frame(maxWidth: 200, maxHeight: 140)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
-            DocumentIcon(height: 84)
+            DocumentIcon(height: 84, fileName: item.name)
         }
     }
 
