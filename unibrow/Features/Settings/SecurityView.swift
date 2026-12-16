@@ -89,6 +89,26 @@ struct SecurityView: View {
 
             Section {
                 DocRow(
+                    title: "Only Your Quick Actions",
+                    detail: "Shortcuts and Siri can run snippets you've made quick actions, with the command you saved. They can't send a command of their own.",
+                    systemImage: "bolt"
+                )
+                DocRow(
+                    title: "Only When Unlocked",
+                    detail: "Quick actions don't run from the Lock Screen. Siri asks you to unlock first.",
+                    systemImage: "lock.iphone"
+                )
+                DocRow(
+                    title: "Only Trusted Machines",
+                    detail: "A shortcut never trusts a new or changed server key, because there's no one to check it. Connect once in Unibrow first.",
+                    systemImage: "checkmark.shield"
+                )
+            } header: {
+                Text("Shortcuts and Siri")
+            }
+
+            Section {
+                DocRow(
                     title: "An Unlocked iPhone",
                     detail: "Unibrow has no passcode of its own. Anyone using your unlocked iPhone can open it and your machines.",
                     systemImage: "lock.open"

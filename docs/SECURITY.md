@@ -156,6 +156,18 @@ Quick Look's **share button is removed**: Apple's preview is embedded in Unibrow
 
 ---
 
+## Shortcuts and Siri
+
+Quick actions can be run from the Shortcuts app and Siri (**Run Quick Action**). The intent runs in the app, without opening it, on its own SSH connection that closes when the command finishes.
+
+- **Only quick actions:** only snippets marked as quick actions, and set to run rather than type, are offered. The command is always the saved one; a shortcut can't pass its own command or change it. This is checked again when it runs, so an old shortcut can't run a snippet that has since stopped being a quick action.
+- **Unlocked only:** the intent requires authentication, so it can't run from the Lock Screen; Siri asks you to unlock first. Passwords are `WhenUnlocked` in the Keychain anyway.
+- **Known machines only:** a new or changed host key is **refused**, never trusted, because there's no screen to check the fingerprint on. Connect once in the app to trust a machine.
+- **Machine stays fixed:** a quick action in a folder for one machine only runs on that machine, whichever machine the shortcut names.
+- **Output:** what the command prints is returned to the shortcut (up to 200,000 characters) and its end is shown in the dialog. Anything your shortcut does with it after that is up to the shortcut.
+
+---
+
 ## Other local data
 
 | Data | Location | Protection |
@@ -188,6 +200,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - No third-party servers or telemetry for file access
 - Streaming videos and images without writing them to disk
 - Deleting files opened in Quick Look as soon as they close, and never rendering web content from a server
+- Running quick actions from Shortcuts only on an unlocked phone, only with saved commands, and only on machines whose key is already trusted
 
 ### What it does not protect against
 
@@ -212,6 +225,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrow/Features/Settings/KnownHostsView.swift` | Known Hosts list: fingerprints, forgetting keys |
 | `unibrow/Features/Files/SendTo/DirectTransferScripts.swift` | The scripts behind direct copying |
 | `unibrow/Features/Files/FilePreview.swift` | Quick Look downloads: which files, safe names, protection, cleanup |
+| `unibrow/Shortcuts/RunQuickActionIntent.swift` | Run Quick Action for Shortcuts and Siri |
 | `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
 | `unibrow/SMB/SavedConnection.swift` | Per-connection `useEncryption` preference |
 

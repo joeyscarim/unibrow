@@ -12,6 +12,7 @@ enum Guide: String, CaseIterable, Identifiable {
     case zshColors
     case awayFromHome
     case troubleshooting
+    case shortcuts
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .zshColors: "Colors in zsh"
         case .awayFromHome: "Away From Home"
         case .troubleshooting: "Can't Connect?"
+        case .shortcuts: "Shortcuts and Siri"
         }
     }
 
@@ -37,6 +39,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .zshColors: "paintpalette"
         case .awayFromHome: "globe"
         case .troubleshooting: "wrench.and.screwdriver"
+        case .shortcuts: "square.2.layers.3d"
         }
     }
 
@@ -45,6 +48,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .macFileSharing, .macSSH, .macWakeOnLAN: .mac
         case .linuxSSH: .linux
         case .smbOrSFTP, .zshColors, .awayFromHome, .troubleshooting: .anyMachine
+        case .shortcuts: .iPhone
         }
     }
 
@@ -59,6 +63,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .zshColors: ZshColorsGuide()
         case .awayFromHome: AwayFromHomeGuide()
         case .troubleshooting: TroubleshootingGuide()
+        case .shortcuts: ShortcutsGuide()
         }
     }
 
@@ -67,6 +72,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case mac
         case linux
         case anyMachine
+        case iPhone
 
         var id: Self { self }
 
@@ -75,6 +81,7 @@ enum Guide: String, CaseIterable, Identifiable {
             case .mac: "Mac"
             case .linux: "Linux"
             case .anyMachine: "Any Machine"
+            case .iPhone: "iPhone"
             }
         }
 
@@ -509,6 +516,113 @@ private struct TroubleshootingGuide: View {
                 )
             } header: {
                 Text("SSH")
+            }
+        }
+    }
+}
+
+private struct ShortcutsGuide: View {
+    var body: some View {
+        GuidePage(.shortcuts) {
+            Section {
+                Text("Run your quick actions from Siri, the Shortcuts app, the Action button, the Home Screen or Control Center, without opening Unibrow. What the command prints comes back, so a shortcut can show it, copy it or send it on.")
+            }
+
+            Section {
+                GuideStep(1, "Go to **Settings → Terminal → Snippets** and add a snippet, or tap one to edit it.")
+                GuideStep(2, "Leave **Run Immediately** on, and turn on **Quick Action**.")
+                GuideStep(3, "To always run it on one machine, put it in a folder for that machine. Otherwise you'll pick the machine in the shortcut, or be asked.")
+                GuideStep(4, "Open the machine in **Terminal** once and trust its key, if you haven't already.")
+            } header: {
+                Text("First, Make a Quick Action")
+            } footer: {
+                Text("Snippets that only type a command, with Run Immediately off, need a terminal, so they don't show up in Shortcuts.")
+            }
+
+            Section {
+                Text("Say **“Run *name* in Unibrow”**, using the quick action's name. Or say **“Run a quick action in Unibrow”** and Siri asks which one.")
+                Text("Siri reads out the end of what the command printed, or that it's done.")
+            } header: {
+                Text("Ask Siri")
+            } footer: {
+                Text("Short, easy-to-say names work best, like “Disk Space” or “Restart Plex”.")
+            }
+
+            Section {
+                GuideStep(1, "Open the **Shortcuts** app and tap **+**.")
+                GuideStep(2, "Search for **Unibrow** and choose **Run Quick Action**.")
+                GuideStep(3, "Tap **Quick Action** to pick one. Tap **Machine** to choose where it runs, or leave it empty.")
+                GuideStep(4, "Add actions after it to use the output, like **Show Result**, **Copy to Clipboard** or **Send Message**.")
+            } header: {
+                Text("Build a Shortcut")
+            }
+
+            Section {
+                DocRow(
+                    title: "Action Button",
+                    detail: "In the iPhone's Settings, go to Action Button, choose Shortcut, and pick yours.",
+                    systemImage: "button.vertical.right.press"
+                )
+                DocRow(
+                    title: "Home Screen",
+                    detail: "In the Shortcuts app, long-press the shortcut, tap Share, then Add to Home Screen.",
+                    systemImage: "apps.iphone"
+                )
+                DocRow(
+                    title: "Control Center",
+                    detail: "Open Control Center, tap + to edit it, add a control, and choose Shortcut.",
+                    systemImage: "switch.2"
+                )
+                DocRow(
+                    title: "Automations",
+                    detail: "In the Shortcuts app's Automation tab, run one at a time of day, or when you arrive home. It only runs while the iPhone is unlocked.",
+                    systemImage: "clock.arrow.2.circlepath"
+                )
+            } header: {
+                Text("Run It From Anywhere")
+            }
+
+            Section {
+                Text("Check a server's disk space:")
+                GuideCommand("df -h /")
+                Text("See what's running in Docker:")
+                GuideCommand("docker ps --format '{{.Names}}: {{.Status}}'")
+                Text("Restart a container:")
+                GuideCommand("docker restart plex")
+                Text("Wake a sleeping Mac from an always-on machine (see the Wake on LAN guide):")
+                GuideCommand("wakeonlan aa:bb:cc:dd:ee:ff")
+            } header: {
+                Text("Ideas")
+            }
+
+            Section {
+                DocRow(
+                    title: "Unlocked Only",
+                    detail: "Quick actions don't run from the Lock Screen. Siri asks you to unlock first, and automations only work while the iPhone is unlocked.",
+                    systemImage: "lock.iphone"
+                )
+                DocRow(
+                    title: "Trusted Machines Only",
+                    detail: "A shortcut never trusts a new or changed server key, since there's nobody to check it. If a machine's key changes, open it in Terminal to check and trust the new one.",
+                    systemImage: "checkmark.shield"
+                )
+                DocRow(
+                    title: "Your Saved Command Only",
+                    detail: "A shortcut runs the command you saved, exactly as saved. It can't send a different one. Edit the snippet in Unibrow to change it.",
+                    systemImage: "curlybraces"
+                )
+                DocRow(
+                    title: "Keep It Quick",
+                    detail: "Shortcuts can give up on actions that take a long time. For long jobs, start them in the background, for example with nohup or a systemd service.",
+                    systemImage: "timer"
+                )
+                DocRow(
+                    title: "Output",
+                    detail: "The whole output goes to the shortcut, up to 200,000 characters, with color codes taken out. Siri and the dialog show only the end of it.",
+                    systemImage: "text.alignleft"
+                )
+            } header: {
+                Text("Good to Know")
             }
         }
     }

@@ -106,6 +106,12 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
+                    Guide.shortcuts.page
+                } label: {
+                    Label(Guide.shortcuts.title, systemImage: Guide.shortcuts.systemImage)
+                }
+
+                NavigationLink {
                     DocsView()
                 } label: {
                     Label("Docs", systemImage: "book")

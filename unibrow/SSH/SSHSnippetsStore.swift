@@ -5,15 +5,35 @@ import SwiftUI
 @MainActor
 final class SSHSnippetsStore: ObservableObject {
     @Published private(set) var snippets: [SSHSnippet] = [] {
-        didSet { save(snippets, forKey: snippetsKey) }
+        didSet {
+            save(snippets, forKey: snippetsKey)
+            // Siri and Shortcuts suggest quick actions by name.
+            UnibrowShortcuts.refreshQuickActionNames()
+        }
     }
 
     @Published private(set) var folders: [SnippetFolder] = [] {
-        didSet { save(folders, forKey: foldersKey) }
+        didSet {
+            save(folders, forKey: foldersKey)
+            UnibrowShortcuts.refreshQuickActionNames()
+        }
     }
 
-    private let snippetsKey = "ssh_snippets"
-    private let foldersKey = "ssh_snippet_folders"
+    private let snippetsKey = SSHSnippetsStore.snippetsStorageKey
+    private let foldersKey = SSHSnippetsStore.foldersStorageKey
+    private nonisolated static let snippetsStorageKey = "ssh_snippets"
+    private nonisolated static let foldersStorageKey = "ssh_snippet_folders"
+
+    /// The saved snippets and folders, read without making a store (and
+    /// without saving anything back), for Shortcuts.
+    nonisolated static func saved() -> (snippets: [SSHSnippet], folders: [SnippetFolder]) {
+        func load<T: Decodable>(_ key: String) -> [T] {
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let decoded = try? JSONDecoder().decode([T].self, from: data) else { return [] }
+            return decoded
+        }
+        return (load(snippetsStorageKey), load(foldersStorageKey))
+    }
 
     init() {
         // Read before loading: assigning `snippets` saves them, which drops

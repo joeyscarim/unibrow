@@ -57,6 +57,7 @@ What it doesn't do yet: copy *into* an SMB share or onto the phone, delete, rena
 
 - **SSH sessions** sized to the screen, with a key bar for Esc, Tab, Ctrl, Alt and the arrow keys
 - **Snippets** — saved commands in folders, inserted from the key bar or run as **quick actions** without opening a terminal
+- **Shortcuts and Siri** — run a quick action with **Run Quick Action** and get its output back; only on an unlocked phone, and only on machines you've already trusted
 - **Appearance** — font, size, cursor, bell, copy on select, scrollback, and a 16-color palette per theme
 - **Known hosts** — asks before trusting a new server key and warns when one changes
 
