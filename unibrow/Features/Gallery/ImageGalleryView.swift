@@ -267,59 +267,6 @@ private struct PagingImageViewer: View {
     }
 }
 
-/// Pulling down to close the gallery. It only starts on a mostly downward drag,
-/// so sideways swipes are left to the pages.
-private struct PullDownGesture: UIGestureRecognizerRepresentable {
-    var isEnabled: Bool
-    var onChanged: (CGFloat) -> Void
-    var onEnded: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.isEnabled = isEnabled
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let translation = max(recognizer.translation(in: recognizer.view).y, 0)
-        switch recognizer.state {
-        case .changed:
-            onChanged(translation)
-        case .ended, .cancelled, .failed:
-            // Where a flick would carry it, like SwiftUI's predicted end.
-            let velocity = recognizer.velocity(in: recognizer.view).y
-            onEnded(translation, translation + velocity * 0.25)
-        default:
-            break
-        }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var isEnabled = true
-
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return velocity.y > 0 && velocity.y > abs(velocity.x)
-        }
-
-        func gestureRecognizer(
-            _ recognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool {
-            true
-        }
-    }
-}
-
 /// A photo that's still downloading: its thumbnail if there is one, or a note
 /// if it couldn't be opened. Most photos open almost at once, so the spinner
 /// only shows for one that's still loading after a second, instead of flashing.

@@ -20,6 +20,9 @@ struct VideoPlayerView: View {
     @State private var usesVLC: Bool
     /// Goes up to tell the player to play its video again from the start.
     @State private var replayCount = 0
+    /// How far the player has been pulled down to close it.
+    @State private var dismissDragOffset: CGFloat = 0
+    @Environment(\.dismiss) private var dismiss
 
     init(smbStore: SMBStore, item: SMBItem, playlist: [SMBItem] = []) {
         self.smbStore = smbStore
@@ -41,6 +44,32 @@ struct VideoPlayerView: View {
                 }
             }
         }
+        // Pull down anywhere to close, in either player: the video follows
+        // your finger and shrinks a little, and the folder shows through
+        // behind it, like closing a photo.
+        .scaleEffect(1 - min(dismissDragOffset / 1500, 0.15))
+        .offset(y: dismissDragOffset)
+        .gesture(
+            PullDownGesture(
+                isEnabled: true,
+                onChanged: { dismissDragOffset = $0 },
+                onEnded: { translation, predicted in
+                    if translation > 120 || predicted > 220 {
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            dismissDragOffset = 0
+                        }
+                    }
+                }
+            )
+        )
+        .background {
+            Color.black
+                .opacity(1 - min(dismissDragOffset / 500, 0.55))
+                .ignoresSafeArea()
+        }
+        .presentationBackground(.clear)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)

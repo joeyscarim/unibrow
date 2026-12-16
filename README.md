@@ -49,7 +49,7 @@ What it doesn't do yet: copy *into* an SMB share or onto the phone, delete, rena
 
 - **Thumbnails** — JPEG, PNG, GIF and WebP photos, and video frames, shown at their natural aspect ratio
 - **Full-screen gallery** — pinch to zoom, swipe between images, swipe down to dismiss, in the same order as the file list
-- **Two video players** — Apple's player for MP4, MOV and M4V (with AirPlay), and VLC for MKV, AVI and everything else (with subtitles)
+- **Two video players** — Apple's player for MP4, MOV and M4V (with AirPlay), and VLC for MKV, AVI and everything else (with subtitles); swipe down to close either one
 - **Autoplay Next Video and Repeat**
 
 ### Terminal
