@@ -28,7 +28,7 @@ Unibrow connects your iPhone directly to the machines on your network — no clo
 
 - **SMB and SFTP** — each share, and the SSH home folder, appear as places on the machine
 - **Files app folders** — add folders from the Files app (iCloud Drive, other apps) and browse them the same way
-- **Favorites** — save folders and open them from Files
+- **Favorites** — save folders and open them from Files; rename, reorder and remove them in Settings → Files → Favorites
 - **List or grid**, sorted by name or date with folders first, with breadcrumbs you can tap
 - **Hide hidden files** — optional filter for dotfiles and items the server marks hidden
 - **Thumbnail cache** — see its size and clear it under Settings → Files → Browsing

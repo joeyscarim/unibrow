@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
+    @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
     @State private var knownHostCount = SSHKnownHostsStore.count
     private var terminalPreferences = StoredTerminalPreferences()
 
@@ -22,6 +23,17 @@ struct SettingsView: View {
             }
 
             Section("Files") {
+                NavigationLink {
+                    FavoritesSettingsView()
+                } label: {
+                    LabeledContent {
+                        Text("\(favoritesStore.favorites.count)")
+                            .monospacedDigit()
+                    } label: {
+                        Label("Favorites", systemImage: "star")
+                    }
+                }
+
                 NavigationLink {
                     VideoPlayerSettingsView()
                 } label: {

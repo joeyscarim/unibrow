@@ -65,6 +65,40 @@ final class FavoriteFoldersStore: ObservableObject {
         favorites.removeAll { $0.id == favorite.id }
     }
 
+    func remove(_ toRemove: [FavoriteFolder]) {
+        let ids = Set(toRemove.map(\.id))
+        favorites.removeAll { ids.contains($0.id) }
+    }
+
+    /// Changes the name shown in Files. The folder itself keeps its name.
+    func rename(_ favorite: FavoriteFolder, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = favorites.firstIndex(where: { $0.id == favorite.id }) else { return }
+        favorites[index].name = trimmed
+    }
+
+    /// Reorders the favorites in one group (`group`, in their current order),
+    /// leaving every other favorite where it is.
+    func move(in group: [FavoriteFolder], fromOffsets source: IndexSet, toOffset destination: Int) {
+        // Same as SwiftUI's `move(fromOffsets:toOffset:)`, which needs SwiftUI.
+        var reordered = group.map(\.id)
+        let moving = source.map { reordered[$0] }
+        for index in source.reversed() { reordered.remove(at: index) }
+        let insertAt = destination - source.filter { $0 < destination }.count
+        reordered.insert(contentsOf: moving, at: insertAt)
+
+        let groupIDs = Set(reordered)
+        let byID = Dictionary(uniqueKeysWithValues: favorites.map { ($0.id, $0) })
+        let slots = favorites.indices.filter { groupIDs.contains(favorites[$0].id) }
+        guard slots.count == reordered.count else { return }
+
+        var all = favorites
+        for (slot, id) in zip(slots, reordered) {
+            if let favorite = byID[id] { all[slot] = favorite }
+        }
+        favorites = all
+    }
+
     /// Adds favorites from a backup, skipping any already here (same ID or
     /// same folder). Returns how many were added.
     @discardableResult
