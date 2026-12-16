@@ -141,6 +141,21 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 
 ---
 
+## Other files (Quick Look)
+
+PDFs, text, code, Office and iWork documents, audio, and photo formats the gallery doesn't show open in Apple's Quick Look. Quick Look needs a real file, so these are the one kind of file that is **written to the phone**, briefly:
+
+- **Where:** a new folder per file under `tmp/Previews/`, with `.complete` file protection, so it can't be read while the phone is locked
+- **How long:** deleted as soon as the preview closes; anything left behind (for example if the app quit while a preview was open) is deleted on the next launch
+- **Safe names:** slashes, colons and `.`/`..` are removed from the server's file name, so a file can't be named to land outside its folder
+- **No web content runs:** HTML, XHTML and SVG files are shown as their source text, never rendered, so a file from a server can't run scripts or load anything from the internet
+- **Files with no known type** (`Makefile`, `.bashrc`, `app.conf`) are only shown if their first 4 KB is valid UTF-8 with no NUL bytes, and only up to 20 MB
+- **Space:** a file isn't downloaded if it would leave less than 200 MB free
+
+Quick Look's **share button is removed**: Apple's preview is embedded in Unibrow's own screen, so its share and markup buttons aren't shown. Files from your machines only leave the phone through Copy To. Text you select can still be copied, and screenshots work as usual.
+
+---
+
 ## Other local data
 
 | Data | Location | Protection |
@@ -150,6 +165,7 @@ Opening an image in the gallery downloads the **entire file into memory** (`Data
 | Thumbnail cache key | Keychain (`com.joeyscarim.unibrow`) | `WhenUnlockedThisDeviceOnly` |
 | Thumbnail blobs | Caches | AES-GCM + `.complete` |
 | Video being played | Memory only | Not written to disk |
+| File open in Quick Look | `tmp/Previews/` | `.complete`; deleted when the preview closes, and on launch |
 | SSH host keys (public) | UserDefaults | Standard app sandbox |
 | Hide hidden files preference | UserDefaults | Non-sensitive |
 | Backup file (Settings → General → Backup Settings) | Wherever you save it in Files | Plain JSON with machines, snippets, favorite folders, settings and the app icon. **No passwords** or trusted server keys |
@@ -171,6 +187,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - Optional SMB3 encryption for network transport
 - No third-party servers or telemetry for file access
 - Streaming videos and images without writing them to disk
+- Deleting files opened in Quick Look as soon as they close, and never rendering web content from a server
 
 ### What it does not protect against
 
@@ -194,6 +211,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrow/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
 | `unibrow/Features/Settings/KnownHostsView.swift` | Known Hosts list: fingerprints, forgetting keys |
 | `unibrow/Features/Files/SendTo/DirectTransferScripts.swift` | The scripts behind direct copying |
+| `unibrow/Features/Files/FilePreview.swift` | Quick Look downloads: which files, safe names, protection, cleanup |
 | `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
 | `unibrow/SMB/SavedConnection.swift` | Per-connection `useEncryption` preference |
 

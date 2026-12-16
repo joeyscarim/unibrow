@@ -51,6 +51,11 @@ struct SecurityView: View {
                     systemImage: "play.rectangle"
                 )
                 DocRow(
+                    title: "Other Files",
+                    detail: "Documents, text, audio and photo formats like HEIC open in Quick Look, which needs a copy on the phone. It's kept in a protected temporary folder that can't be read while the phone is locked, and deleted as soon as you close it. There's no share button, web pages and SVGs are shown as text, and nothing in them runs.",
+                    systemImage: "doc.text.magnifyingglass"
+                )
+                DocRow(
                     title: "Thumbnails",
                     detail: "Small previews are kept to save downloading them again. They're encrypted with a key that never leaves this iPhone, and can't be read while it's locked. Clearing the cache deletes the key too.",
                     systemImage: "photo.on.rectangle"

@@ -32,6 +32,7 @@ Unibrow connects your iPhone directly to the machines on your network — no clo
 - **List or grid**, sorted by name or date with folders first, with breadcrumbs you can tap
 - **Hide hidden files** — optional filter for dotfiles and items the server marks hidden
 - **Thumbnail cache** — see its size and clear it under Settings → Files → Browsing
+- **Quick Look** — PDFs, text and code, Office and iWork documents, audio, and HEIC/TIFF/RAW photos; web pages and SVGs show as source, and the downloaded copy is deleted when you close it
 - **Get Info, Copy Name and Copy Path** from the long-press menu
 
 ### Copy To

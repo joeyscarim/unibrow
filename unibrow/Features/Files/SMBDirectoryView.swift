@@ -23,6 +23,13 @@ struct SMBDirectoryView: View {
     @State private var selectedImageItem: SMBItem?
     @State private var detailsItem: SMBItem?
     @State private var sendItem: SMBItem?
+    /// A file being downloaded to open in Quick Look.
+    @State private var previewDownload: FilePreviewDownload?
+    @State private var previewTask: Task<Void, Never>?
+    /// The downloaded file Quick Look is showing. Deleted when it closes.
+    @State private var previewFile: PreviewFile?
+    /// Files with no known type that turned out not to be text.
+    @State private var unpreviewablePaths: Set<String> = []
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
     @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
@@ -60,7 +67,21 @@ struct SMBDirectoryView: View {
                 ProgressView()
                     .accessibilityLabel("Loading")
             }
+
+            if let previewDownload {
+                FilePreviewProgressView(download: previewDownload, onCancel: cancelPreview)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.15), value: previewDownload == nil)
+        .fullScreenCover(item: $previewFile) { file in
+            QuickLookPreviewView(file: file)
+        }
+        .onChange(of: previewFile) { old, _ in
+            // Quick Look closed (or moved on): delete the downloaded copy.
+            if let old { FilePreview.remove(old.url) }
+        }
+        .onDisappear(perform: cancelPreview)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsGalleryButton {
                     BottomButtonBar(
@@ -140,12 +161,13 @@ struct SMBDirectoryView: View {
             }
             .sheet(item: $detailsItem) { item in
                 let isMedia = smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name)
+                let canPreview = FilePreview.kind(for: item.name) != nil && !unpreviewablePaths.contains(item.path)
                 FileDetailsSheet(
                     item: item,
                     server: smbStore.connectionSummary,
                     thumbnail: smbStore.thumbnails.entry(for: item).image,
                     itemCount: item.isDirectory ? smbStore.folderItemCountLabel(for: item.path) : nil,
-                    showsCantPreviewNote: !item.isDirectory && !isMedia
+                    showsCantPreviewNote: !item.isDirectory && !isMedia && !canPreview
                 )
             }
             .fullScreenCover(item: $selectedVideoItem) { tappedItem in
@@ -511,8 +533,47 @@ struct SMBDirectoryView: View {
             return
         }
 
+        // Documents, text, audio…: Quick Look.
+        if let kind = FilePreview.kind(for: item.name), !unpreviewablePaths.contains(item.path) {
+            openPreview(item, kind: kind)
+            return
+        }
+
         // Anything the app can't preview: show its details instead.
         detailsItem = item
+    }
+
+    /// Downloads the file, then opens it in Quick Look.
+    private func openPreview(_ item: SMBItem, kind: FilePreview.Kind) {
+        cancelPreview()
+        let download = FilePreviewDownload(item: item)
+        previewDownload = download
+        previewTask = Task {
+            do {
+                let url = try await download.run(kind: kind, store: smbStore)
+                guard !Task.isCancelled, previewDownload === download else {
+                    FilePreview.remove(url)
+                    return
+                }
+                previewDownload = nil
+                previewFile = PreviewFile(url: url, title: item.name)
+            } catch {
+                guard !Task.isCancelled, previewDownload === download else { return }
+                previewDownload = nil
+                if case FilePreviewDownload.Failure.notText = error {
+                    unpreviewablePaths.insert(item.path)
+                    detailsItem = item
+                } else if !(error is CancellationError) {
+                    previewError = "Couldn't open “\(item.name)”: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func cancelPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        previewDownload = nil
     }
 }
 

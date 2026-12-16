@@ -29,6 +29,9 @@ struct unibrowApp: App {
         // Once: turn the old separate Files and Terminal connections into machines.
         machines.migrateLegacyConnectionsIfNeeded()
         _machinesStore = StateObject(wrappedValue: machines)
+        // Files downloaded for Quick Look are deleted when it closes; these
+        // are any left behind if the app quit while one was open.
+        FilePreview.removeAll()
     }
 
     var body: some Scene {

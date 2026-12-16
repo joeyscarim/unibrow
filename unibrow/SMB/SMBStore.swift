@@ -312,6 +312,14 @@ final class SMBStore: ObservableObject {
         return try await fileSystem.read(item.path, range: range)
     }
 
+    /// The file's size, asked of the server.
+    func fileSize(of item: SMBItem) async throws -> Int64 {
+        guard let fileSystem else {
+            throw SMBStoreError.notConnected
+        }
+        return try await fileSystem.size(of: item.path)
+    }
+
     /// Feeds Apple's player the video straight off the share.
     func makeVideoResourceLoader(for item: SMBItem) throws -> RemoteAssetResourceLoader {
         guard let fileSystem else {
