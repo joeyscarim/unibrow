@@ -8,7 +8,7 @@ struct SecurityView: View {
             Section {
                 DocRow(
                     title: "Straight to Your Machines",
-                    detail: "Files and terminals go directly between this iPhone and the machines you add. There are no Unibrow servers, accounts, analytics or tracking.",
+                    detail: "Files and terminals go directly between this iPhone and the machines you add. There are no Unibrow servers, accounts, analytics or tracking. The one exception is AirPlay, which is off unless you turn it on: videos can then play on a TV you pick.",
                     systemImage: "lock.shield"
                 )
             }
@@ -29,12 +29,40 @@ struct SecurityView: View {
                     detail: "The green and red dots next to each machine come from briefly opening a connection to each service's port. It doesn't sign in.",
                     systemImage: "dot.radiowaves.left.and.right"
                 )
+                DocRow(
+                    title: "Get Info",
+                    detail: "On a machine with SSH, Get Info runs a short script to read its system details, like memory and disk space. It changes nothing on the machine.",
+                    systemImage: "info.circle"
+                )
+            }
+
+            Section("Terminal and Quick Actions") {
+                DocRow(
+                    title: "Runs as You",
+                    detail: "A quick action runs its saved command as your user, in the shell a terminal would open. That shell stays open until you close the sheet, so Open in Terminal can carry on in it.",
+                    systemImage: "bolt.horizontal"
+                )
+                DocRow(
+                    title: "Kept Out of Shell History",
+                    detail: "The line Unibrow types to run a quick action is kept out of the machine's shell history. A shell set to save every line right away may still record it.",
+                    systemImage: "clock.arrow.circlepath"
+                )
+                DocRow(
+                    title: "No Reach Into the Phone",
+                    detail: "Programs on your machines can't read or change this iPhone's clipboard, and links in their output don't open.",
+                    systemImage: "hand.raised"
+                )
+                DocRow(
+                    title: "Snippets Aren't Secret",
+                    detail: "Snippets are saved as plain text, in the app and in backups. Don't put passwords or tokens in them.",
+                    systemImage: "curlybraces"
+                )
             }
 
             Section("Passwords") {
                 DocRow(
                     title: "Kept in the Keychain",
-                    detail: "Each machine's passwords are stored in the iOS Keychain, readable only while this iPhone is unlocked. Deleting a machine, or turning off one of its services, deletes them.",
+                    detail: "Each machine's passwords are stored in the iOS Keychain, readable only while this iPhone is unlocked. Deleting a machine, or turning off one of its services, deletes them. They can move to a new iPhone in an encrypted device backup.",
                     systemImage: "key"
                 )
                 DocRow(
@@ -45,6 +73,11 @@ struct SecurityView: View {
             }
 
             Section("On This iPhone") {
+                DocRow(
+                    title: "Files App Folders",
+                    detail: "Unibrow can only open the folders you pick, such as ones in iCloud Drive. If a file isn't on this iPhone yet, iOS or the app it belongs to downloads it.",
+                    systemImage: "folder"
+                )
                 DocRow(
                     title: "Videos and Photos",
                     detail: "Read straight from the machine into memory as you watch or look. Nothing is saved to storage, and nothing is left once you close them.",
