@@ -13,34 +13,36 @@
 ## Setup
 
 - **Machines**
-  - **One machine, every service**: name, address, icon and a Local or Remote tag, with SMB and SSH logins on the same machine.
-  - **SMB shares**: each with an optional path on the machine's own disk, which lets the machine copy straight from a share. SMB3 encryption is optional per machine.
-  - **Status and testing**: test a login before you save it, and see a live status dot for each service.
-  - **Guides**: step-by-step setup for File Sharing and SSH on a Mac, Linux and Raspberry Pi, plus Wake on LAN, under Settings › About.
+  - **Connect once**: name, address, icon and a Local or Remote tag.
+  - **Services**: SMB and SSH logins on the same machine.
+  - **Status**: a live status dot for each service.
 
 ## Features
 
 - **Files**
-  - **Browse**: SMB shares, SFTP folders and Files app folders (iCloud Drive, other apps), in a list or grid, with breadcrumbs you can tap.
-  - **Favorites**: save folders and open them from Files; rename, reorder and remove them in Settings › Files › Favorites.
-  - **Thumbnails**: JPEG, PNG, GIF and WebP photos and video frames, downsampled and cached encrypted on the phone.
-  - **Gallery**: full screen, pinch to zoom, swipe between images, swipe down to close.
-  - **Video players**: Apple's player for MP4, MOV and M4V (with AirPlay), and VLC for MKV, AVI and everything else (with subtitles). Autoplay next and repeat.
-  - **Quick Look**: PDFs, text and code, Office and iWork documents, audio, and HEIC, TIFF and RAW photos. The downloaded copy is deleted when you close it.
-  - **Copy To**: copy a file or folder to any machine with SSH. When the source has SSH too, it sends the copy itself and keeps going if you close the app. Copies land in a hidden partial file and are renamed into place only once complete.
+  - **Browse**: SMB shares, SFTP folders and Files app folders.
+  - **Favorites**: save folders and jump back to them.
+  - **Gallery**: full screen, with pinch to zoom and swiping between photos.
+  - **File viewer**: videos, photos, PDFs, text, documents and audio.
+  - **Copy To**: copy files and folders to any machine with SSH.
 - **Terminal**
-  - **SSH sessions**: sized to the screen, with a key bar for Esc, Tab, Ctrl, Alt and the arrow keys.
-  - **Snippets**: saved commands in folders, typed from the key bar.
-  - **Quick actions**: run a snippet without opening a terminal. Output keeps its colors, and **Open in Terminal** carries on in the same shell.
-  - **Shortcuts and Siri**: run a quick action with **Run Quick Action** and get its output back. Only on an unlocked phone, and only on machines you've already trusted.
-  - **Appearance**: font, size, cursor, bell, copy on select, scrollback, and a 16-color palette per theme.
+  - **SSH sessions**: sized to your screen, with a key bar.
+  - **Snippets**: saved commands, organized in folders.
+  - **Quick actions**: run a snippet without opening a terminal.
+  - **Shortcuts and Siri**: run a quick action and get its output back.
+  - **Appearance**: font, size, cursor and more.
 - **Settings**
-  - **Themes and app icons**, including the Cyclops icons. Meet him as Browski under Settings › About.
-  - **Backup**: export machines, snippets, favorites, settings and the icon to a JSON file and restore it later. Passwords are never included.
+  - **Files**: browsing, the video player and favorites.
+  - **Themes and app icons**: including the Cyclops icons. Meet him as Browski under Settings › About.
+  - **Backup**: export machines, snippets, favorites, settings and the icon to a JSON file, and restore it later.
 
 ## Privacy and security
 
-Files move only between your phone and your machines. There's no backend, no analytics and no third-party relay. Passwords are kept in the Keychain, the thumbnail cache is encrypted, and the app asks before trusting a new server key and warns when one changes.
+- **Local only**: files move only between your phone and your machines.
+- **No tracking**: no backend, no analytics and no third-party relay.
+- **Passwords**: kept in the Keychain.
+- **Encrypted cache**: thumbnails are encrypted on the phone.
+- **Server keys**: asks before trusting a new one and warns when one changes.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and how credentials and caches are protected.
 
