@@ -8,12 +8,12 @@ struct ArchitectureView: View {
             Section {
                 DocRow(
                     title: "A SwiftUI App",
-                    detail: "Screens are SwiftUI, with UIKit only where SwiftUI falls short: the terminal, the keyboard area under it, and the video players. There's no server of its own; the app talks straight to your machines.",
+                    detail: "Screens are SwiftUI, with UIKit only where SwiftUI falls short: the terminal, the keyboard area under it, zooming photos, VLC and Quick Look. There's no server of its own; the app talks straight to your machines.",
                     systemImage: "swift"
                 )
                 DocRow(
                     title: "Shared Stores",
-                    detail: "Five objects made at launch are shared with every screen: the machines, the snippets, the open place in Files, the SSH connections, and which services are online.",
+                    detail: "Seven objects made at launch are shared with every screen: the machines, the snippets, the favorites, the folders from the Files app, the open place in Files, the SSH connections, and which services are online.",
                     systemImage: "shippingbox"
                 )
             }
@@ -26,12 +26,12 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "Features",
-                    detail: "One folder per part of the app: Files (with Copy To), Gallery, Video, Terminal, the machine form, and Settings.",
+                    detail: "One folder per part of the app: Files (with Quick Look and Copy To), Gallery, Video, Terminal, the machine form, and Settings.",
                     systemImage: "square.grid.2x2"
                 )
                 DocRow(
                     title: "Machines",
-                    detail: "What a machine is, saving them, their passwords, and the online checks.",
+                    detail: "What a machine is, saving them, their passwords, and the online checks. Favorites and Files app folders are here too.",
                     systemImage: "externaldrive"
                 )
                 DocRow(
@@ -48,6 +48,11 @@ struct ArchitectureView: View {
                     title: "SSH",
                     detail: "The shared connections, terminal sessions, SFTP, quick actions, snippets and known hosts.",
                     systemImage: "apple.terminal"
+                )
+                DocRow(
+                    title: "Shortcuts",
+                    detail: "Run Quick Action, for the Shortcuts app and Siri.",
+                    systemImage: "square.2.layers.3d"
                 )
                 DocRow(
                     title: "Security",
@@ -69,17 +74,22 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "One Way to Read Files",
-                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players and Copy To work the same for each.",
+                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players, Quick Look and Copy To work the same for each.",
                     systemImage: "doc.on.doc"
                 )
                 DocRow(
                     title: "One SSH Connection per Machine",
-                    detail: "The terminal, SFTP, Copy To and quick actions each open their own channel on one shared connection, so a machine is signed in to once.",
+                    detail: "The terminal, SFTP, Copy To and quick actions each open their own channel on one shared connection, so a machine is signed in to once. Shortcuts and Siri use a connection of their own.",
                     systemImage: "point.3.connected.trianglepath.dotted"
                 )
                 DocRow(
+                    title: "A Quick Action Is a Terminal",
+                    detail: "A quick action runs in a real shell, and its sheet shows only what the command printed. Open in Terminal takes over that same shell, so you carry on where it left off.",
+                    systemImage: "bolt"
+                )
+                DocRow(
                     title: "Where Things Are Saved",
-                    detail: "Machines, snippets, settings and trusted keys in the app's settings storage; passwords in the Keychain; thumbnails in an encrypted cache. Nothing else is kept.",
+                    detail: "Machines, snippets, favorites, Files app folders, settings and trusted keys in the app's settings storage; passwords in the Keychain; thumbnails in an encrypted cache. A file open in Quick Look is kept only until you close it.",
                     systemImage: "internaldrive"
                 )
             }

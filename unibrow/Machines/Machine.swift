@@ -2,7 +2,7 @@ import Foundation
 
 /// One computer, with the ways the app can reach it: SMB file sharing, SSH
 /// (which also gives SFTP), or both. Files and Terminal both list machines,
-/// so a computer is set up once. See `docs/plans/machines.md`.
+/// so a computer is set up once.
 ///
 /// Passwords aren't stored here; they live in the Keychain (see
 /// `MachinesStore`).

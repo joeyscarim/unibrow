@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Settings → About → Docs → Roadmap: ideas planned for the app, grouped by area.
-/// Nothing here is promised or dated. Keep it in step with `docs/plans/` and
-/// the README's roadmap.
+/// Nothing here is promised or dated. This is the only copy of the roadmap.
 struct RoadmapView: View {
     var body: some View {
         List {

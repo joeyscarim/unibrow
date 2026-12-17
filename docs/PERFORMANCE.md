@@ -37,11 +37,20 @@ The app has a plain-language version of this page at Settings → About → Docs
 - **VLC:** `RemoteFileInputStream`, 2 MB chunks with background read-ahead, ~16 MB kept around the read position, 30 s read timeout. Cancelling (closing the player) fails pending reads at once.
 - Nothing is written to disk.
 
+## Other files (Quick Look)
+
+`FilePreviewDownload`.
+
+- Quick Look needs a real file, so the whole file is downloaded first, in 1 MB chunks written straight to disk rather than held in memory. Progress shows as it goes, and Cancel stops it.
+- A file with no known type is checked from its first 4 KB before the rest is downloaded, so one that isn't text costs one small read.
+- A file that would leave less than 200 MB free isn't downloaded.
+
 ## SSH
 
 - **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP, Copy To and quick actions, each on its own channel. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
 - **SFTP reads** (`SFTPFileSystem`) are split into 64 KB pieces with 8 in flight per read (512 KB). Up to 16 recently read files stay open so block-by-block video reads don't reopen the file.
 - **Terminal resize** is debounced by 0.12 s, so a burst of layout changes (keyboard animating) becomes one resize and one prompt redraw.
+- **Quick actions** (`QuickActionRun`) start a shell on the shared connection, so there's no second login. The command is typed once the shell has been quiet for 0.15 s, or after 2.5 s at most, so a slow shell profile delays it as it would a terminal. The fresh shell for Open in Terminal starts after the command, while its output is already showing.
 
 ## Copying between machines
 
@@ -53,4 +62,5 @@ The app has a plain-language version of this page at Settings → About → Docs
 ## Known limits
 
 - Everything is bound by the network to the machine.
-- A full-screen photo is downloaded whole before it's sharp; very large photos and RAW files take a moment.
+- A full-screen photo is downloaded whole before it's sharp, so a very large one takes a moment.
+- A file opened in Quick Look (documents, audio, HEIC, TIFF and RAW photos) is downloaded whole before it opens.

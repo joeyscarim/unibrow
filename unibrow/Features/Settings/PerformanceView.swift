@@ -70,6 +70,14 @@ struct PerformanceView: View {
                 )
             }
 
+            Section("Other Files") {
+                DocRow(
+                    title: "Downloaded, Then Opened",
+                    detail: "Documents, audio, and photos like HEIC and RAW open in Quick Look, which needs the whole file first. You see progress while it downloads, and can cancel.",
+                    systemImage: "doc.text.magnifyingglass"
+                )
+            }
+
             Section("SSH") {
                 DocRow(
                     title: "One Login per Machine",
@@ -80,6 +88,11 @@ struct PerformanceView: View {
                     title: "Recovers After Network Changes",
                     detail: "If the connection quietly died, say after switching from Wi-Fi to cellular, the next thing you open connects again on its own instead of failing.",
                     systemImage: "wifi"
+                )
+                DocRow(
+                    title: "Quick Actions Skip the Login",
+                    detail: "A quick action uses the machine's open connection when there is one. It waits for your shell to be ready before running, so a slow shell profile slows it down like it would a terminal.",
+                    systemImage: "bolt"
                 )
                 DocRow(
                     title: "Parallel SFTP Reads",
@@ -108,8 +121,8 @@ struct PerformanceView: View {
                     systemImage: "network"
                 )
                 DocRow(
-                    title: "Full-Size Photos",
-                    detail: "A photo is downloaded in full before it's sharp, so very large photos and RAW files take a moment.",
+                    title: "Big Files",
+                    detail: "A photo is downloaded in full before it's sharp, and a file in Quick Look before it opens, so very large ones take a moment.",
                     systemImage: "photo.badge.arrow.down"
                 )
             } header: {

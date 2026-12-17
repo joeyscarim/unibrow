@@ -9,19 +9,21 @@ The app has a short version of this page at Settings → About → Docs → Arch
 ## The basics
 
 - **SwiftUI app** for iOS 26.5, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads) is explicit, e.g. `Task.detached` in `ThumbnailRenderer`.
-- **UIKit** only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), and the VLC player.
+- **UIKit** only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), and the swipe down that closes photos and videos (`PullDownGesture`).
 - **No backend.** The app talks only to the machines you add.
 - **File-system-synchronized groups:** new files under `unibrow/` are picked up by the project automatically.
 
 ## Startup and shared state
 
-`App/unibrowApp.swift` makes five stores and hands them to every screen as environment objects:
+`App/unibrowApp.swift` makes seven stores and hands them to every screen as environment objects:
 
 | Store | What it holds |
 |---|---|
 | `MachinesStore` | Saved machines (UserDefaults) and their passwords (Keychain) |
 | `SSHSnippetsStore` | Snippets and snippet folders (UserDefaults) |
-| `SMBStore` | The place open in Files, over SMB or SFTP, and its thumbnails |
+| `FavoriteFoldersStore` | Favorite folders (UserDefaults) |
+| `FilesAppFoldersStore` | Folders picked from the Files app, as bookmarks (UserDefaults) |
+| `SMBStore` | The place open in Files (SMB, SFTP or a Files app folder) and its thumbnails |
 | `SSHConnectionPool` | One shared SSH connection per machine |
 | `MachineStatusStore` | Which services answer, for the status dots |
 
@@ -33,28 +35,29 @@ The theme (`AppTheme`) and light/dark mode come from `@AppStorage` and go down t
 unibrow/
 ├── App/            Launch, shared stores, tabs
 ├── Features/       One folder per part of the app
-│   ├── Files/        Machines → places → folders; Copy To in SendTo/
+│   ├── Files/        Machines → places → folders, favorites, Quick Look; Copy To in SendTo/
 │   ├── Gallery/      Full-screen photo viewer
 │   ├── Video/        Apple's player, VLC, and the stream VLC reads
 │   ├── Terminal/     Terminal tab, session screen, key bar, snippets panel, quick actions
 │   ├── Machines/     The Machines page and machine form
 │   └── Settings/     Every Settings page, including these docs
-├── Machines/       Machine model, MachinesStore, passwords, status checks, migration
+├── Machines/       Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
 ├── RemoteFiles/    RemoteFileSystem protocol, SMB, SFTP and Files app versions, AVFoundation loader
 ├── SMB/            SMBStore (Files' store, whatever the protocol) and Thumbnails/
 ├── SSH/            Connection pool, terminal sessions, SFTP, quick actions, snippets, known hosts
+├── Shortcuts/      Run Quick Action for Shortcuts and Siri
 ├── Security/       Keychain access and encrypted file storage
-├── Shared/         Reusable views (machine rows/tiles, tags, doc rows), themes, backups
+├── Shared/         Reusable views and gestures (machine rows/tiles, tags, doc rows), themes, backups
 └── Resources/      Assets, app icons and their picker previews
 ```
 
-Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP places too, and `SMB/Thumbnails` makes thumbnails for both.
+Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP places and Files app folders too, and `SMB/Thumbnails` makes thumbnails for all of them.
 
 ## Core ideas
 
 ### One machine, many uses
 
-`Machine` (`Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Files shows machines with places (`machine.places`: each share, plus SFTP), and Terminal shows machines with SSH. Settings → Machines lists them all. The design is in `docs/plans/machines.md`. `MachineMigration` turned the old separate Files and Terminal connections into machines.
+`Machine` (`Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Files shows machines with places (`machine.places`: each share, plus SFTP), and Terminal shows machines with SSH. Settings → Machines lists them all. `MachineMigration` turned the old separate Files and Terminal connections into machines.
 
 ### One way to read files
 
@@ -65,6 +68,7 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 - the photo viewer (`ImageGalleryView`)
 - Apple's player (`RemoteAssetResourceLoader`)
 - VLC (`RemoteFileInputStream`)
+- Quick Look (`FilePreviewDownload`)
 - Copy To (`FileTransfer`)
 
 ### One SSH connection per machine
@@ -75,21 +79,34 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 - SFTP (`SFTPSession`)
 - Copy To
 - quick actions (`QuickActionRun`)
+- Get Info (`MachineInfoLoader`)
 
 The connection closes 20 seconds after the last lease is released. A dead connection is retried once. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path uses the same trust prompt (`hostKeyTrustAlert`).
 
+Shortcuts and Siri are the exception: `RunQuickActionIntent` opens its own connection and closes it when the command finishes. With no screen to ask on, it refuses a key that isn't already trusted.
+
+### A quick action is a terminal
+
+`QuickActionRun` opens a shell in a terminal sized to its sheet (`ShellChannel`), waits for the prompt, and types one line. `QuickActionScript` builds that line and sorts what comes back: the line prints a marker, runs the command, prints another marker with the exit code, and then replaces the shell with a fresh login shell. The sheet shows only what's between the markers.
+
+The fresh shell is what Open in Terminal carries on in. `QuickActionRun.handOff()` passes the open shell, its connection lease and the screen so far to `SSHSession.adopt(_:)`. If that machine already has a terminal open, the terminal is shown as it was and the quick action's shell is closed.
+
+From Shortcuts, the same command runs without a terminal and returns plain text.
+
 ### Streaming, not downloading
 
-Videos and thumbnails read only the byte ranges they need, through the `RemoteFileSystem`. Nothing but thumbnails is written to disk. See `docs/PERFORMANCE.md`.
+Videos and thumbnails read only the byte ranges they need, through the `RemoteFileSystem`, and full-screen photos are held in memory. Two things are written to disk: encrypted thumbnails, and the file open in Quick Look, which needs a real file and is deleted when it closes. See `docs/PERFORMANCE.md`.
 
 ## Where things are saved
 
 | What | Where |
 |---|---|
-| Machines, snippets, settings | UserDefaults (`@AppStorage` for settings) |
+| Machines, snippets, favorites, settings | UserDefaults (`@AppStorage` for most settings) |
+| Files app folders | UserDefaults, as bookmarks that only work on this iPhone |
 | Trusted host keys | UserDefaults (`ssh_known_hosts`) |
 | Passwords | Keychain, `machine|<id>|smb` and `machine|<id>|ssh` |
 | Thumbnails | Encrypted files in Caches (`ProtectedFileStorage`) |
+| File open in Quick Look | `tmp/Previews/`, deleted when it closes |
 | Backups | A JSON file you export (`AppBackup`); no passwords |
 
 Details are in `docs/SECURITY.md`.
@@ -119,6 +136,5 @@ Versions and licenses are in `OpenSourcePackagesView`.
 | `docs/SECURITY.md` | Threat model and data handling |
 | `docs/PERFORMANCE.md` | How it stays fast |
 | `docs/ARCHITECTURE.md` | This page |
-| `docs/plans/` | Designs for bigger changes |
 
-Security, Performance and Architecture each have a plain-language page in Settings → About → Docs; the plans feed the Roadmap page.
+Security, Performance and Architecture each have a plain-language page in Settings → About → Docs. The roadmap is there too (`RoadmapView`).
