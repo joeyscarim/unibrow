@@ -13,28 +13,28 @@
 ## Setup
 
 - **Machines**
-  - **Connect once**: name, address, icon and a Local or Remote tag.
+  - **Connect once**: name, address and icon.
   - **Services**: SMB and SSH logins on the same machine.
   - **Status**: a live status dot for each service.
 
 ## Features
 
-- **Files**
+- **Files** · [See it in action](docs/screenshots/files.md)
   - **Browse**: SMB shares, SFTP folders and Files app folders.
   - **Favorites**: save folders and jump back to them.
   - **Gallery**: full screen, with pinch to zoom and swiping between photos.
   - **File viewer**: videos, photos, PDFs, text, documents and audio.
   - **Copy To**: copy files and folders to any machine with SSH.
-- **Terminal**
+- **Terminal** · [See it in action](docs/screenshots/terminal.md)
   - **SSH sessions**: sized to your screen, with a key bar.
   - **Snippets**: saved commands, organized in folders.
   - **Quick actions**: run a snippet without opening a terminal.
   - **Shortcuts and Siri**: run a quick action and get its output back.
   - **Appearance**: font, size, cursor and more.
-- **Settings**
+- **Settings** · [See it in action](docs/screenshots/settings.md)
   - **Files**: browsing, the video player and favorites.
-  - **Themes and app icons**: including the Cyclops icons. Meet him as Browski under Settings › About.
-  - **Backup**: export machines, snippets, favorites, settings and the icon to a JSON file, and restore it later.
+  - **Themes and app icons**: including the Cyclops.
+  - **Backup**: export your setup to a file and restore it later.
 
 ## Privacy and security
 
