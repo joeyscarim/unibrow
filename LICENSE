@@ -22,6 +22,19 @@ SOFTWARE.
 
 ---
 
+Name and artwork
+
+The MIT license above covers Unibrow's source code. It does not cover the
+Unibrow name, the Cyclops character (Browski), or the app's icons and artwork:
+the app icons and icon previews (AppIcon* in unibrow/Resources/Assets.xcassets),
+the Browski image, and docs/app-icon.png. All rights to these are reserved.
+If you distribute a modified version, give it a different name and icon.
+
+The machine logos in the app (LogoLinux, LogoBazzite) belong to their
+respective owners and are not covered by this license either.
+
+---
+
 Third-party components
 
 This project depends on AMSMB2 (https://github.com/amosavian/AMSMB2), which

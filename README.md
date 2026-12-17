@@ -59,6 +59,6 @@ make debug
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the Unibrow name, the Cyclops character and the app icons, which are not covered by it.
 
 Unibrow uses [AMSMB2](https://github.com/amosavian/AMSMB2) and [libsmb2](https://github.com/sahlberg/libsmb2) under the GNU LGPL v2.1, linked as a dynamic framework. If you distribute a build, you must comply with the LGPL for those components, including making their source available. See [LICENSE](LICENSE) for details.
