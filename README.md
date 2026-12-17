@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/app-icon.png" alt="Unibrow app icon" width="128" style="border-radius: 22%;">
+  <img src="docs/app-icon-cyclops.png" alt="Unibrow's Cyclops app icon" width="128" style="border-radius: 22%;">
   <h1>Unibrow</h1>
   <p>iPhone file browser and SSH terminal for your NAS, VPS and homelab</p>
 </div>
