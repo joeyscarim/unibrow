@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/app-icon.png" alt="Unibrow's Cyclops app icon" width="128">
   <h1>Unibrow</h1>
-  <p>iPhone file browser and SSH terminal for your NAS, VPS and homelab</p>
+  <p>iOS remote file browser and terminal</p>
 </div>
 
 <p align="center">
