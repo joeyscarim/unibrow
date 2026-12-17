@@ -19,6 +19,15 @@ final class SSHSessionRegistry: ObservableObject {
         return session
     }
 
+    /// Carries on in a quick action's shell in this connection's session, unless
+    /// that session already has a shell open; then the quick action's is closed.
+    func adopt(_ handoff: QuickActionHandoff, for connection: SavedSSHConnection, pool: SSHConnectionPool, password: () -> String) {
+        let session = session(for: connection, pool: pool, password: password)
+        if !session.adopt(handoff) {
+            handoff.discard()
+        }
+    }
+
     func closeSessions(keeping activeIDs: Set<UUID>) {
         for (id, session) in sessions where !activeIDs.contains(id) {
             session.disconnect()

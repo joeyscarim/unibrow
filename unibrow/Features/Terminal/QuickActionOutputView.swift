@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
+import SwiftTerm
 
-/// The sheet a quick action runs in: what it prints, in the terminal's colors,
-/// and how it ended. Closing the sheet stops a command that's still running
+/// The sheet a quick action runs in: what it prints, shown in a terminal like
+/// the Terminal tab's (colors, width, font), and how it ended. Closing the sheet stops a command that's still running
 /// and lets go of the connection.
 struct QuickActionOutputView: View {
     @ObservedObject var run: QuickActionRun
@@ -11,6 +12,7 @@ struct QuickActionOutputView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     @State private var copied = false
+    private var terminalPreferences = StoredTerminalPreferences()
 
     var body: some View {
         NavigationStack {
@@ -36,40 +38,19 @@ struct QuickActionOutputView: View {
     // MARK: - Output
 
     private var output: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if run.isTruncated {
-                        Text("Earlier output was cut off.")
-                            .font(.caption)
-                            .foregroundStyle(theme.terminalForeground.opacity(0.6))
-                    }
-
-                    if run.output.isEmpty {
-                        if !run.isRunning {
-                            Text("No output.")
-                                .font(.system(.footnote, design: .monospaced))
-                                .foregroundStyle(theme.terminalForeground.opacity(0.6))
-                        }
-                    } else {
-                        Text(run.output)
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundStyle(theme.terminalForeground)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    Color.clear
-                        .frame(height: 1)
-                        .id("end")
-                }
-                .padding(14)
-            }
+        QuickActionTerminal(run: run, theme: theme, preferences: terminalPreferences.value)
+            // Breathing room around the text, as in the terminal.
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
             .background(theme.terminalBackground)
-            .onChange(of: run.output) { _, _ in
-                proxy.scrollTo("end", anchor: .bottom)
+            .overlay(alignment: .topLeading) {
+                if !run.hasOutput, !run.isRunning {
+                    Text("No output.")
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(theme.terminalForeground.opacity(0.6))
+                        .padding(14)
+                }
             }
-        }
     }
 
     private var statusBar: some View {
@@ -171,7 +152,7 @@ struct QuickActionOutputView: View {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
             }
             .accessibilityLabel("Copy Output")
-            .disabled(run.output.isEmpty)
+            .disabled(!run.hasOutput)
 
             if run.isRunning {
                 Button {
@@ -195,4 +176,77 @@ struct QuickActionOutputView: View {
         copied = false
         run.start()
     }
+}
+
+/// A read-only terminal showing a quick action's output. It never takes the
+/// keyboard; the command's terminal gets this view's size.
+private struct QuickActionTerminal: UIViewRepresentable {
+    let run: QuickActionRun
+    let theme: AppTheme
+    let preferences: TerminalPreferences
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(run: run)
+    }
+
+    func makeUIView(context: Context) -> TerminalView {
+        let terminalView = ReadOnlyTerminalView(frame: .zero)
+        terminalView.terminalDelegate = context.coordinator
+        // Keep the text in place while the sheet resizes, instead of stretching it.
+        terminalView.contentMode = .topLeft
+        terminalView.apply(theme)
+        terminalView.apply(preferences, previous: nil)
+        context.coordinator.appliedTheme = theme
+        context.coordinator.appliedPreferences = preferences
+        run.onOutput = { [weak terminalView] bytes in
+            terminalView?.feed(byteArray: bytes)
+        }
+        return terminalView
+    }
+
+    func updateUIView(_ terminalView: TerminalView, context: Context) {
+        if context.coordinator.appliedPreferences != preferences {
+            terminalView.apply(preferences, previous: context.coordinator.appliedPreferences)
+            context.coordinator.appliedPreferences = preferences
+        }
+        if context.coordinator.appliedTheme != theme {
+            terminalView.apply(theme)
+            context.coordinator.appliedTheme = theme
+        }
+    }
+
+    static func dismantleUIView(_ terminalView: TerminalView, coordinator: Coordinator) {
+        coordinator.run.onOutput = nil
+    }
+
+    final class Coordinator: NSObject, TerminalViewDelegate {
+        let run: QuickActionRun
+        var appliedTheme: AppTheme?
+        var appliedPreferences: TerminalPreferences?
+
+        init(run: QuickActionRun) {
+            self.run = run
+        }
+
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+            run.resize(columns: newCols, rows: newRows)
+        }
+
+        func send(source: TerminalView, data: ArraySlice<UInt8>) {
+            run.send(Array(data))
+        }
+
+        func setTerminalTitle(source: TerminalView, title: String) {}
+
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+
+        func scrolled(source: TerminalView, position: Double) {}
+
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}
+
+/// A terminal view that never brings up the keyboard.
+private final class ReadOnlyTerminalView: TerminalView {
+    override var canBecomeFirstResponder: Bool { false }
 }

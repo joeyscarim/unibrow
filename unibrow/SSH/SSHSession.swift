@@ -43,6 +43,8 @@ final class SSHSession: ObservableObject {
 
     private var lease: SSHLease?
     private var stdin: TTYStdinWriter?
+    /// A quick action's shell this session carried on in (see `adopt`).
+    private var adoptedShell: ShellChannel?
     private var inputContinuation: AsyncStream<[UInt8]>.Continuation?
     private var sessionTask: Task<Void, Never>?
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
@@ -94,12 +96,56 @@ final class SSHSession: ObservableObject {
         queuedInputTask = nil
         queuedInput.removeAll()
         stdin = nil
+        adoptedShell?.close()
+        adoptedShell = nil
         lease?.release()
         lease = nil
 
         if state == .connecting || state == .connected {
             state = .closed(message: nil)
         }
+    }
+
+    /// Carries on in the shell a quick action ran in: the screen starts with the
+    /// command and its output, at the prompt after it. Returns false (and takes
+    /// nothing) if this session already has a shell.
+    func adopt(_ handoff: QuickActionHandoff) -> Bool {
+        switch state {
+        case .connecting, .connected:
+            return false
+        case .idle, .closed:
+            break
+        }
+        guard handoff.shell.isOpen else { return false }
+
+        let runID = UUID()
+        currentRunID = runID
+        state = .connected
+        lease = handoff.lease
+        adoptedShell = handoff.shell
+        columns = handoff.columns
+        rows = handoff.rows
+        lastOutputAt = Date()
+        pendingOutput = handoff.screen
+
+        let shell = handoff.shell
+        shell.onOutput = { [weak self] bytes in
+            self?.receive(bytes)
+        }
+        shell.onClose = { [weak self] _, error in
+            self?.finish(message: error.map(Self.describe), runID: runID)
+        }
+
+        // Keystrokes go through one stream so they're written to the channel strictly in order.
+        let (input, continuation) = AsyncStream<[UInt8]>.makeStream()
+        inputContinuation = continuation
+        sessionTask = Task {
+            for await bytes in input {
+                try? await shell.write(bytes)
+            }
+        }
+        flushPendingOutput()
+        return true
     }
 
     // MARK: - Terminal I/O
@@ -144,6 +190,8 @@ final class SSHSession: ObservableObject {
 
         if let stdin {
             Task { try? await stdin.changeSize(cols: columns, rows: rows, pixelWidth: 0, pixelHeight: 0) }
+        } else {
+            adoptedShell?.resize(columns: columns, rows: rows)
         }
     }
 
@@ -270,6 +318,8 @@ final class SSHSession: ObservableObject {
         inputContinuation = nil
         sessionTask = nil
         resolveHostKey(trusted: false)
+        adoptedShell?.close()
+        adoptedShell = nil
         lease?.release()
         lease = nil
 

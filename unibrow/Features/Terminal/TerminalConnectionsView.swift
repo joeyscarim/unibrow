@@ -314,10 +314,16 @@ struct TerminalConnectionsView: View {
         )
     }
 
-    /// Closes the output sheet and opens the machine's terminal, which picks up
-    /// the connection the run was holding.
+    /// Closes the output sheet and opens the machine's terminal. It carries on
+    /// in the quick action's shell when it can (the command and its output,
+    /// then the prompt); otherwise it opens a new one on the run's connection.
     private func openTerminal(for run: QuickActionRun) {
         let connection = run.connection
+        if let handoff = run.handOff() {
+            sessionRegistry.adopt(handoff, for: connection, pool: sshPool) {
+                machinesStore.password(forMachineID: connection.id, kind: .ssh)
+            }
+        }
         quickActionRun = nil
         if navigationPath.last?.id != connection.id {
             navigationPath = [connection]

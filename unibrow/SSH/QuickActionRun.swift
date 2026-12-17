@@ -2,12 +2,14 @@ import Foundation
 import Combine
 import Citadel
 import NIOCore
+import NIOSSH
 
-/// One run of a quick action: a snippet run on a machine without a terminal,
-/// collecting what it prints. It uses the machine's shared SSH connection and
-/// runs the command in the user's login shell, so PATH and the rest match a
-/// terminal. The connection stays open until `close()` (the sheet closing), so
-/// Run Again and Open in Terminal don't have to reconnect.
+/// One run of a quick action: a snippet run on a machine in a terminal sized to
+/// the sheet, so it prints its colors and fits its width as in the Terminal tab.
+/// It runs in the shell a terminal opens on the machine's shared SSH connection,
+/// so PATH, aliases and the rest match. Only the command's output is shown (see
+/// `QuickActionScript`). Afterwards the shell stays open at a prompt until
+/// `close()` (the sheet closing), so Open in Terminal can carry on in it.
 @MainActor
 final class QuickActionRun: ObservableObject, Identifiable {
     enum State: Equatable {
@@ -18,8 +20,10 @@ final class QuickActionRun: ObservableObject, Identifiable {
         case stopped
     }
 
-    /// Output kept, in characters. Anything earlier is dropped.
+    /// Output kept for Copy, in characters. Anything earlier is dropped.
     static let maxOutput = 200_000
+    /// Raw output kept while no view shows it yet, in bytes.
+    private static let maxPendingOutput = 1_000_000
 
     let id = UUID()
     let snippet: SSHSnippet
@@ -27,18 +31,40 @@ final class QuickActionRun: ObservableObject, Identifiable {
     let connection: SavedSSHConnection
 
     @Published private(set) var state: State = .connecting
-    @Published private(set) var output = ""
-    /// True once early output was dropped to stay under `maxOutput`.
-    @Published private(set) var isTruncated = false
+    /// True once the command printed something.
+    @Published private(set) var hasOutput = false
     @Published private(set) var pendingHostKey: SSHHostKeyChallenge?
+    /// What the command printed, without colors, for Copy. The latest `maxOutput` characters.
+    private(set) var output = ""
+
+    /// Receives the terminal bytes to show. Set by the sheet's terminal view.
+    var onOutput: ((ArraySlice<UInt8>) -> Void)? {
+        didSet {
+            guard let onOutput, !pendingOutput.isEmpty else { return }
+            onOutput(pendingOutput[...])
+            pendingOutput.removeAll()
+        }
+    }
+    private var pendingOutput: [UInt8] = []
+
+    /// The sheet's size in characters, which the command's terminal gets.
+    private var columns = 80
+    private var rows = 24
+    private var hasViewSize = false
 
     private let password: String
     private let pool: SSHConnectionPool
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
+    /// Connecting and opening the shell.
     private var task: Task<Void, Never>?
-    /// The current `execute` call. An older one that's still winding down
-    /// (stopped, or replaced by Run Again) leaves the state and output alone.
+    /// Waits for the shell's prompt, then types the command.
+    private var typingTask: Task<Void, Never>?
+    /// The current run. An older one that's still winding down (stopped, or
+    /// replaced by Run Again) leaves the state and output alone.
     private var currentToken: UUID?
+    private var shell: ShellChannel?
+    private var parser = QuickActionOutputParser(script: QuickActionScript())
+    private var lastShellOutputAt: Date?
     /// The last run's connection, kept until `close()`.
     private var heldLease: SSHLease?
     private var isClosed = false
@@ -58,29 +84,51 @@ final class QuickActionRun: ObservableObject, Identifiable {
     /// Runs the command (again), stopping one that's still running.
     func start() {
         guard !isClosed else { return }
-        task?.cancel()
+        cancelCurrent()
         task = Task { await execute() }
     }
 
-    /// Stops waiting for the command. Its channel closes, which ends a command
-    /// that's printing; one that prints nothing (like `sleep`) runs on until it
-    /// finishes by itself.
+    /// Stops the command: its terminal closes, which hangs it up.
     func stop() {
-        task?.cancel()
-        task = nil
-        currentToken = nil
+        cancelCurrent()
         if isRunning {
             state = .stopped
         }
-        resolveHostKey(trusted: false)
     }
 
-    /// Stops the command and lets go of the connection.
+    /// Stops the command, closes its shell and lets go of the connection.
     func close() {
         isClosed = true
         stop()
         heldLease?.release()
         heldLease = nil
+    }
+
+    /// Hands the shell, at its prompt after the command, to a terminal session
+    /// to carry on in. Nil unless the command finished and the shell is still open.
+    func handOff() -> QuickActionHandoff? {
+        guard case .finished = state, parser.phase == .after,
+              let shell, shell.isOpen, let lease = heldLease else { return nil }
+        currentToken = nil
+        typingTask?.cancel()
+        typingTask = nil
+        shell.onOutput = nil
+        shell.onClose = nil
+        self.shell = nil
+        heldLease = nil
+        let screen = parser.header + QuickActionScript.echo(of: snippet.command) + parser.output + parser.tail
+        return QuickActionHandoff(shell: shell, lease: lease, screen: screen, columns: columns, rows: rows)
+    }
+
+    private func cancelCurrent() {
+        currentToken = nil
+        task?.cancel()
+        task = nil
+        typingTask?.cancel()
+        typingTask = nil
+        shell?.close()
+        shell = nil
+        resolveHostKey(trusted: false)
     }
 
     private func execute() async {
@@ -91,63 +139,62 @@ final class QuickActionRun: ObservableObject, Identifiable {
 
         state = .connecting
         output = ""
-        isTruncated = false
+        hasOutput = false
+        parser = QuickActionOutputParser(script: QuickActionScript())
+        lastShellOutputAt = nil
+        // A clean screen, without a cursor: nothing is typed here.
+        emit(Array(Self.clearScreen.utf8)[...])
 
-        let command = Self.commandLine(for: snippet.command)
         var retried = false
         while true {
             var lease: SSHLease?
-            var receivedAny = false
-            // Set once the command's output ends: 0, or the code it failed with.
-            var exitCode: Int?
             do {
                 let acquired = try await pool.acquire(connection, password: password, purpose: .quickAction) { [weak self] challenge in
                     await self?.askToTrust(challenge) ?? false
                 }
                 lease = acquired
+                keep(acquired)
                 // Stopped while connecting.
-                if Task.isCancelled {
-                    keep(acquired)
+                guard !Task.isCancelled, isCurrent() else {
                     set(.stopped)
                     return
                 }
                 set(.running)
-                try await acquired.client.withExec(command) { inbound, _ in
-                    do {
-                        for try await chunk in inbound {
-                            receivedAny = true
-                            guard isCurrent() else { continue }
-                            switch chunk {
-                            case .stdout(let buffer), .stderr(let buffer):
-                                append(String(buffer: buffer))
-                            }
-                        }
-                        exitCode = 0
-                    } catch let failure as SSHClient.CommandFailed {
-                        exitCode = failure.exitCode
-                    }
+
+                // Wait (briefly) for the sheet to lay out, so the command sees its real width.
+                for _ in 0..<40 where !hasViewSize {
+                    try await Task.sleep(for: .milliseconds(25))
                 }
-                keep(acquired)
-                set(Task.isCancelled ? .stopped : .finished(exitCode: exitCode ?? 0))
+                let requestedSize = (columns, rows)
+                let shell = try await ShellChannel.open(on: acquired.client, columns: columns, rows: rows)
+                guard !Task.isCancelled, isCurrent() else {
+                    shell.close()
+                    return
+                }
+                self.shell = shell
+                shell.onOutput = { [weak self] bytes in
+                    self?.shellPrinted(bytes, token: token)
+                }
+                shell.onClose = { [weak self] exitCode, error in
+                    self?.shellEnded(exitCode: exitCode, error: error, token: token)
+                }
+                // The sheet may have resized while the shell opened.
+                if requestedSize != (columns, rows) {
+                    shell.resize(columns: columns, rows: rows)
+                }
+                typeCommand(into: shell, token: token)
                 return
             } catch {
-                if Task.isCancelled {
-                    if let lease { keep(lease) }
+                guard !Task.isCancelled, isCurrent() else {
                     set(.stopped)
                     return
                 }
-                // The command ran to the end, but closing its channel failed:
-                // the server had closed it already, which Citadel reports as an error.
-                if let exitCode {
-                    if let lease { keep(lease) }
-                    set(.finished(exitCode: exitCode))
-                    return
-                }
-                lease?.release()
                 // The shared connection died unnoticed (e.g. after a network
                 // change): try once more on a new one.
-                if !retried, !receivedAny, let lease, !lease.client.isConnected {
+                if !retried, let lease, !lease.client.isConnected {
                     retried = true
+                    heldLease?.release()
+                    heldLease = nil
                     set(.connecting)
                     continue
                 }
@@ -157,9 +204,58 @@ final class QuickActionRun: ObservableObject, Identifiable {
         }
     }
 
-    /// Holds on to the run's connection until `close()`, letting go of the previous one.
+    /// Types the command once the shell has settled at its prompt (its output
+    /// has gone quiet), so the screen so far is the banner and prompt alone.
+    private func typeCommand(into shell: ShellChannel, token: UUID) {
+        let line = parser.script.typedLine(for: snippet.command)
+        typingTask = Task { [weak self] in
+            let start = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self, self.currentToken == token else { return }
+                let quiet = self.lastShellOutputAt.map { Date().timeIntervalSince($0) > 0.15 } ?? false
+                // Some shells print nothing at all; don't wait long.
+                if quiet || Date().timeIntervalSince(start) > 2.5 {
+                    break
+                }
+            }
+            guard !Task.isCancelled, let self, self.currentToken == token else { return }
+            self.typingTask = nil
+            self.parser.commandTyped()
+            try? await shell.write(Array(line.utf8))
+        }
+    }
+
+    private func shellPrinted(_ bytes: [UInt8], token: UUID) {
+        guard currentToken == token else { return }
+        lastShellOutputAt = Date()
+        show(parser.feed(bytes))
+        if state == .running, let exitCode = parser.exitCode {
+            state = .finished(exitCode: exitCode)
+            emit(Array(Self.hideCursor.utf8)[...])
+        }
+    }
+
+    private func shellEnded(exitCode: Int?, error: Error?, token: UUID) {
+        guard currentToken == token else { return }
+        shell = nil
+        typingTask?.cancel()
+        typingTask = nil
+        show(parser.finish())
+        emit(Array(Self.hideCursor.utf8)[...])
+        guard isRunning else { return }
+        if let exitCode = parser.exitCode ?? exitCode {
+            state = .finished(exitCode: exitCode)
+        } else if let error {
+            state = .failed(SSHSession.describe(error))
+        } else {
+            state = .finished(exitCode: 0)
+        }
+    }
+
+    /// Holds on to the run's connection until `close()` or a hand-off, letting go of the previous one.
     private func keep(_ lease: SSHLease) {
-        guard !isClosed, lease.client.isConnected else {
+        guard !isClosed else {
             lease.release()
             return
         }
@@ -169,15 +265,50 @@ final class QuickActionRun: ObservableObject, Identifiable {
         heldLease = lease
     }
 
-    // MARK: - Output
+    // MARK: - Terminal
 
-    private func append(_ text: String) {
-        output += Self.strippingEscapes(text)
+    /// The sheet's terminal changed size: tell a command that's running.
+    func resize(columns: Int, rows: Int) {
+        guard columns > 0, rows > 0 else { return }
+        hasViewSize = true
+        guard columns != self.columns || rows != self.rows else { return }
+        self.columns = columns
+        self.rows = rows
+        shell?.resize(columns: columns, rows: rows)
+    }
+
+    /// Replies the terminal view sends on its own (to programs asking about the terminal).
+    func send(_ bytes: [UInt8]) {
+        guard let shell, parser.phase == .output else { return }
+        Task { try? await shell.write(bytes) }
+    }
+
+    private func show(_ bytes: [UInt8]) {
+        guard !bytes.isEmpty else { return }
+        emit(bytes[...])
+        output += Self.strippingEscapes(String(decoding: bytes, as: UTF8.self))
         if output.count > Self.maxOutput {
             output = String(output.suffix(Self.maxOutput))
-            isTruncated = true
+        }
+        if !hasOutput, output.contains(where: { !$0.isWhitespace }) {
+            hasOutput = true
         }
     }
+
+    private func emit(_ bytes: ArraySlice<UInt8>) {
+        if let onOutput {
+            onOutput(bytes)
+        } else {
+            pendingOutput.append(contentsOf: bytes)
+            if pendingOutput.count > Self.maxPendingOutput {
+                pendingOutput.removeFirst(pendingOutput.count - Self.maxPendingOutput)
+            }
+        }
+    }
+
+    /// Resets the screen and scrollback, and hides the cursor.
+    private static let clearScreen = "\u{1B}c\u{1B}[?25l"
+    private static let hideCursor = "\u{1B}[?25l"
 
     /// Removes terminal color and cursor codes, which show as junk outside a terminal.
     nonisolated static func strippingEscapes(_ text: String) -> String {
@@ -192,6 +323,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
 
     /// Runs `command` in the user's login shell (`$SHELL -l -c`), so tools set
     /// up in their profile (Homebrew, Docker, …) are found as in a terminal.
+    /// Used by Shortcuts, which shows plain text and so runs without a terminal.
     static func commandLine(for command: String) -> String {
         let normalized = command.replacingOccurrences(of: "\r\n", with: "\n")
         return "exec $SHELL -l -c " + DirectTransferScripts.quote(normalized)
@@ -211,5 +343,23 @@ final class QuickActionRun: ObservableObject, Identifiable {
             hostKeyContinuation = continuation
             pendingHostKey = challenge
         }
+    }
+}
+
+/// A quick action's shell, at its prompt after the command, on its way to a
+/// terminal session (see `SSHSession.adopt`).
+struct QuickActionHandoff {
+    let shell: ShellChannel
+    let lease: SSHLease
+    /// What the terminal shows first: the banner and prompt, the command, its
+    /// output, and the prompt after it.
+    let screen: [UInt8]
+    let columns: Int
+    let rows: Int
+
+    /// Closes the shell and lets go of the connection, when nothing takes it.
+    func discard() {
+        shell.close()
+        lease.release()
     }
 }

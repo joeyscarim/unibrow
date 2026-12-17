@@ -21,9 +21,9 @@ struct SSHTerminalSurface: UIViewRepresentable {
         // they redraw, which made the text visibly stretch as the keyboard opened or
         // closed. Pin it to the top-left so a resize never scales the text.
         terminalView.contentMode = .topLeft
-        apply(theme, to: terminalView)
+        terminalView.apply(theme)
         context.coordinator.appliedTheme = theme
-        apply(preferences, to: terminalView, previous: nil)
+        terminalView.apply(preferences, previous: nil)
         context.coordinator.appliedPreferences = preferences
 
         session.onOutput = { [weak terminalView] bytes in
@@ -39,63 +39,13 @@ struct SSHTerminalSurface: UIViewRepresentable {
 
     func updateUIView(_ terminalView: TerminalView, context: Context) {
         if context.coordinator.appliedPreferences != preferences {
-            apply(preferences, to: terminalView, previous: context.coordinator.appliedPreferences)
+            terminalView.apply(preferences, previous: context.coordinator.appliedPreferences)
             context.coordinator.appliedPreferences = preferences
         }
         if context.coordinator.appliedTheme != theme {
             context.coordinator.appliedTheme = theme
-            apply(theme, to: terminalView)
+            terminalView.apply(theme)
         }
-    }
-
-    /// Applies only what changed, so an unrelated change doesn't reset the font
-    /// (which clears the selection and resizes) or undo a cursor the remote app set.
-    private func apply(_ preferences: TerminalPreferences, to terminalView: TerminalView, previous: TerminalPreferences?) {
-        if previous?.font != preferences.font {
-            terminalView.font = preferences.font
-        }
-        if previous?.cursorStyle != preferences.cursorStyle {
-            terminalView.setCursorStyle(preferences.cursorStyle)
-        }
-        if previous?.scrollback != preferences.scrollback {
-            terminalView.changeScrollback(preferences.scrollback)
-        }
-        terminalView.bellStyle = preferences.bell.bellStyle
-        terminalView.copyOnSelect = preferences.copyOnSelect ? .clipboard : .off
-    }
-
-    private func apply(_ theme: AppTheme, to terminalView: TerminalView) {
-        terminalView.nativeBackgroundColor = theme.terminalBackgroundUIColor
-        terminalView.nativeForegroundColor = theme.terminalForegroundUIColor
-        terminalView.backgroundColor = theme.terminalBackgroundUIColor
-        terminalView.layer.backgroundColor = theme.terminalBackgroundUIColor.cgColor
-        terminalView.caretColor = theme.terminalCursorUIColor
-        // The theme's own red, green, blue and so on, for programs that color their output.
-        terminalView.installColors(theme.terminalANSIColors.map { hex in
-            SwiftTerm.Color(
-                red8: UInt16((hex >> 16) & 0xFF),
-                green8: UInt16((hex >> 8) & 0xFF),
-                blue8: UInt16(hex & 0xFF)
-            )
-        })
-        // SwiftTerm leaves empty cells transparent so the layer color shows through,
-        // but the layer ends up marked opaque, which turns those cells black. Undo that.
-        terminalView.isOpaque = false
-        terminalView.layer.isOpaque = false
-        if let keyBar = terminalView.inputAccessoryView as? TerminalKeyBar {
-            keyBar.accentColor = theme.accentUIColor
-            keyBar.barColor = theme.terminalBarBackgroundUIColor
-            keyBar.keyColor = theme.terminalForegroundUIColor
-        }
-
-        let keyboardAppearance: UIKeyboardAppearance = theme.isDarkTerminal ? .dark : .light
-        if terminalView.keyboardAppearance != keyboardAppearance {
-            terminalView.keyboardAppearance = keyboardAppearance
-            if terminalView.isFirstResponder {
-                terminalView.reloadInputViews()
-            }
-        }
-        terminalView.setNeedsDisplay()
     }
 
     static func dismantleUIView(_ terminalView: TerminalView, coordinator: Coordinator) {
@@ -143,5 +93,58 @@ struct SSHTerminalSurface: UIViewRepresentable {
         func scrolled(source: TerminalView, position: Double) {}
 
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}
+
+/// The theme and options, shared by the terminal and the quick action sheet.
+extension TerminalView {
+    /// Applies only what changed, so an unrelated change doesn't reset the font
+    /// (which clears the selection and resizes) or undo a cursor the remote app set.
+    func apply(_ preferences: TerminalPreferences, previous: TerminalPreferences?) {
+        if previous?.font != preferences.font {
+            font = preferences.font
+        }
+        if previous?.cursorStyle != preferences.cursorStyle {
+            setCursorStyle(preferences.cursorStyle)
+        }
+        if previous?.scrollback != preferences.scrollback {
+            changeScrollback(preferences.scrollback)
+        }
+        bellStyle = preferences.bell.bellStyle
+        copyOnSelect = preferences.copyOnSelect ? .clipboard : .off
+    }
+
+    func apply(_ theme: AppTheme) {
+        nativeBackgroundColor = theme.terminalBackgroundUIColor
+        nativeForegroundColor = theme.terminalForegroundUIColor
+        backgroundColor = theme.terminalBackgroundUIColor
+        layer.backgroundColor = theme.terminalBackgroundUIColor.cgColor
+        caretColor = theme.terminalCursorUIColor
+        // The theme's own red, green, blue and so on, for programs that color their output.
+        installColors(theme.terminalANSIColors.map { hex in
+            SwiftTerm.Color(
+                red8: UInt16((hex >> 16) & 0xFF),
+                green8: UInt16((hex >> 8) & 0xFF),
+                blue8: UInt16(hex & 0xFF)
+            )
+        })
+        // SwiftTerm leaves empty cells transparent so the layer color shows through,
+        // but the layer ends up marked opaque, which turns those cells black. Undo that.
+        isOpaque = false
+        layer.isOpaque = false
+        if let keyBar = inputAccessoryView as? TerminalKeyBar {
+            keyBar.accentColor = theme.accentUIColor
+            keyBar.barColor = theme.terminalBarBackgroundUIColor
+            keyBar.keyColor = theme.terminalForegroundUIColor
+        }
+
+        let appearance: UIKeyboardAppearance = theme.isDarkTerminal ? .dark : .light
+        if keyboardAppearance != appearance {
+            keyboardAppearance = appearance
+            if isFirstResponder {
+                reloadInputViews()
+            }
+        }
+        setNeedsDisplay()
     }
 }
