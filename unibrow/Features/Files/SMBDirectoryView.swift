@@ -107,22 +107,22 @@ struct SMBDirectoryView: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            // The same buttons in the gallery, so they don't vanish when you
+            // switch. The gallery's other files are always a list, so there
+            // the toggle is dimmed.
             .toolbar {
-                if !isGallery {
-                    ToolbarItem(id: "viewMode", placement: .topBarTrailing) {
-                        ViewModeToolbarButton(showGrid: $showGrid)
-                    }
+                ToolbarItem(id: "viewMode", placement: .topBarTrailing) {
+                    ViewModeToolbarButton(showGrid: $showGrid)
+                        .disabled(isGallery)
                 }
-                if !isGallery {
-                    ToolbarItem(id: "newFolder", placement: .topBarTrailing) {
-                        Button {
-                            newFolderName = ""
-                            showingNewFolder = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New Folder")
+                ToolbarItem(id: "newFolder", placement: .topBarTrailing) {
+                    Button {
+                        newFolderName = ""
+                        showingNewFolder = true
+                    } label: {
+                        Image(systemName: "plus")
                     }
+                    .accessibilityLabel("New Folder")
                 }
             }
             .alert("New Folder", isPresented: $showingNewFolder) {
@@ -197,9 +197,9 @@ struct SMBDirectoryView: View {
         FilesBreadcrumbBar(path: path)
     }
 
-    /// Under the gallery: the folder's subfolders and non-photo files, as a
-    /// full-width list like the List view, so nothing in the folder is hidden
-    /// while the gallery is showing.
+    /// Under the gallery: the folder's subfolders and non-photo files, always
+    /// as a full-width list, so nothing in the folder is hidden while the
+    /// gallery is showing.
     private var galleryOtherItemsList: some View {
         let items = otherItems
         return LazyVStack(spacing: 0) {
