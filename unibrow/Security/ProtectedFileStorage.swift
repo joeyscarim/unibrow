@@ -4,7 +4,10 @@ nonisolated enum ProtectedFileStorage {
     static let fileProtection: FileProtectionType = .completeUnlessOpen
     static let thumbnailCacheProtection: FileProtectionType = .complete
     static let tempVideoDirectoryName = "SMBTempVideos"
-    static let thumbnailCacheDirectoryName = "SMBThumbnailCache"
+    static let thumbnailCacheDirectoryName = "ThumbnailCache"
+    /// Where thumbnails were cached before their file names were hashed. Those
+    /// names were the file's path in base64, and early builds wrote plain JPEGs.
+    static let legacyThumbnailCacheDirectoryName = "SMBThumbnailCache"
 
     static func applyProtection(at url: URL) throws {
         try FileManager.default.setAttributes(
@@ -68,6 +71,17 @@ nonisolated enum ProtectedFileStorage {
         tempVideoDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(fileExtension.isEmpty ? "mp4" : fileExtension)
+    }
+
+    /// Deletes the old thumbnail cache folder, whose file names showed which
+    /// files had thumbnails. Runs in the background; does nothing once it's gone.
+    static func removeLegacyThumbnailCache() {
+        let directory = URL.cachesDirectory
+            .appendingPathComponent(legacyThumbnailCacheDirectoryName, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 
     /// Removes leftover partial/full video files from prior sessions or crashes.

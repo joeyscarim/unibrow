@@ -106,9 +106,9 @@ Disk cache files are **not plain JPEGs**. Each cached thumbnail is:
 
 1. Downsampled to a small JPEG (PNG if it has transparency) in memory
 2. Encrypted with **AES-256-GCM** (CryptoKit)
-3. Written as a `.thumb` file under `Library/Caches/SMBThumbnailCache/`
+3. Written as a `.thumb` file under `Library/Caches/ThumbnailCache/`, named with a **SHA-256 hash** of its cache key, so the name doesn't reveal which file it's for
 
-The contents are encrypted, but the file name is the cache key below in base64, which is an encoding, not encryption. Anyone who can read the app's files can see which files on which place have thumbnails.
+Older builds named cache files with the key in base64, which showed the file's path, and early ones wrote plain JPEGs. That old `SMBThumbnailCache/` folder is deleted when the app launches.
 
 ### The encryption key
 
@@ -128,7 +128,7 @@ The key is:
 
 ### Cache file identity
 
-Each cached thumbnail is keyed by the **place** it's in (a share, a machine's SFTP, or a Files app folder), its path, and its size. Two different servers with the same path will not share a cache entry.
+Each cached thumbnail is keyed by the **place** it's in (a share, a machine's SFTP, or a Files app folder), its path, and its size, then hashed for the file name. Two different servers with the same path will not share a cache entry.
 
 ### File protection
 

@@ -62,6 +62,7 @@ final class SMBStore: ObservableObject {
 
     init() {
         ProtectedFileStorage.sweepStaleTempVideos()
+        ProtectedFileStorage.removeLegacyThumbnailCache()
     }
 
     func connect(using savedConnection: SavedConnection, password: String) async throws {

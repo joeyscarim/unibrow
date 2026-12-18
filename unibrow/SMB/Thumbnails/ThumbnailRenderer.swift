@@ -17,15 +17,10 @@ nonisolated enum ThumbnailRenderer {
         await Task.detached(priority: .userInitiated) {
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
 
-            let image: UIImage?
-            if let decrypted = try? ProtectedFileStorage.readEncryptedThumbnail(from: url) {
-                image = UIImage(data: decrypted)
-            } else {
-                // Legacy unencrypted JPEG cache entries.
-                image = UIImage(contentsOfFile: url.path)
-            }
-
-            return image.map(decoded)
+            guard let decrypted = try? ProtectedFileStorage.readEncryptedThumbnail(from: url),
+                  let image = UIImage(data: decrypted)
+            else { return nil }
+            return decoded(image)
         }.value
     }
 

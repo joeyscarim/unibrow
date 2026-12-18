@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -451,9 +452,10 @@ final class ThumbnailLoader {
         // and "b" marks image thumbnails made from the whole file with transparency kept.
         let version = MediaFileTypes.isImage(item.name) ? "|480b" : "|480"
         let raw = "\(namespace)|\(item.path.lowercased())|\(item.size ?? 0)\(version)"
-        return Data(raw.utf8).base64EncodedString()
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "+", with: "-")
+        // Hashed, so the cache file's name doesn't say which file it's for.
+        return SHA256.hash(data: Data(raw.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 
     private func cacheURL(for key: String) -> URL {

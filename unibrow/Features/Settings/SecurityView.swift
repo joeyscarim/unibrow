@@ -90,7 +90,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Thumbnails",
-                    detail: "Small previews are kept to save downloading them again. They're encrypted with a key that never leaves this iPhone (their file names aren't, and show which files have them), and can't be read while it's locked. Clearing the cache deletes the key too.",
+                    detail: "Small previews are kept to save downloading them again. They're encrypted with a key that never leaves this iPhone, their file names don't say which file they're for, and they can't be read while it's locked. Clearing the cache deletes the key too.",
                     systemImage: "photo.on.rectangle"
                 )
                 DocRow(
