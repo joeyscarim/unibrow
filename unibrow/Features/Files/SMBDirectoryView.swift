@@ -56,7 +56,8 @@ struct SMBDirectoryView: View {
                         onSelect: handleTap,
                         onShowInfo: { detailsItem = $0 },
                         onSendTo: { sendItem = $0 },
-                        header: showBreadcrumbs ? AnyView(breadcrumbs) : nil
+                        header: showBreadcrumbs ? AnyView(breadcrumbs) : nil,
+                        footer: otherItems.isEmpty ? nil : AnyView(galleryOtherItemsList)
                     )
                 } else {
                     browserContent
@@ -205,6 +206,55 @@ struct SMBDirectoryView: View {
     /// scroll area: there when a folder opens, scrolling away with the files.
     private var breadcrumbs: some View {
         FilesBreadcrumbBar(path: path)
+    }
+
+    /// Under the gallery: the folder's subfolders and non-photo files, as a
+    /// list, so nothing in the folder is hidden while the gallery is showing.
+    private var galleryOtherItemsList: some View {
+        let items = otherItems
+        return LazyVStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                galleryOtherItemRow(for: item)
+                if index < items.count - 1 {
+                    Divider()
+                        .padding(.leading, 68)
+                }
+            }
+        }
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 20)
+    }
+
+    @ViewBuilder
+    private func galleryOtherItemRow(for item: SMBItem) -> some View {
+        let row = HStack(spacing: 8) {
+            listRowContent(for: item)
+            if item.isDirectory {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+
+        if item.isDirectory {
+            NavigationLink(value: SMBDirectoryDestination(path: item.path, title: item.name)) {
+                row
+            }
+            .buttonStyle(.plain)
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
+        } else {
+            Button {
+                handleTap(on: item)
+            } label: {
+                row
+            }
+            .buttonStyle(.plain)
+            .itemContextMenu(for: item, showInfo: { detailsItem = $0 }, sendTo: { sendItem = $0 }, favorite: favoriteMenuAction(for: item))
+        }
     }
 
     @ViewBuilder
@@ -511,6 +561,14 @@ struct SMBDirectoryView: View {
 
     private var galleryItems: [SMBItem] {
         MediaGalleryGrid.orderedMedia(in: directoryItems, store: smbStore)
+    }
+
+    /// Everything the gallery grid doesn't show (subfolders and other files),
+    /// in the file list's order.
+    private var otherItems: [SMBItem] {
+        directoryItems.filter { item in
+            item.isDirectory || !(smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name))
+        }
     }
 
     /// Switches to the gallery and opens its first photo (or its first video if

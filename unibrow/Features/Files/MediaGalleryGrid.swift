@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A Photos-style grid of a folder's images and videos: square, center-cropped
 /// tiles edge to edge, in the same order as the file list.
-/// Pinch to switch between 3 and 5 columns.
+/// Pinch to switch between 3 and 5 columns. The folder's other files and
+/// subfolders can follow underneath as a list (`footer`).
 struct MediaGalleryGrid: View {
     @EnvironmentObject private var smbStore: SMBStore
 
@@ -12,6 +13,8 @@ struct MediaGalleryGrid: View {
     var onSendTo: ((SMBItem) -> Void)? = nil
     /// Shown above the photos, scrolling with them (the breadcrumbs).
     var header: AnyView? = nil
+    /// Shown below the photos and their count (the folder's other files).
+    var footer: AnyView? = nil
 
     @State private var columnCount = 3
 
@@ -62,6 +65,10 @@ struct MediaGalleryGrid: View {
 
             summary(for: media)
                 .padding(.vertical, 20)
+
+            if let footer {
+                footer
+            }
         }
         .animation(.snappy, value: columnCount)
         .gesture(
