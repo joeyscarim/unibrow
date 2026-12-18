@@ -9,7 +9,7 @@ The app has a short version of this page at Settings → About → Docs → Arch
 ## The basics
 
 - **SwiftUI app** for iOS 26.5, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads) is explicit, e.g. `Task.detached` in `ThumbnailRenderer`.
-- **UIKit** only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), and the swipe down that closes photos and videos (`PullDownGesture`).
+- **UIKit** only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), the emoji field for snippet folders (`EditSnippetFolderView`), and the swipe down that closes photos and videos (`PullDownGesture`).
 - **No backend.** The app talks only to the machines you add.
 - **File-system-synchronized groups:** new files under `unibrow/` are picked up by the project automatically.
 
@@ -39,12 +39,12 @@ unibrow/
 │   ├── Gallery/      Full-screen photo viewer
 │   ├── Video/        Apple's player, VLC, and the stream VLC reads
 │   ├── Terminal/     Terminal tab, session screen, key bar, snippets panel, quick actions
-│   ├── Machines/     The Machines page and machine form
-│   └── Settings/     Every Settings page, including these docs
+│   ├── Machines/     The Machines page, machine form and Get Info
+│   └── Settings/     The other Settings pages, including these docs
 ├── Machines/       Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
 ├── RemoteFiles/    RemoteFileSystem protocol, SMB, SFTP and Files app versions, AVFoundation loader
-├── SMB/            SMBStore (Files' store, whatever the protocol) and Thumbnails/
-├── SSH/            Connection pool, terminal sessions, SFTP, quick actions, snippets, known hosts
+├── SMB/            SMBStore (Files' store, whatever the protocol), Models/ (SMBItem, sort order) and Thumbnails/
+├── SSH/            Connection pool, terminal sessions, SFTP, quick actions, Get Info, Test Connection, snippets, known hosts
 ├── Shortcuts/      Run Quick Action for Shortcuts and Siri
 ├── Security/       Keychain access and encrypted file storage
 ├── Shared/         Reusable views and gestures (machine rows/tiles, tags, doc rows), themes, backups
@@ -83,7 +83,7 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 
 The connection closes 20 seconds after the last lease is released. A dead connection is retried once. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path uses the same trust prompt (`hostKeyTrustAlert`).
 
-Shortcuts and Siri are the exception: `RunQuickActionIntent` opens its own connection and closes it when the command finishes. With no screen to ask on, it refuses a key that isn't already trusted.
+Two things skip the pool. Test Connection in the machine form (`SSHConnectionTester`) connects, signs in and disconnects. Shortcuts and Siri (`RunQuickActionIntent`) open their own connection and close it when the command finishes; with no screen to ask on, they refuse a key that isn't already trusted.
 
 ### A quick action is a terminal
 

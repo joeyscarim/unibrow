@@ -15,10 +15,10 @@ The app has a plain-language version of this page at Settings → About → Docs
 
 `ThumbnailLoader`, `ThumbnailLoadLimiter`, `ThumbnailRenderer`, `ThumbnailEntry`.
 
-- **Concurrency:** 3 slots (`ThumbnailLoader.connectionCount`). Over SMB each slot gets its own extra connection, because one AMSMB2 connection has one request in flight at a time; this keeps thumbnails off the connection browsing and playback use. SFTP handles requests in parallel on one connection, so it shares it.
+- **Concurrency:** 3 slots (`ThumbnailLoader.connectionCount`). Over SMB each slot gets its own extra connection, because one AMSMB2 connection has one request in flight at a time; this keeps thumbnails off the connection browsing and playback use. A slot whose connection is still opening, or was refused, uses the main connection. SFTP handles requests in parallel on one connection, so it shares it.
 - **Priority:** on-screen tiles are served before prefetches. A cancelled waiter (tile scrolled away) leaves the queue immediately, and a download under way is dropped too. A queued prefetch is promoted when its tile scrolls into view.
-- **Prefetch:** the list prefetches 10–12 items ahead and 5–6 behind; the gallery grid warms 4 rows ahead and 2 behind.
-- **Photos:** the first 128 KB is read first; if it holds an EXIF-embedded preview JPEG (`ExifThumbnail`), that shows immediately while the full image is downsampled. Images over 50 MB are skipped.
+- **Prefetch:** the file list prefetches 10 items ahead and 5 behind, and the icon grid 12 and 6. The gallery grid warms 4 rows ahead and 2 behind. The list of other files under the gallery has no thumbnails, so it doesn't prefetch.
+- **Photos:** for JPEGs over 128 KB, the first 128 KB is read first; if it holds an EXIF preview (`ExifThumbnail`), that shows at once while the rest downloads and the full image is downsampled. Other photos are read whole. Images over 50 MB are skipped.
 - **Videos:** a frame about 1 s in. AVFoundation formats go through `RemoteAssetResourceLoader` (512 KB blocks, capped at 64 MB read per video); others go through VLC (`VLCFrameGrabber`) with 512 KB chunks and no read-ahead, sharing chunks between the parse and the grab.
 - **Caching:** thumbnails are at most 480 px on the long side, decoded off the main thread, and written to an encrypted disk cache. Memory holds up to 128 MB (`NSCache`), and each entry is pinned only while a tile shows it.
 - **Redraws:** each tile observes its own `ThumbnailEntry`, so a thumbnail arriving redraws one tile, not the folder.
@@ -28,7 +28,7 @@ The app has a plain-language version of this page at Settings → About → Docs
 `ImageGalleryView`.
 
 - Only the current photo and one either side are downloaded and kept. They load one after another, current first, then next, then previous, so the current photo doesn't share the connection. Photos outside that window are released, and their downloads cancelled.
-- While a photo downloads, its grid thumbnail shows with a spinner, and it can still be swiped past.
+- While a photo downloads, its grid thumbnail shows (if it's in memory), with a spinner after a second, and it can still be swiped past.
 - Photos are decoded off the main thread, upright, at most 4096 px on the long side (a 12MP iPhone photo at full size).
 
 ## Video playback
@@ -42,12 +42,12 @@ The app has a plain-language version of this page at Settings → About → Docs
 `FilePreviewDownload`.
 
 - Quick Look needs a real file, so the whole file is downloaded first, in 1 MB chunks written straight to disk rather than held in memory. Progress shows as it goes, and Cancel stops it.
-- A file with no known type is checked from its first 4 KB before the rest is downloaded, so one that isn't text costs one small read.
+- A file with no known type is checked from its first 4 KB before the rest is downloaded, so one that isn't text costs at most one small read (files over 20 MB aren't checked).
 - A file that would leave less than 200 MB free isn't downloaded.
 
 ## SSH
 
-- **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP, Copy To and quick actions, each on its own channel. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
+- **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP, Copy To, quick actions and Get Info, each on its own channel. Quick actions run from Shortcuts open their own short connection. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
 - **SFTP reads** (`SFTPFileSystem`) are split into 64 KB pieces with 8 in flight per read (512 KB). Up to 16 recently read files stay open so block-by-block video reads don't reopen the file.
 - **Terminal resize** is debounced by 0.12 s, so a burst of layout changes (keyboard animating) becomes one resize and one prompt redraw.
 - **Quick actions** (`QuickActionRun`) start a shell on the shared connection, so there's no second login. The command is typed once the shell has been quiet for 0.15 s, or after 2.5 s at most, so a slow shell profile delays it as it would a terminal. The fresh shell for Open in Terminal starts after the command, while its output is already showing.

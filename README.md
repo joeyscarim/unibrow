@@ -7,7 +7,7 @@
 <p align="center">
   <img src="docs/screenshot-files.png" alt="The Files tab, listing machines with their SMB and SFTP status, Files app folders and favorites" width="250">
   <img src="docs/screenshot-terminal.png" alt="An SSH session on a Mac showing disk usage in color, with the key bar and a folder of snippets below" width="250">
-  <img src="docs/screenshot-settings.png" alt="Settings, with sections for machines, files, the terminal and the theme" width="250">
+  <img src="docs/screenshot-settings.png" alt="Settings, with sections for machines, files, the terminal and general settings" width="250">
 </p>
 
 ## Setup
@@ -22,9 +22,9 @@
 - **Files** · [See it in action](docs/screenshots/files.md)
   - **Browse**: SMB shares, SFTP folders and Files app folders.
   - **Favorites**: save folders and jump back to them.
-  - **Gallery**: full screen, with pinch to zoom and swiping between photos.
+  - **Gallery**: a grid of a folder's photos and videos, with its other files below. Photos open full screen, with pinch to zoom and swiping.
   - **File viewer**: videos, photos, PDFs, text, documents and audio.
-  - **Copy To**: copy files and folders to any machine with SSH.
+  - **Copy To**: copy files to any machine with SSH, and folders when the machine they're on has SSH too.
 - **Terminal** · [See it in action](docs/screenshots/terminal.md)
   - **SSH sessions**: sized to your screen, with a key bar.
   - **Snippets**: saved commands, organized in folders.
@@ -38,7 +38,7 @@
 
 ## Privacy and security
 
-- **Local only**: files move only between your phone and your machines.
+- **Local only**: files move only between your phone and your machines, unless you turn on AirPlay.
 - **No tracking**: no backend, no analytics and no third-party relay.
 - **Passwords**: kept in the Keychain.
 - **Encrypted cache**: thumbnails are encrypted on the phone.
@@ -63,4 +63,4 @@ make debug
 
 [MIT](LICENSE), except the Unibrow name, the Cyclops character and the app icons, which are not covered by it.
 
-Unibrow uses [AMSMB2](https://github.com/amosavian/AMSMB2) and [libsmb2](https://github.com/sahlberg/libsmb2) under the GNU LGPL v2.1, linked as a dynamic framework. If you distribute a build, you must comply with the LGPL for those components, including making their source available. See [LICENSE](LICENSE) for details.
+Unibrow uses [AMSMB2](https://github.com/amosavian/AMSMB2), [libsmb2](https://github.com/sahlberg/libsmb2) and [VLCKit](https://code.videolan.org/videolan/VLCKit) under the GNU LGPL v2.1, linked as dynamic frameworks. If you distribute a build, you must comply with the LGPL for those components, including making their source available. See [LICENSE](LICENSE) for details.

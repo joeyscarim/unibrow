@@ -22,7 +22,7 @@ The app has a plain-language version of this page at Settings → About → Docs
 
 - File listings, thumbnails, images, and videos are fetched over **SMB2/3** using [AMSMB2](https://github.com/amosavian/AMSMB2) (libsmb2).
 - The app talks **only** to servers you configure. No other network endpoints are used for file access.
-- **AirPlay** is the one exception, and it's off unless you turn it on in Settings → Files → Video Player. With it on, Apple's player can send the video you're watching to the TV or receiver you pick. iOS handles that connection.
+- **AirPlay** is an exception, and it's off unless you turn it on in Settings → Files → Video Player. With it on, Apple's player can send the video you're watching to the TV or receiver you pick. iOS handles that connection.
 
 ### SSH and SFTP
 
@@ -49,7 +49,7 @@ The status dots in Files, Terminal and Settings → Machines show whether each s
 
 ### Optional SMB3 encryption
 
-Each saved connection has a **Use SMB3 Encryption** toggle.
+Each machine with file sharing has an **SMB3 Encryption** switch, which covers all its shares.
 
 When enabled, the app calls `connectShare(encrypted: true)`, which requests **SMB3 sealing** (payload encryption on the wire). If the server does not support it, the connection fails rather than silently falling back to unencrypted SMB3 data transfer.
 
@@ -75,6 +75,8 @@ When the machine a file is on has SSH, Copy To runs the copy **on that machine**
 
 Machine passwords (file sharing and SSH) are stored in the iOS **Keychain** under service ID **`com.joeyscarim.unibrow`**, not in plaintext in app preferences.
 
+One caveat: very early builds kept SMB passwords inline in the app's settings (`saved_connections`). Migration copies them to the Keychain but leaves that old entry in place, so on a device that ran those builds the old password is still there.
+
 - Keyed by machine and service: `machine|<id>|smb` and `machine|<id>|ssh`
 - Saved when you save a machine with a new or changed password
 - Loaded when connecting
@@ -96,15 +98,17 @@ Before machines were introduced, passwords were keyed by `host|share|username` (
 
 Thumbnails are downsampled to **480px** max and cached on disk to avoid downloading them again.
 
-Video thumbnails are made by reading only the byte ranges AVFoundation needs, in memory. No video data is written to disk for them.
+Video thumbnails are made by reading only the byte ranges AVFoundation (or VLC, for WebM, MKV and the like) needs, in memory. No video data is written to disk for them.
 
 ### Encryption at rest
 
 Disk cache files are **not plain JPEGs**. Each cached thumbnail is:
 
-1. Downsampled to a small JPEG in memory
+1. Downsampled to a small JPEG (PNG if it has transparency) in memory
 2. Encrypted with **AES-256-GCM** (CryptoKit)
-3. Written as an opaque `.thumb` file under `Library/Caches/SMBThumbnailCache/`
+3. Written as a `.thumb` file under `Library/Caches/SMBThumbnailCache/`
+
+The contents are encrypted, but the file name is the cache key below in base64, which is an encoding, not encryption. Anyone who can read the app's files can see which files on which place have thumbnails.
 
 ### The encryption key
 
@@ -124,7 +128,7 @@ The key is:
 
 ### Cache file identity
 
-Each cached thumbnail is keyed by **saved connection ID**, file path, and file size. Two different servers with the same path will not share a cache entry.
+Each cached thumbnail is keyed by the **place** it's in (a share, a machine's SFTP, or a Files app folder), its path, and its size. Two different servers with the same path will not share a cache entry.
 
 ### File protection
 
@@ -261,7 +265,10 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrow/Machines/FilesAppFolders.swift` | Bookmarks to Files app folders |
 | `unibrow/Shortcuts/RunQuickActionIntent.swift` | Run Quick Action for Shortcuts and Siri |
 | `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
-| `unibrow/SMB/SavedConnection.swift` | Per-connection `useEncryption` preference |
+| `unibrow/Machines/Machine.swift` | Per-machine `useEncryption` setting (`SMBService`) |
+| `unibrow/Machines/MachinesStore.swift` | Password account names, deleting passwords, migration |
+| `unibrow/Machines/PasswordStore.swift` | Reading and saving machine passwords |
+| `unibrow/Shared/AppBackup.swift` | What backup files hold (no passwords) |
 
 ---
 

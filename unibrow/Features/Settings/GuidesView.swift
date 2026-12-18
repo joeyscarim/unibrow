@@ -114,13 +114,13 @@ private struct SMBOrSFTPGuide: View {
     var body: some View {
         GuidePage(.smbOrSFTP) {
             Section {
-                Text("Files can reach a machine two ways. Both can browse, show thumbnails, play videos and use Copy To, and a machine can use both at once.")
+                Text("Files can reach a machine two ways. Both can browse, show thumbnails and play videos, and a machine can use both at once. Copy To sends files from either, but only to machines with SSH.")
             }
 
             Section("File Sharing (SMB)") {
                 DocRow(
                     title: "What It Is",
-                    detail: "The file sharing built into Macs, Windows and most NASes. You choose which folders to share, and each one becomes a place in Files.",
+                    detail: "The file sharing built into Macs, Windows and most NASes. You choose which folders to share, and each one becomes a folder in Files.",
                     systemImage: "externaldrive.connected.to.line.below"
                 )
                 DocRow(
@@ -188,7 +188,7 @@ private struct MacFileSharingGuide: View {
 
             Section {
                 GuideStep(1, "In **Settings → Machines**, add a machine with the Mac's hostname as its address.")
-                GuideStep(2, "Turn on **File Sharing**. The username is your Mac account's short name, and the password is the one you log in to the Mac with.")
+                GuideStep(2, "Tap **File Sharing (SMB)** and turn it on. The username is your Mac account's short name, and the password is the one you log in to the Mac with.")
                 GuideStep(3, "Under **Shares**, add each folder by the name it has in Shared Folders, like “Movies”.")
                 GuideStep(4, "Turn on **SMB3 Encryption**, then tap **Test Connection**.")
             } header: {
@@ -511,7 +511,7 @@ private struct TroubleshootingGuide: View {
                 )
                 DocRow(
                     title: "The Machine's Key Changed",
-                    detail: "Expected after reinstalling the machine's system. Otherwise, don't connect. To trust the new key, forget the old one in Settings → Terminal → Known Hosts.",
+                    detail: "Expected after reinstalling the machine's system. Otherwise, don't connect. If you expected it, compare the fingerprint and tap Trust New Key.",
                     systemImage: "key"
                 )
             } header: {
@@ -618,7 +618,7 @@ private struct ShortcutsGuide: View {
                 )
                 DocRow(
                     title: "Output",
-                    detail: "The whole output goes to the shortcut, up to 200,000 characters, with color codes taken out. Siri and the dialog show only the end of it.",
+                    detail: "What the command prints goes to the shortcut, with color codes taken out. Past 200,000 characters, only the last 200,000 are kept. Siri and the dialog show only the end.",
                     systemImage: "text.alignleft"
                 )
             } header: {

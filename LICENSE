@@ -41,12 +41,19 @@ This project depends on AMSMB2 (https://github.com/amosavian/AMSMB2), which
 wraps libsmb2. Per the AMSMB2 project, the combined dependency is licensed
 under the GNU Lesser General Public License v2.1 (LGPL-2.1).
 
-Unibrow links AMSMB2 as a dynamic framework (embedded in the app bundle), which
-satisfies LGPL distribution requirements for iOS apps.
+It also depends on VLCKit (https://code.videolan.org/videolan/VLCKit), used
+for video playback, which is licensed under the LGPL-2.1.
+
+Unibrow links AMSMB2 and VLCKit as dynamic frameworks (embedded in the app
+bundle), which satisfies LGPL distribution requirements for iOS apps.
 
 AMSMB2 / libsmb2 source and license:
   https://github.com/amosavian/AMSMB2/blob/master/LICENSE
 
-When distributing binaries, you must comply with LGPL-2.1 for AMSMB2/libsmb2
-(including making corresponding source available for those components). The MIT
-license above applies only to Unibrow's own source code, not to AMSMB2 or libsmb2.
+VLCKit source and license:
+  https://code.videolan.org/videolan/VLCKit
+
+When distributing binaries, you must comply with LGPL-2.1 for AMSMB2/libsmb2 and
+VLCKit (including making corresponding source available for those components).
+The MIT license above applies only to Unibrow's own source code, not to AMSMB2,
+libsmb2 or VLCKit.

@@ -420,8 +420,8 @@ struct MachineFormView: View {
                 Text("Shares")
             } footer: {
                 Text(sshEnabled
-                     ? "Each share is a place in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else. Path is where the folder is on the machine's own disk, like /Volumes/Media, so Copy To can send files straight between machines. Leave it on Automatic and the app asks the machine over SSH the first time you copy, then remembers it."
-                     : "Each share is a place in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else.")
+                     ? "Each share is a folder in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else. Path is where the folder is on the machine's own disk, like /Volumes/Media, so Copy To can send files straight between machines. Leave it on Automatic and the app asks the machine over SSH the first time you copy, then remembers it."
+                     : "Each share is a folder in Files. Share Name is the name the machine shares the folder under, like “Media”. Show As is what Files calls it, if you'd like something else.")
             }
         }
     }

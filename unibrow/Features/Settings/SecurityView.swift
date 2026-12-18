@@ -8,7 +8,7 @@ struct SecurityView: View {
             Section {
                 DocRow(
                     title: "Straight to Your Machines",
-                    detail: "Files and terminals go directly between this iPhone and the machines you add. There are no Unibrow servers, accounts, analytics or tracking. The one exception is AirPlay, which is off unless you turn it on: videos can then play on a TV you pick.",
+                    detail: "Files and terminals go directly between this iPhone and the machines you add. There are no Unibrow servers, accounts, analytics or tracking. AirPlay is an exception, and it's off unless you turn it on: videos can then play on a TV you pick.",
                     systemImage: "lock.shield"
                 )
             }
@@ -21,7 +21,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "File Sharing (SMB)",
-                    detail: "Encrypted when Use SMB3 Encryption is on for the machine. If the machine can't do it, the connection fails rather than quietly going unencrypted. With it off, someone on the same network could see what's sent.",
+                    detail: "Encrypted when SMB3 Encryption is on for the machine. If the machine can't do it, the connection fails rather than quietly going unencrypted. With it off, someone on the same network could see what's sent.",
                     systemImage: "externaldrive.connected.to.line.below"
                 )
                 DocRow(
@@ -66,7 +66,7 @@ struct SecurityView: View {
                     systemImage: "key"
                 )
                 DocRow(
-                    title: "Never in Backups",
+                    title: "Not in Unibrow Backups",
                     detail: "Backups hold your machines, snippets, favorites and settings, but no passwords or trusted server keys. After restoring, you enter passwords again.",
                     systemImage: "externaldrive.badge.timemachine"
                 )
@@ -80,7 +80,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Videos and Photos",
-                    detail: "Read straight from the machine into memory as you watch or look. Nothing is saved to storage, and nothing is left once you close them.",
+                    detail: "Videos, and JPEG, PNG, GIF and WebP photos, are read straight from the machine into memory as you watch or look. Nothing is saved to storage. Other photo formats, like HEIC, open in Quick Look (below).",
                     systemImage: "play.rectangle"
                 )
                 DocRow(
@@ -90,7 +90,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Thumbnails",
-                    detail: "Small previews are kept to save downloading them again. They're encrypted with a key that never leaves this iPhone, and can't be read while it's locked. Clearing the cache deletes the key too.",
+                    detail: "Small previews are kept to save downloading them again. They're encrypted with a key that never leaves this iPhone (their file names aren't, and show which files have them), and can't be read while it's locked. Clearing the cache deletes the key too.",
                     systemImage: "photo.on.rectangle"
                 )
                 DocRow(

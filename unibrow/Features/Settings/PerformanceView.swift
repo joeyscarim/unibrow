@@ -8,7 +8,7 @@ struct PerformanceView: View {
             Section {
                 DocRow(
                     title: "Only What's Needed",
-                    detail: "Unibrow reads straight from your machines and asks for as little as it can: the start of a photo for its preview, one frame of a video for its thumbnail, the next few seconds of a video you're watching.",
+                    detail: "Unibrow reads straight from your machines and asks for as little as it can: one frame of a video for its thumbnail, the next few seconds of a video you're watching.",
                     systemImage: "gauge.with.dots.needle.67percent"
                 )
             }
@@ -34,12 +34,12 @@ struct PerformanceView: View {
                 )
                 DocRow(
                     title: "Out of the Way",
-                    detail: "Up to 3 thumbnails are made at once. Over SMB they use their own connections, so they don't slow down browsing or a video you start.",
+                    detail: "Up to 3 thumbnails are made at once. Over SMB they usually use their own connections, so they don't slow down browsing or a video you start.",
                     systemImage: "arrow.triangle.branch"
                 )
                 DocRow(
                     title: "Instant Photo Previews",
-                    detail: "Most cameras tuck a small preview into the start of each photo. Unibrow shows that first, from the first 128 KB of the file, while the full thumbnail is made.",
+                    detail: "Most cameras tuck a small preview into the start of each JPEG. Unibrow shows that first, from the first 128 KB of the file, while the full thumbnail is made.",
                     systemImage: "photo"
                 )
                 DocRow(
@@ -81,7 +81,7 @@ struct PerformanceView: View {
             Section("SSH") {
                 DocRow(
                     title: "One Login per Machine",
-                    detail: "Terminal, Files over SFTP, Copy To and quick actions share one connection to each machine. It stays open for 20 seconds after you're done, so going back and opening it again doesn't sign in again.",
+                    detail: "Terminal, Files over SFTP, Copy To, quick actions and Get Info share one connection to each machine. It stays open for 20 seconds after you're done, so going back and opening it again doesn't sign in again.",
                     systemImage: "apple.terminal"
                 )
                 DocRow(
@@ -91,7 +91,7 @@ struct PerformanceView: View {
                 )
                 DocRow(
                     title: "Quick Actions Skip the Login",
-                    detail: "A quick action uses the machine's open connection when there is one. It waits for your shell to be ready before running, so a slow shell profile slows it down like it would a terminal.",
+                    detail: "A quick action uses the machine's open connection when there is one. Run from Shortcuts, it opens a short one of its own. It waits for your shell to be ready before running, so a slow shell profile slows it down like it would a terminal.",
                     systemImage: "bolt"
                 )
                 DocRow(

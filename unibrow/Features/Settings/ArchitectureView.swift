@@ -8,12 +8,12 @@ struct ArchitectureView: View {
             Section {
                 DocRow(
                     title: "A SwiftUI App",
-                    detail: "Screens are SwiftUI, with UIKit only where SwiftUI falls short: the terminal, the keyboard area under it, zooming photos, VLC and Quick Look. There's no server of its own; the app talks straight to your machines.",
+                    detail: "Screens are SwiftUI, with UIKit only where SwiftUI falls short: the terminal, the keyboard area under it, zooming photos, the swipe down that closes photos and videos, VLC and Quick Look. There's no server of its own; the app talks straight to your machines.",
                     systemImage: "swift"
                 )
                 DocRow(
                     title: "Shared Stores",
-                    detail: "Seven objects made at launch are shared with every screen: the machines, the snippets, the favorites, the folders from the Files app, the open place in Files, the SSH connections, and which services are online.",
+                    detail: "Seven objects made at launch are shared with every screen: the machines, the snippets, the favorites, the folders from the Files app, the folder open in Files, the SSH connections, and which services are online.",
                     systemImage: "shippingbox"
                 )
             }
@@ -26,7 +26,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "Features",
-                    detail: "One folder per part of the app: Files (with Quick Look and Copy To), Gallery, Video, Terminal, the machine form, and Settings.",
+                    detail: "One folder per part of the app: Files (with Quick Look and Copy To), Gallery, Video, Terminal, the Machines page and machine form, and Settings.",
                     systemImage: "square.grid.2x2"
                 )
                 DocRow(
@@ -41,12 +41,12 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "SMB",
-                    detail: "The store behind Files (whichever protocol a place uses) and the thumbnail pipeline.",
+                    detail: "The store behind Files (whichever protocol a folder uses) and the thumbnail pipeline.",
                     systemImage: "photo.on.rectangle"
                 )
                 DocRow(
                     title: "SSH",
-                    detail: "The shared connections, terminal sessions, SFTP, quick actions, snippets and known hosts.",
+                    detail: "The shared connections, terminal sessions, SFTP, quick actions, Get Info, Test Connection, snippets and known hosts.",
                     systemImage: "apple.terminal"
                 )
                 DocRow(
@@ -79,7 +79,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "One SSH Connection per Machine",
-                    detail: "The terminal, SFTP, Copy To and quick actions each open their own channel on one shared connection, so a machine is signed in to once. Shortcuts and Siri use a connection of their own.",
+                    detail: "The terminal, SFTP, Copy To, quick actions and Get Info each open their own channel on one shared connection, so a machine is signed in to once. Test Connection, Shortcuts and Siri use a connection of their own.",
                     systemImage: "point.3.connected.trianglepath.dotted"
                 )
                 DocRow(
