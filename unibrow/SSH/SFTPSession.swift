@@ -25,6 +25,11 @@ final class SFTPSession: ObservableObject {
     private let purpose: SSHConnectionPool.Purpose
 
     private var lease: SSHLease?
+
+    /// The address it's connected at, once connected.
+    var host: String? {
+        lease?.host
+    }
     private(set) var sftp: SFTPClient?
     /// The same connection for browsing, shared with the Files code.
     private(set) var fileSystem: SFTPFileSystem?

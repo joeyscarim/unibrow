@@ -24,6 +24,11 @@ struct PerformanceView: View {
                     detail: "Every machine is checked at the same time, and a check gives up after 3 seconds. The last answer stays up while checking again, so rows don't flicker.",
                     systemImage: "dot.radiowaves.left.and.right"
                 )
+                DocRow(
+                    title: "No Wait for the Right Address",
+                    detail: "A machine's addresses are all tried at once, and the one that answers is remembered until the iPhone changes networks. The status check usually finds it first, so opening the machine connects straight away.",
+                    systemImage: "arrow.triangle.branch"
+                )
             }
 
             Section("Thumbnails") {

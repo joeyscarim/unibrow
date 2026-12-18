@@ -16,7 +16,7 @@ struct SecurityView: View {
             Section("Connections") {
                 DocRow(
                     title: "SSH and SFTP",
-                    detail: "Always encrypted. The first time you connect to a machine, you're shown its key to trust; if that key ever changes, you're warned before anything is sent. Settings → Terminal → Known Hosts lists the keys you've trusted.",
+                    detail: "Always encrypted. The first time you connect to a machine, you're shown its key to trust; if that key ever changes, you're warned before anything is sent. A machine with several addresses shows the same key at each, so you're only asked once. Settings → Terminal → Known Hosts lists the keys you've trusted.",
                     systemImage: "apple.terminal"
                 )
                 DocRow(
@@ -26,7 +26,7 @@ struct SecurityView: View {
                 )
                 DocRow(
                     title: "Status Checks",
-                    detail: "The green and red dots next to each machine come from briefly opening a connection to each service's port. It doesn't sign in.",
+                    detail: "The green and red dots next to each machine come from briefly opening a connection to each service's port, at each of its addresses. It doesn't sign in.",
                     systemImage: "dot.radiowaves.left.and.right"
                 )
                 DocRow(

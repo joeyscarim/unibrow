@@ -14,6 +14,7 @@
 
 - **Machines**
   - **Connect once**: name, address and icon.
+  - **Home and away**: several addresses per machine, like a home one and a Tailscale one, using whichever answers.
   - **Services**: SMB and SSH logins on the same machine.
   - **Status**: a live status dot for each service.
 

@@ -47,6 +47,7 @@ The app has a plain-language version of this page at Settings → About → Docs
 
 ## SSH
 
+- **Picking an address** (`ReachableAddress`): a machine with several addresses has them all tried at once (3 s timeout), and the first in its list that answers is used. The answer is remembered until the network changes, and the status check finds it before you open the machine, so connecting usually doesn't wait. One address skips the check.
 - **One connection per machine** (`SSHConnectionPool`) shared by terminal shells, SFTP, Copy To, quick actions and Get Info, each on its own channel. Quick actions run from Shortcuts open their own short connection. It closes 20 seconds after the last lease is released. A connection found dead (common after a network change) is retried once on a fresh connection. Connect timeout is 15 s.
 - **SFTP reads** (`SFTPFileSystem`) are split into 64 KB pieces with 8 in flight per read (512 KB). Up to 16 recently read files stay open so block-by-block video reads don't reopen the file.
 - **Terminal resize** is debounced by 0.12 s, so a burst of layout changes (keyboard animating) becomes one resize and one prompt redraw.

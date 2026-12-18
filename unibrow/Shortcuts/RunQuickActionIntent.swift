@@ -215,9 +215,15 @@ enum QuickActionIntentRunner {
             // No one can check a fingerprint from here: refuse new or changed keys.
             lease = try await pool.acquire(connection, password: password, purpose: .quickAction) { _ in false }
         } catch is SSHHostKeyRejectedError {
-            let message = SSHKnownHostsStore.knownKey(host: connection.host, port: connection.port) == nil
-                ? "Unibrow hasn't connected to \(connection.name) yet. Open it in Unibrow once to check and trust its host key."
-                : "\(connection.name)'s host key has changed, which can mean someone is intercepting the connection. Open it in Unibrow to check it."
+            let hosts = connection.candidateHosts
+            let knownCount = hosts.filter { SSHKnownHostsStore.knownKey(host: $0, port: connection.port) != nil }.count
+            let message = if knownCount == 0 {
+                "Unibrow hasn't connected to \(connection.name) yet. Open it in Unibrow once to check and trust its host key."
+            } else if knownCount < hosts.count {
+                "\(connection.name)'s host key is new at the address it answered on, or has changed. Open it in Unibrow to check it."
+            } else {
+                "\(connection.name)'s host key has changed, which can mean someone is intercepting the connection. Open it in Unibrow to check it."
+            }
             throw QuickActionIntentError(message)
         } catch {
             throw QuickActionIntentError(SSHSession.describe(error))

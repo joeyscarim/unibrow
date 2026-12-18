@@ -12,8 +12,9 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
     var icon: ConnectionIcon?
     /// Local/Remote tag. nil means work it out from the address.
     var location: ConnectionLocationSetting?
-    /// Hostnames or IP addresses, in the order to try. Only the first is used
-    /// for now; trying several (home and Tailscale) comes later.
+    /// Hostnames or IP addresses, in the order to try: say a home address,
+    /// then a Tailscale one. Connecting uses the first that answers (see
+    /// `ReachableAddress`).
     var addresses: [String]
     var smb: SMBService?
     var ssh: SSHService?
@@ -42,7 +43,7 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         self.showSharesInFiles = showSharesInFiles
     }
 
-    /// The address used to connect.
+    /// The first address: the one shown when it isn't known which answers.
     var host: String {
         addresses.first ?? ""
     }
@@ -90,7 +91,14 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
 
     /// e.g. `nas.local` or `joey@macbook.local:2222`, for list rows.
     var displayAddress: String {
-        sshConnection?.displayAddress ?? host
+        displayAddress(at: host)
+    }
+
+    /// The same at one of its addresses: the one it answers at, say.
+    func displayAddress(at address: String) -> String {
+        guard var connection = sshConnection else { return address }
+        connection.host = address
+        return connection.displayAddress
     }
 
     /// This machine's SSH login in the shape the terminal and SFTP code use.
@@ -104,7 +112,8 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
             port: ssh.port,
             username: ssh.username,
             icon: icon,
-            location: location
+            location: location,
+            addresses: addresses
         )
     }
 
@@ -121,7 +130,8 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
             password: "",
             useEncryption: smb.useEncryption,
             icon: icon,
-            location: location
+            location: location,
+            addresses: addresses
         )
     }
 

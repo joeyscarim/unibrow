@@ -114,15 +114,19 @@ enum MachineSheet: Identifiable {
 private struct MachineRow: View {
     let machine: Machine
     @EnvironmentObject private var sshPool: SSHConnectionPool
+    @EnvironmentObject private var status: MachineStatusStore
 
     var body: some View {
+        // With several addresses, the one it answers at, and how many more.
+        let host = status.address(of: machine)
+        let others = ReachableAddress.clean(machine.addresses).count - 1
         MachineRowLabel(
             icon: machine.displayIcon,
             name: machine.name,
-            address: machine.host,
+            address: others > 0 ? "\(host) + \(others) more" : host,
             detail: openIn
         ) {
-            ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            ConnectionLocationBadge(host: host, setting: machine.locationSetting)
             services(smbTitle: shareSummary)
         }
     }

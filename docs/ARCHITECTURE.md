@@ -59,6 +59,19 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 
 `Machine` (`Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Files shows machines with places (`machine.places`: each share, plus SFTP), and Terminal shows machines with SSH. Settings → Machines lists them all. `MachineMigration` turned the old separate Files and Terminal connections into machines.
 
+### Whichever address answers
+
+A machine has a list of `addresses`, in the order to try: a home address, then a Tailscale one, say. `machine.host` is the first. `SavedSSHConnection` and `SavedConnection` carry the whole list (`candidateHosts`), and every connect path asks `ReachableAddress` (`Machines/ReachableAddress.swift`) which to use:
+
+- It opens a TCP connection to every address at once (`PortProbe`) and picks the first in the list that answers, waiting on an earlier address until it answers or gives up.
+- The answer is remembered per address list and port until `NWPathMonitor` reports a network change. `MachineStatusStore` checks through it too, so the status dots usually leave the answer ready and connecting doesn't wait.
+- A failed connect forgets the answer, so the next try checks again.
+- A machine with one address skips all of it.
+
+The SSH pool, SMB (`SMBStore.connect(using:)`), Shortcuts (through its own pool) and the machine form's Test Connection (which tries every address and reports each) all go through it. Direct transfers can't, since the source machine may see the network differently: its check script tries each address in order and reports the one that signed in (`host=`).
+
+Host keys stay per address, but `TOFUHostKeyValidator` takes the machine's other addresses: a first connection to a new address that shows a key already trusted at another of them is trusted without asking.
+
 ### One way to read files
 
 `RemoteFileSystem` (`RemoteFiles/RemoteFileSystem.swift`) is what Files needs from a server: list a folder, read a byte range, and a few file operations. `SMBFileSystem` (AMSMB2) and `SFTPFileSystem` (Citadel) implement it, and so does `LocalFileSystem` for folders picked from the Files app (`FilesAppFoldersStore` keeps a bookmark to each; Files lists them under "Files App"). Everything built on it works for all three:
@@ -73,7 +86,7 @@ Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP pl
 
 ### One SSH connection per machine
 
-`SSHConnectionPool` hands out `SSHLease`s on one connection per machine. Each user opens its own channel on it:
+`SSHConnectionPool` hands out `SSHLease`s on one connection per machine, at whichever of its addresses answers. Each user opens its own channel on it:
 
 - terminal shells (`SSHSession`)
 - SFTP (`SFTPSession`)

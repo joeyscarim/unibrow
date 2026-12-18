@@ -334,15 +334,17 @@ struct TerminalConnectionsView: View {
 
     @ViewBuilder
     private func machineLabel(_ machine: Machine, connection: SavedSSHConnection) -> some View {
+        // With several addresses, the one it answers at.
+        let host = machineStatus.address(of: machine)
         switch layout {
         case .list:
-            MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: connection.displayAddress) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: machine.displayAddress(at: host)) {
+                ConnectionLocationBadge(host: host, setting: machine.locationSetting)
                 MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
             }
         case .tiles:
-            MachineTileLabel(icon: machine.displayIcon, name: machine.name, address: connection.displayAddress) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+            MachineTileLabel(icon: machine.displayIcon, name: machine.name, address: machine.displayAddress(at: host)) {
+                ConnectionLocationBadge(host: host, setting: machine.locationSetting)
             } labels: {
                 MachineServiceStatus(machine: machine, service: .ssh, title: "SSH")
             }

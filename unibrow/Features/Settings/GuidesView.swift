@@ -423,28 +423,33 @@ private struct AwayFromHomeGuide: View {
             Section {
                 GuideStep(1, "Install Tailscale on the machine and on this iPhone, and sign in to the same account on both.")
                 GuideStep(2, "In the Tailscale app, find the machine's name, like *your-mac*, or its address starting with 100.")
-                GuideStep(3, "Use that as the machine's address in Unibrow. It works at home too, so one address covers both.")
+                GuideStep(3, "In **Settings → Machines**, open the machine and tap **Add Address**. Enter the Tailscale name or address under its home one.")
             } header: {
                 Text("With Tailscale")
             } footer: {
-                Text("Tailscale runs as a VPN on the iPhone, so it needs to be connected in the Tailscale app. Your own VPN, like WireGuard on your router, works the same way.")
+                Text("Unibrow tries every address at once and uses the first in the list that answers: the home one on your Wi-Fi, Tailscale everywhere else. Tailscale runs as a VPN on the iPhone, so it needs to be connected in the Tailscale app. Your own VPN, like WireGuard on your router, works the same way.")
             }
 
             Section {
                 DocRow(
                     title: "Local or Remote",
-                    detail: "The tag on each machine is worked out from its address. If it's wrong, change it under Network in the machine's settings.",
+                    detail: "The tag on each machine is worked out from the address it answers at. If it's wrong, change it under Network in the machine's settings.",
                     systemImage: "tag"
+                )
+                DocRow(
+                    title: "One Address Is Fine Too",
+                    detail: "Tailscale addresses work at home as well, so a machine can have just its Tailscale address. A home address first is often faster on your own Wi-Fi.",
+                    systemImage: "point.3.connected.trianglepath.dotted"
+                )
+                DocRow(
+                    title: "Host Keys",
+                    detail: "When a new address shows the same SSH host key you already trusted at another of the machine's addresses, it's the same machine, so you aren't asked again.",
+                    systemImage: "key"
                 )
                 DocRow(
                     title: "Don't Open File Sharing",
                     detail: "Never forward SMB's port 445 on your router: file sharing isn't safe on the open internet. A private network keeps it off the internet entirely.",
                     systemImage: "exclamationmark.triangle"
-                )
-                DocRow(
-                    title: "Coming Later",
-                    detail: "A home address and a Tailscale address on one machine, using whichever one answers. It's on the Roadmap.",
-                    systemImage: "map"
                 )
             } header: {
                 Text("Good to Know")
@@ -464,7 +469,7 @@ private struct TroubleshootingGuide: View {
                 )
                 DocRow(
                     title: "A Red Dot",
-                    detail: "The machine didn't answer on that service's port. It may be asleep, turned off, or on a network this iPhone isn't on.",
+                    detail: "The machine didn't answer on that service's port, at any of its addresses. It may be asleep, turned off, or on a network this iPhone isn't on.",
                     systemImage: "exclamationmark.circle"
                 )
                 DocRow(

@@ -123,7 +123,7 @@ struct SSHSessionView: View {
         case .idle, .connecting:
             ProgressView()
                 .tint(theme.terminalForeground)
-                .accessibilityLabel("Connecting to \(session.connection.displayAddress)")
+                .accessibilityLabel("Connecting to \(session.connection.connectingLabel)")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.terminalBackground)
 
@@ -137,7 +137,7 @@ struct SSHSessionView: View {
                     systemImage: message == nil ? "bolt.horizontal.circle" : "exclamationmark.triangle"
                 )
             } description: {
-                ErrorMessageText(message ?? "The session to \(session.connection.displayAddress) has ended.")
+                ErrorMessageText(message ?? "The session to \(session.connection.connectingLabel) has ended.")
             } actions: {
                 Button("Reconnect") {
                     session.connect()

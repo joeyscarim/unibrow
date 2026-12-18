@@ -465,17 +465,18 @@ private struct FolderLinkLabel<Icon: View>: View {
 private struct FilesMachineRow: View {
     let machine: Machine
     let layout: MachineListLayout
+    @EnvironmentObject private var status: MachineStatusStore
 
     var body: some View {
         switch layout {
         case .list:
             MachineRowLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                ConnectionLocationBadge(host: host, setting: machine.locationSetting)
                 services
             }
         case .tiles:
             MachineTileLabel(icon: machine.displayIcon, name: machine.name, address: subtitle) {
-                ConnectionLocationBadge(host: machine.host, setting: machine.locationSetting)
+                ConnectionLocationBadge(host: host, setting: machine.locationSetting)
             } labels: {
                 services
             }
@@ -504,15 +505,20 @@ private struct FilesMachineRow: View {
         machine.places.filter { if case .share = $0 { true } else { false } }.count
     }
 
+    /// With several addresses, the one it answers at.
+    private var host: String {
+        status.address(of: machine)
+    }
+
     private var subtitle: String {
         let places = machine.places
         if places.count == 1, let place = places.first {
             switch place {
-            case .share(let share): return "\(machine.host)/\(share.name)"
-            case .sftp: return machine.displayAddress
+            case .share(let share): return "\(host)/\(share.name)"
+            case .sftp: return machine.displayAddress(at: host)
             }
         }
-        return machine.host
+        return host
     }
 }
 

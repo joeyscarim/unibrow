@@ -29,6 +29,7 @@ The app has a plain-language version of this page at Settings → About → Docs
 The terminal, SFTP browsing in Files, and Copy To use SSH via [Citadel](https://github.com/orlandos-nl/Citadel). SSH is always encrypted.
 
 - **Host keys** are trusted on first use: the first connection to a `host:port` shows the server's key fingerprint to accept. Accepted keys are kept in UserDefaults (`ssh_known_hosts`; they're public). A changed key shows a warning, and the app connects only if you choose **Trust New Key**. Settings → Terminal → Known Hosts lists each trusted key with its fingerprint and the command to check it on the machine, and can forget one or all of them.
+- **Several addresses.** Keys are still kept per address. The first connection to a machine's new address is trusted without asking only if the server proves it holds a key you already trusted at another of that machine's addresses, which means it's the same machine. A new address showing any other key asks as usual, and a key that changed at an address always warns.
 - **One connection per machine** is shared by Terminal, Files, Copy To and quick actions, and closes 20 seconds after the last one stops using it.
 - **What machines can't do to the phone.** A program in the terminal can't read or change the iPhone's clipboard (OSC 52 requests are ignored), and tapping a link in its output does nothing.
 - **Get Info** on a machine with SSH runs a short script there to read its system details (OS, model, CPU, memory, uptime, disks). It changes nothing on the machine, and the details aren't saved on the phone.
@@ -45,7 +46,7 @@ Quick actions run from Shortcuts and Siri work differently; see [Shortcuts and S
 
 ### Status checks
 
-The status dots in Files, Terminal and Settings → Machines show whether each service is up by opening a TCP connection to its port (445 for SMB, the SSH port for SSH) and closing it. It doesn't sign in or send anything.
+The status dots in Files, Terminal and Settings → Machines show whether each service is up by opening a TCP connection to its port (445 for SMB, the SSH port for SSH) and closing it. A machine with several addresses is checked at each of them, and connecting uses the first in its list that answers. It doesn't sign in or send anything.
 
 ### Optional SMB3 encryption
 
@@ -63,7 +64,7 @@ When the machine a file is on has SSH, Copy To runs the copy **on that machine**
 
 - **Keys.** If the source machine can't already sign in to the destination, Copy To offers to set it up. Only when you tap **Set Up and Copy Directly**, it creates a key on the source machine at `~/.ssh/unibrow_transfers_ed25519` (no passphrase, so it can run unattended) and adds its public half to `~/.ssh/authorized_keys` on the destination, with the comment `unibrow transfers from <machine>`. The private key never leaves the source machine and is never on the phone. To undo it, delete that line from `authorized_keys` (and the key files on the source).
 - **What the key allows.** It's a normal SSH key for your user on the destination, not restricted to file copies, so anyone with access to your user on the source machine can also sign in to the destination. Only set it up between machines you trust equally.
-- **Host keys.** The first time the source machine connects to a destination, it accepts and remembers the destination's host key (`StrictHostKeyChecking=accept-new`). After that, a changed key stops the transfer.
+- **Host keys.** The first time the source machine connects to a destination, it accepts and remembers the destination's host key (`StrictHostKeyChecking=accept-new`). After that, a changed key stops the transfer. A destination with several addresses is tried at each in order, and each address's key is remembered separately on the source.
 - **Leftovers.** A transfer's log and status live in `~/.cache/unibrow-transfers` on the source machine, removed when the phone sees it finish and cleared after 7 days otherwise. Half-sent files and folders are hidden (`.name.unibrow-partial`) and deleted if the copy doesn't finish.
 - **Replacing a folder.** Choosing Replace when copying a folder deletes the existing folder at the destination, and everything in it, once the new copy has fully arrived.
 

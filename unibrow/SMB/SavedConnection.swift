@@ -12,6 +12,13 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
     var icon: ConnectionIcon?
     /// Local/Remote tag. Optional so older saved connections still decode.
     var location: ConnectionLocationSetting?
+    /// Every address, in the order to try, for a machine with several. Empty
+    /// means just `host`. Not saved: it comes from the machine each time.
+    var addresses: [String] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, host, share, username, password, useEncryption, icon, location
+    }
 
     init(
         id: UUID = UUID(),
@@ -22,7 +29,8 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         password: String,
         useEncryption: Bool = false,
         icon: ConnectionIcon? = nil,
-        location: ConnectionLocationSetting? = nil
+        location: ConnectionLocationSetting? = nil,
+        addresses: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -33,6 +41,13 @@ struct SavedConnection: Identifiable, Codable, Equatable, Hashable {
         self.useEncryption = useEncryption
         self.icon = icon
         self.location = location
+        self.addresses = addresses
+    }
+
+    /// The addresses to choose from when connecting, in order.
+    var candidateHosts: [String] {
+        let all = ReachableAddress.clean(addresses)
+        return all.isEmpty ? [host] : all
     }
 
     var displayIcon: ConnectionIcon {

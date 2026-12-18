@@ -12,6 +12,7 @@ struct SendToSheet: View {
     @EnvironmentObject private var machinesStore: MachinesStore
     @EnvironmentObject private var sshPool: SSHConnectionPool
     @EnvironmentObject private var favoritesStore: FavoriteFoldersStore
+    @EnvironmentObject private var machineStatus: MachineStatusStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var coordinator: SendToCoordinator
     @State private var path: [SendToRoute] = []
@@ -173,14 +174,17 @@ struct SendToSheet: View {
                     )
                 } else {
                     ForEach(destinations) { connection in
+                        let machine = machinesStore.machine(withID: connection.id)
+                        // With several addresses, the one it answers at.
+                        let host = machine.map(machineStatus.address(of:)) ?? connection.host
                         NavigationLink(value: SendToRoute(connection: connection, folder: nil)) {
                             MachineRowLabel(
                                 icon: connection.displayIcon,
                                 name: connection.name,
-                                address: connection.displayAddress
+                                address: machine?.displayAddress(at: host) ?? connection.displayAddress
                             ) {
-                                ConnectionLocationBadge(host: connection.host, setting: connection.location ?? .automatic)
-                                if let machine = machinesStore.machine(withID: connection.id) {
+                                ConnectionLocationBadge(host: host, setting: connection.location ?? .automatic)
+                                if let machine {
                                     MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
                                 }
                             }
@@ -549,7 +553,7 @@ final class SendToCoordinator: ObservableObject {
     ) async throws {
         let sourceName = source.machine.name
         let destinationName = pending.session.connection.name
-        let destination = Self.destination(pending, from: source)
+        var destination = Self.destination(pending, from: source)
 
         let result = DirectTransferScripts.fields(
             try await shell.run(DirectTransferScripts.check(
@@ -570,6 +574,11 @@ final class SendToCoordinator: ObservableObject {
                     + (isMac ? "\n\n" + Self.macDiskAccessHint : "")
             ))
             return
+        }
+
+        // With several addresses, the one the source signed in at.
+        if let host = result["host"]?.first, destination?.candidateHosts.contains(host) == true {
+            destination?.host = host
         }
 
         switch result["login"]?.first {
@@ -596,8 +605,12 @@ final class SendToCoordinator: ObservableObject {
                 message: "The ssh command isn't installed on \(sourceName), so it can't copy files itself." + phoneHint
             ))
         default:
-            let detail = result["detail"]?.last { !$0.isEmpty } ?? ""
-            if !afterSetUp, detail.localizedCaseInsensitiveContains("permission denied") {
+            let details = (result["detail"] ?? []).filter { !$0.isEmpty }
+            // Each address's own line when there are several, else the last.
+            let detail = (destination?.candidateHosts.count ?? 0) > 1
+                ? details.joined(separator: "\n")
+                : details.last ?? ""
+            if !afterSetUp, details.contains(where: { $0.localizedCaseInsensitiveContains("permission denied") }) {
                 stage = .problem(problem(
                     title: "Copy Directly from \(sourceName)?",
                     message: "\(sourceName) can copy this straight to \(destinationName): faster, and it keeps going if you close the app. First it needs to be able to sign in there.\n\nSet Up makes a key on \(sourceName) (~/.ssh/unibrow_transfers_ed25519) and adds it to ~/.ssh/authorized_keys on \(destinationName). Remove that line to undo it.",
@@ -607,7 +620,7 @@ final class SendToCoordinator: ObservableObject {
                 stage = .problem(problem(
                     title: afterSetUp ? "\(sourceName) Still Can't Sign In" : "\(sourceName) Can't Reach \(destinationName)",
                     message: (detail.isEmpty ? "" : "\(detail)\n\n")
-                        + "\(sourceName) connects to \(destinationName) at \(destination?.host ?? "?")." + phoneHint
+                        + "\(sourceName) connects to \(destinationName) at \(destination?.candidateHosts.joined(separator: ", then ") ?? "?")." + phoneHint
                 ))
             }
         }
@@ -621,7 +634,12 @@ final class SendToCoordinator: ObservableObject {
     private static func destination(_ pending: PendingSend, from source: DirectSource) -> DirectTransferScripts.Destination? {
         let connection = pending.session.connection
         guard connection.id != source.machine.id else { return nil }
-        return DirectTransferScripts.Destination(username: connection.username, host: connection.host, port: connection.port)
+        return DirectTransferScripts.Destination(
+            username: connection.username,
+            host: connection.host,
+            port: connection.port,
+            hosts: connection.candidateHosts
+        )
     }
 
     private func launch(

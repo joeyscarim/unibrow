@@ -12,6 +12,13 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
     var icon: ConnectionIcon?
     /// Local/Remote tag. Optional so older saved connections still decode.
     var location: ConnectionLocationSetting?
+    /// Every address, in the order to try, for a machine with several. Empty
+    /// means just `host`. Not saved: it comes from the machine each time.
+    var addresses: [String] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, host, port, username, icon, location
+    }
 
     init(
         id: UUID = UUID(),
@@ -20,7 +27,8 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
         port: Int = SavedSSHConnection.defaultPort,
         username: String,
         icon: ConnectionIcon? = nil,
-        location: ConnectionLocationSetting? = nil
+        location: ConnectionLocationSetting? = nil,
+        addresses: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -29,6 +37,13 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
         self.username = username
         self.icon = icon
         self.location = location
+        self.addresses = addresses
+    }
+
+    /// The addresses to choose from when connecting, in order.
+    var candidateHosts: [String] {
+        let all = ReachableAddress.clean(addresses)
+        return all.isEmpty ? [host] : all
     }
 
     var displayIcon: ConnectionIcon {
@@ -39,6 +54,12 @@ struct SavedSSHConnection: Identifiable, Codable, Equatable, Hashable {
     /// keyed by the stable connection ID so edits to host/username don't orphan the entry.
     var keychainAccount: String {
         "ssh|\(id.uuidString)"
+    }
+
+    /// What to call it in "Connecting to …" messages: the address, or the
+    /// name when it has several addresses and which one is in use isn't known.
+    var connectingLabel: String {
+        candidateHosts.count > 1 ? name : displayAddress
     }
 
     /// e.g. `admin@192.168.1.10` or `admin@nas.local:2222`

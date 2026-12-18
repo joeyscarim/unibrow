@@ -148,14 +148,26 @@ struct SSHHostKeyRejectedError: LocalizedError {
 
 /// Accepts a host key silently if it matches the stored one; otherwise asks `decide` (the UI)
 /// and remembers the key if the user trusts it.
+///
+/// `otherHosts` are the machine's other addresses. An address seen for the
+/// first time that presents a key already trusted at one of them is the same
+/// machine, so its key is trusted without asking. A key that *changed* at an
+/// address is always asked about.
 nonisolated final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
     private let host: String
     private let port: Int
+    private let otherHosts: [String]
     private let decide: @Sendable (SSHHostKeyChallenge) async -> Bool
 
-    init(host: String, port: Int, decide: @escaping @Sendable (SSHHostKeyChallenge) async -> Bool) {
+    init(
+        host: String,
+        port: Int,
+        otherHosts: [String] = [],
+        decide: @escaping @Sendable (SSHHostKeyChallenge) async -> Bool
+    ) {
         self.host = host
         self.port = port
+        self.otherHosts = otherHosts.filter { $0.lowercased() != host.lowercased() }
         self.decide = decide
     }
 
@@ -164,6 +176,12 @@ nonisolated final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDe
         let knownKey = SSHKnownHostsStore.knownKey(host: host, port: port)
 
         if knownKey == presentedKey {
+            validationCompletePromise.succeed(())
+            return
+        }
+
+        if knownKey == nil, otherHosts.contains(where: { SSHKnownHostsStore.knownKey(host: $0, port: port) == presentedKey }) {
+            SSHKnownHostsStore.trust(presentedKey, host: host, port: port)
             validationCompletePromise.succeed(())
             return
         }

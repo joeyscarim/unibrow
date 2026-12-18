@@ -24,8 +24,17 @@ nonisolated enum DirectTransferScripts {
     /// How the source machine reaches the destination.
     struct Destination: Equatable {
         var username: String
+        /// The address to use. `check` tries each of `hosts` and reports the
+        /// one that worked, which goes here for the copy itself.
         var host: String
         var port: Int
+        /// Every address, in the order to try, for a machine with several.
+        var hosts: [String] = []
+
+        /// The addresses `check` tries, in order.
+        var candidateHosts: [String] {
+            hosts.count > 1 ? hosts : [host]
+        }
     }
 
     // MARK: Quoting
@@ -74,7 +83,8 @@ nonisolated enum DirectTransferScripts {
     /// Run on the source before sending: is the file (or folder) there, and
     /// can the source sign in to the destination? Prints `os=<uname>`,
     /// `source=ok|missing`, then `login=ok|failed|nossh`, with `detail=` lines
-    /// saying why a login failed. For a folder, also `bytes=` (the total size of
+    /// saying why a login failed, and `host=` for the address that worked when
+    /// the destination has several. For a folder, also `bytes=` (the total size of
     /// its files) and `tar=missing` if it can't be packed up; and on the same
     /// machine, `inside=yes` if `destinationFolder` is the folder or inside it.
     /// `destination` is nil when sending to the same machine.
@@ -110,7 +120,27 @@ nonisolated enum DirectTransferScripts {
 
             """
         }
-        if let destination {
+        if let destination, destination.candidateHosts.count > 1 {
+            // Each address in turn, until one signs in: say the home address,
+            // then Tailscale. Prints `host=` for the one that did, and the
+            // last line of what went wrong at each that didn't.
+            script += """
+            if ! command -v ssh >/dev/null 2>&1; then echo login=nossh; exit 0; fi
+
+            """
+            for host in destination.candidateHosts {
+                var attempt = destination
+                attempt.host = host
+                script += """
+                \(sshFunction(to: attempt))
+                H=\(quote(host))
+                if out=$(to true 2>&1 </dev/null); then echo "host=$H"; echo login=ok; exit 0; fi
+                printf 'detail=%s: %s\\n' "$H" "$(printf '%s\\n' "$out" | tail -n 1)"
+
+                """
+            }
+            script += "echo login=failed\n"
+        } else if let destination {
             script += """
             if ! command -v ssh >/dev/null 2>&1; then echo login=nossh; exit 0; fi
             \(sshFunction(to: destination))

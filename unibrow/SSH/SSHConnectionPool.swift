@@ -134,6 +134,12 @@ final class SSHLease {
     let client: SSHClient
     let purpose: SSHConnectionPool.Purpose
     fileprivate let connection: PooledSSHConnection
+
+    /// The address the connection was made at: one of the machine's, when it
+    /// has several.
+    var host: String? {
+        connection.connectedHost
+    }
     private weak var pool: SSHConnectionPool?
     private var isReleased = false
 
@@ -164,6 +170,8 @@ private final class PooledSSHConnection {
     private let onChange: () -> Void
 
     private var client: SSHClient?
+    /// The address `client` connected at.
+    private(set) var connectedHost: String?
     private var connectTask: Task<SSHClient, Error>?
     private var users = 0
     private var idleTask: Task<Void, Never>?
@@ -177,9 +185,10 @@ private final class PooledSSHConnection {
         self.onChange = onChange
     }
 
-    /// Address and login: a change means a new connection.
+    /// Addresses and login: a change means a new connection.
     static func signature(of connection: SavedSSHConnection) -> String {
-        "\(connection.host.lowercased())|\(connection.port)|\(connection.username)"
+        let hosts = connection.candidateHosts.map { $0.lowercased() }.joined(separator: ",")
+        return "\(hosts)|\(connection.port)|\(connection.username)"
     }
 
     var isConnected: Bool {
@@ -241,19 +250,24 @@ private final class PooledSSHConnection {
         let connection = connection
         let method = authentication()
         let task = Task<SSHClient, Error> { [weak self] in
-            let validator = TOFUHostKeyValidator(host: connection.host, port: connection.port, decide: askToTrust)
+            // With several addresses, the first that answers.
+            let hosts = connection.candidateHosts
+            let host = await ReachableAddress.pick(from: hosts, port: connection.port)
+            let validator = TOFUHostKeyValidator(host: host, port: connection.port, otherHosts: hosts, decide: askToTrust)
             do {
                 let client = try await SSHClient.connect(
-                    host: connection.host,
+                    host: host,
                     port: connection.port,
                     authenticationMethod: method,
                     hostKeyValidator: .custom(validator),
                     reconnect: .never,
                     connectTimeout: .seconds(15)
                 )
-                self?.didConnect(client)
+                self?.didConnect(client, at: host)
                 return client
             } catch {
+                // Check every address again next time.
+                ReachableAddress.forget(hosts, port: connection.port)
                 self?.connectTask = nil
                 throw error
             }
@@ -262,9 +276,10 @@ private final class PooledSSHConnection {
         return task
     }
 
-    private func didConnect(_ client: SSHClient) {
+    private func didConnect(_ client: SSHClient, at host: String) {
         connectTask = nil
         self.client = client
+        connectedHost = host
         // Refresh Settings → Machines when the connection drops.
         let onChange = onChange
         client.onDisconnect {

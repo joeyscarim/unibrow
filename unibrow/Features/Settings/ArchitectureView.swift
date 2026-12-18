@@ -73,6 +73,11 @@ struct ArchitectureView: View {
                     systemImage: "rectangle.3.group"
                 )
                 DocRow(
+                    title: "Whichever Address Answers",
+                    detail: "A machine can have several addresses, like a home one and a Tailscale one. Every connection tries them all at once and uses the first in the list that answers, remembered until the iPhone's network changes.",
+                    systemImage: "arrow.triangle.branch"
+                )
+                DocRow(
                     title: "One Way to Read Files",
                     detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players, Quick Look and Copy To work the same for each.",
                     systemImage: "doc.on.doc"

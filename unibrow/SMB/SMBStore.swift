@@ -70,7 +70,9 @@ final class SMBStore: ObservableObject {
             return
         }
 
-        let cleanedHost = savedConnection.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        // With several addresses, the first that answers.
+        let hosts = savedConnection.candidateHosts
+        let cleanedHost = await ReachableAddress.pick(from: hosts, port: MachineStatusStore.smbPort)
         let cleanedShare = savedConnection.share.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedUsername = savedConnection.username.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -82,7 +84,12 @@ final class SMBStore: ObservableObject {
             useEncryption: savedConnection.useEncryption
         )
 
-        try await connect(connection)
+        do {
+            try await connect(connection)
+        } catch {
+            ReachableAddress.forget(hosts, port: MachineStatusStore.smbPort)
+            throw error
+        }
         activePlaceID = savedConnection.id.uuidString
         activeThumbnailCacheNamespace = savedConnection.id.uuidString
         thumbnails.ensureCacheDirectory()
@@ -107,7 +114,10 @@ final class SMBStore: ObservableObject {
         isConnected = true
         self.rootPath = rootPath
         currentPath = rootPath
-        connectionSummary = session.connection.displayAddress
+        // The address it connected at, which matters with several.
+        var connected = session.connection
+        connected.host = session.host ?? connected.host
+        connectionSummary = connected.displayAddress
         activePlaceID = placeID
         activeThumbnailCacheNamespace = placeID
         thumbnails.ensureCacheDirectory()

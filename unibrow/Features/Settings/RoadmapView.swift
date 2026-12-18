@@ -46,11 +46,6 @@ private struct RoadmapArea: Identifiable {
     static let all: [RoadmapArea] = [
         RoadmapArea(title: "Machines", items: [
             RoadmapItem(
-                title: "Several Addresses per Machine",
-                detail: "For example a home address and a Tailscale address, using whichever one is reachable.",
-                systemImage: "point.3.connected.trianglepath.dotted"
-            ),
-            RoadmapItem(
                 title: "SSH Keys",
                 detail: "Sign in with a key instead of a password.",
                 systemImage: "key"

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Add or edit a machine: its address, SSH, and file sharing (SMB) with its
+/// Add or edit a machine: its addresses, SSH, and file sharing (SMB) with its
 /// shares. Added from Settings → Machines or the + in Files and Terminal;
 /// edited from Settings → Machines or by swiping a row in Files or Terminal.
 /// Shown in a sheet.
@@ -12,7 +12,8 @@ struct MachineFormView: View {
     private let machineToEdit: Machine?
 
     @State private var name = ""
-    @State private var host = ""
+    /// In the order to try. Always at least one row.
+    @State private var addresses = [AddressDraft()]
     @State private var icon: ConnectionIcon?
     @State private var location = ConnectionLocationSetting.automatic
     @State private var isChoosingIcon = false
@@ -48,10 +49,15 @@ struct MachineFormView: View {
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable {
-        case name, host
+        case name, address(UUID)
         case smbUsername, smbPassword
         case share(UUID), shareLabel(UUID), shareFolder(UUID)
         case sshPort, sshUsername, sshPassword, sshStartFolder
+    }
+
+    struct AddressDraft: Identifiable, Equatable {
+        var id = UUID()
+        var text = ""
     }
 
     struct ShareDraft: Identifiable, Equatable {
@@ -72,7 +78,9 @@ struct MachineFormView: View {
         var initialShares: [ShareDraft] = []
         if let machine {
             _name = State(initialValue: machine.name)
-            _host = State(initialValue: machine.host)
+            if !machine.addresses.isEmpty {
+                _addresses = State(initialValue: machine.addresses.map { AddressDraft(text: $0) })
+            }
             _icon = State(initialValue: machine.icon)
             _location = State(initialValue: machine.locationSetting)
             _showSharesInFiles = State(initialValue: machine.showSharesInFiles)
@@ -107,6 +115,7 @@ struct MachineFormView: View {
     var body: some View {
         Form {
             machineSection
+            addressesSection
             servicesSection
 
             if !errorMessage.isEmpty {
@@ -146,10 +155,10 @@ struct MachineFormView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onAppear(perform: loadPasswords)
-        .onChange(of: [host, sshPort, sshUsername, sshPassword]) {
+        .onChange(of: cleanedAddresses + [sshPort, sshUsername, sshPassword]) {
             sshTester.clearResult()
         }
-        .onChange(of: [host, smbUsername, smbPassword]) {
+        .onChange(of: cleanedAddresses + [smbUsername, smbPassword]) {
             smbResult = nil
         }
         .onDisappear {
@@ -248,23 +257,67 @@ struct MachineFormView: View {
                     .autocorrectionDisabled()
                     .focused($focusedField, equals: .name)
                     .submitLabel(.next)
-                    .onSubmit { focusedField = .host }
+                    .onSubmit { focusedField = addresses.first.map { .address($0.id) } }
             }
 
-            LabeledContent("Address") {
-                TextField("Host or IP", text: $host)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focusedField, equals: .host)
-                    .submitLabel(.done)
-                    .onSubmit { focusedField = nil }
-            }
-
-            ConnectionLocationPicker(setting: $location, host: host)
+            ConnectionLocationPicker(setting: $location, host: cleanedAddresses.first ?? "")
         } header: {
             Text("Machine")
+        }
+    }
+
+    /// Where the machine answers, in the order to try: say its home address,
+    /// then a Tailscale one for when you're out.
+    private var addressesSection: some View {
+        Section {
+            ForEach($addresses) { $address in
+                let index = addresses.firstIndex { $0.id == address.id } ?? 0
+                LabeledContent(addresses.count > 1 ? "\(index + 1)." : "Address") {
+                    TextField("Host or IP", text: $address.text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .multilineTextAlignment(.trailing)
+                        .focused($focusedField, equals: .address(address.id))
+                        .submitLabel(.done)
+                        .onSubmit { focusedField = nil }
+                }
+                .swipeActions(edge: .leading) {
+                    if index > 0 {
+                        Button {
+                            withAnimation { moveToTop(address.id) }
+                        } label: {
+                            Label("Try First", systemImage: "arrow.up.to.line")
+                        }
+                        .tint(.accentColor)
+                    }
+                }
+                .swipeActions(edge: .trailing) {
+                    if addresses.count > 1 {
+                        Button(role: .destructive) {
+                            withAnimation { addresses.removeAll { $0.id == address.id } }
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+
+            Button {
+                let draft = AddressDraft()
+                withAnimation { addresses.append(draft) }
+                focusedField = .address(draft.id)
+            } label: {
+                Label("Add Address", systemImage: "plus")
+            }
+        } header: {
+            Text(addresses.count > 1 ? "Addresses" : "Address")
+        } footer: {
+            if addresses.count > 1 {
+                Text("Every address is tried at once, and the first in this list that answers is used, so put the one at home first. Swipe right on an address to try it first.")
+            } else {
+                Text("Add a second address, like a Tailscale one, to reach this machine when you're away from home.")
+            }
         }
     }
 
@@ -303,7 +356,7 @@ struct MachineFormView: View {
 
                 testButton(
                     isTesting: sshTester.isTesting,
-                    canTest: !trimmedHost.isEmpty && !trimmed(sshUsername).isEmpty && parsedPort != nil,
+                    canTest: !cleanedAddresses.isEmpty && !trimmed(sshUsername).isEmpty && parsedPort != nil,
                     result: sshTester.result.map {
                         switch $0 {
                         case .success(let message): .success(message)
@@ -387,7 +440,7 @@ struct MachineFormView: View {
 
                 testButton(
                     isTesting: isTestingSMB,
-                    canTest: !trimmedHost.isEmpty && firstShareName != nil,
+                    canTest: !cleanedAddresses.isEmpty && firstShareName != nil,
                     result: smbResult,
                     action: testSMB
                 )
@@ -532,8 +585,13 @@ struct MachineFormView: View {
         string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var trimmedHost: String {
-        var host = trimmed(host)
+    /// The addresses as typed, without schemes, blanks or repeats, in order.
+    private var cleanedAddresses: [String] {
+        ReachableAddress.clean(addresses.map { cleanAddress($0.text) })
+    }
+
+    private func cleanAddress(_ text: String) -> String {
+        var host = trimmed(text)
         for scheme in ["smb://", "ssh://", "sftp://"] where host.lowercased().hasPrefix(scheme) {
             host.removeFirst(scheme.count)
         }
@@ -541,6 +599,11 @@ struct MachineFormView: View {
             host.removeLast()
         }
         return host
+    }
+
+    private func moveToTop(_ id: UUID) {
+        guard let index = addresses.firstIndex(where: { $0.id == id }) else { return }
+        addresses.insert(addresses.remove(at: index), at: 0)
     }
 
     private var firstShareName: String? {
@@ -560,7 +623,7 @@ struct MachineFormView: View {
     }
 
     private var canSave: Bool {
-        !trimmedHost.isEmpty && (smbEnabled || sshEnabled)
+        !cleanedAddresses.isEmpty && (smbEnabled || sshEnabled)
     }
 
     // MARK: Actions
@@ -578,16 +641,18 @@ struct MachineFormView: View {
         loadedPasswords = (smb, ssh)
     }
 
+    /// Opens the first share at each address. With several, says how each
+    /// went; ones that don't answer only count if none sign in.
     private func testSMB() {
         guard let share = firstShareName else { return }
         smbResult = nil
         isTestingSMB = true
-        let host = trimmedHost
+        let hosts = cleanedAddresses
         let credential = URLCredential(user: trimmed(smbUsername), password: smbPassword, persistence: .forSession)
         let encrypted = useEncryption
         Task {
-            do {
-                // A connection of its own, so a share open in Files isn't disturbed.
+            // A connection of its own, so a share open in Files isn't disturbed.
+            func open(_ host: String) async throws {
                 guard let url = URL(string: "smb://\(host)") else { throw SMBStoreError.invalidServerURL }
                 let fileSystem = try await SMBFileSystem.connect(
                     serverURL: url,
@@ -596,9 +661,43 @@ struct MachineFormView: View {
                     encrypted: encrypted
                 )
                 await fileSystem.close()
-                smbResult = .success("Connected to “\(share)”.")
-            } catch {
-                smbResult = .failure(error.localizedDescription)
+            }
+
+            if hosts.count <= 1 {
+                do {
+                    try await open(hosts.first ?? "")
+                    smbResult = .success("Connected to “\(share)”.")
+                } catch {
+                    smbResult = .failure(error.localizedDescription)
+                }
+            } else {
+                let answers = await withTaskGroup(of: (Int, Bool).self) { group in
+                    for (index, host) in hosts.enumerated() {
+                        group.addTask { (index, await PortProbe.isOpen(host: host, port: MachineStatusStore.smbPort)) }
+                    }
+                    var answers = [Bool](repeating: false, count: hosts.count)
+                    for await (index, isOpen) in group { answers[index] = isOpen }
+                    return answers
+                }
+                var lines: [String] = []
+                var opened = 0
+                var failed = 0
+                for (host, answered) in zip(hosts, answers) {
+                    guard answered else {
+                        lines.append("\(host): no answer.")
+                        continue
+                    }
+                    do {
+                        try await open(host)
+                        lines.append("\(host): connected to “\(share)”.")
+                        opened += 1
+                    } catch {
+                        lines.append("\(host): \(error.localizedDescription)")
+                        failed += 1
+                    }
+                }
+                let message = lines.joined(separator: "\n")
+                smbResult = opened > 0 && failed == 0 ? .success(message) : .failure(message)
             }
             isTestingSMB = false
         }
@@ -606,7 +705,7 @@ struct MachineFormView: View {
 
     private func testSSH() {
         guard let parsedPort else { return }
-        sshTester.test(host: trimmedHost, port: parsedPort, username: trimmed(sshUsername), password: sshPassword)
+        sshTester.test(hosts: cleanedAddresses, port: parsedPort, username: trimmed(sshUsername), password: sshPassword)
     }
 
     private func save() {
@@ -659,13 +758,8 @@ struct MachineFormView: View {
             )
         }
 
-        let resolvedName = trimmed(name).isEmpty ? trimmedHost : trimmed(name)
-        var addresses = machineToEdit?.addresses ?? []
-        if addresses.isEmpty {
-            addresses = [trimmedHost]
-        } else {
-            addresses[0] = trimmedHost
-        }
+        let addresses = cleanedAddresses
+        let resolvedName = trimmed(name).isEmpty ? addresses.first ?? "" : trimmed(name)
 
         let machine = Machine(
             id: machineToEdit?.id ?? UUID(),
