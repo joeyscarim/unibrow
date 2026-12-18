@@ -89,11 +89,15 @@ struct SnippetPanel: View {
             .accessibilityLabel("Add")
         }
         .foregroundStyle(theme.terminalForeground)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }
 
     // MARK: List
+
+    /// Set explicitly: hosted in the keyboard area, the list gets no side
+    /// margins of its own, and rows would touch the screen's edges.
+    private static let rowInsets = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
 
     @ViewBuilder
     private var content: some View {
@@ -155,6 +159,7 @@ struct SnippetPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(Self.rowInsets)
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(theme.terminalForeground.opacity(0.12))
         .swipeActions(edge: .trailing) {
@@ -240,6 +245,7 @@ struct SnippetPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(Self.rowInsets)
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(theme.terminalForeground.opacity(0.12))
         .swipeActions(edge: .leading) {

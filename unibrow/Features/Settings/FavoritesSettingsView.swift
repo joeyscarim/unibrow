@@ -90,7 +90,7 @@ struct FavoritesSettingsView: View {
             ContentUnavailableView {
                 Label("No Favorites", systemImage: "star")
             } description: {
-                Text("Tap the star at the top of a folder in Files, or long-press a folder and choose Add to Favorites.")
+                Text("Long-press a folder in Files and choose Add to Favorites.")
             }
         } else {
             List {

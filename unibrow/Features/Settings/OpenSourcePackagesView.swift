@@ -34,25 +34,27 @@ private struct PackageRow: View {
         Link(destination: package.url) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
+                    // Explicit colors: inside a Link, .primary and .secondary
+                    // are shades of the accent color, not the usual text colors.
                     Text(package.name)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
 
                     if let purpose = package.purpose {
                         Text(purpose)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
 
                     Text("\(package.version) · \(package.license)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
 
                 Spacer()
 
                 Image(systemName: "arrow.up.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color(.tertiaryLabel))
             }
         }
     }

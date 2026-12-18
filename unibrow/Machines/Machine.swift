@@ -288,18 +288,4 @@ enum MachinePlace: Hashable {
     private static func join(_ folder: String, _ name: String) -> String {
         folder.hasSuffix("/") ? folder + name : folder + "/" + name
     }
-
-    var systemImage: String {
-        switch self {
-        case .share: "externaldrive.connected.to.line.below"
-        case .sftp(let startFolder): startFolder == nil ? "house" : "folder"
-        }
-    }
-
-    var subtitle: String? {
-        switch self {
-        case .share(let share): share.label == nil ? nil : share.name
-        case .sftp(let startFolder): startFolder.map { "\($0) over SFTP" } ?? "Home folder over SFTP"
-        }
-    }
 }

@@ -12,22 +12,33 @@ struct BackupSettingsView: View {
     @State private var showingImporter = false
     @State private var message: BackupMessage?
 
+    /// White title and green icon, like the other Settings rows. A Button in a
+    /// List would otherwise color its whole label green.
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        Label {
+            Text(title)
+                .foregroundStyle(Color.primary)
+        } icon: {
+            Image(systemName: systemImage)
+        }
+    }
+
     var body: some View {
         List {
             Section {
                 Button {
                     export()
                 } label: {
-                    Label("Back Up to Files", systemImage: "square.and.arrow.up")
+                    actionLabel("Back Up to Files", systemImage: "square.and.arrow.up")
                 }
 
                 Button {
                     showingImporter = true
                 } label: {
-                    Label("Restore from Backup", systemImage: "square.and.arrow.down")
+                    actionLabel("Restore from Backup", systemImage: "square.and.arrow.down")
                 }
             } footer: {
-                Text("Saves your machines, snippets, favorite folders, settings and app icon to a file. Passwords and trusted server keys aren't included, so you may need to enter passwords again after restoring.")
+                Text("Saves your machines, snippets, favorites and settings to a file. Passwords and trusted server keys aren't included.")
             }
         }
         .listStyle(.insetGrouped)

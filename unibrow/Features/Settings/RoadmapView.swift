@@ -62,16 +62,6 @@ private struct RoadmapArea: Identifiable {
                 detail: "Copy folders through the phone too, see every copy in one place, and resume ones that stopped.",
                 systemImage: "list.bullet.rectangle"
             ),
-            RoadmapItem(
-                title: "Search",
-                detail: "Find files across your shares.",
-                systemImage: "magnifyingglass"
-            ),
-            RoadmapItem(
-                title: "Recents",
-                detail: "Quick access to the folders you opened lately.",
-                systemImage: "clock"
-            ),
         ]),
         RoadmapArea(title: "Video", items: [
             RoadmapItem(

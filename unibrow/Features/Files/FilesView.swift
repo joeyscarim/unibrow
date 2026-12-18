@@ -489,8 +489,9 @@ private struct FilesMachineRow: View {
             MachineServiceStatus(machine: machine, service: .ssh, title: "SFTP")
                 .padding(.trailing, 4)
         }
-        if hasShares {
-            MachineServiceStatus(machine: machine, service: .smb, title: "SMB")
+        if shareCount > 0 {
+            // Same wording as Settings → Machines.
+            MachineServiceStatus(machine: machine, service: .smb, title: shareCount == 1 ? "SMB" : "SMB · \(shareCount) shares")
         }
     }
 
@@ -498,8 +499,9 @@ private struct FilesMachineRow: View {
         machine.places.contains { if case .sftp = $0 { true } else { false } }
     }
 
-    private var hasShares: Bool {
-        machine.places.contains { if case .share = $0 { true } else { false } }
+    /// The shares shown in Files.
+    private var shareCount: Int {
+        machine.places.filter { if case .share = $0 { true } else { false } }.count
     }
 
     private var subtitle: String {
@@ -510,51 +512,163 @@ private struct FilesMachineRow: View {
             case .sftp: return machine.displayAddress
             }
         }
-        return "\(machine.host) · \(places.count) places"
+        return machine.host
     }
 }
 
-/// The places on one machine: each SMB share, then SFTP.
+/// The places on one machine (each SMB share, then SFTP), shown like any
+/// other folder: folder icons in a grid or list, as the folders inside them are.
 private struct FilesPlacesView: View {
     let machine: Machine
 
-    var body: some View {
-        List {
-            let places = machine.places
-            let shares = places.filter { if case .share = $0 { true } else { false } }
-            let sftp = places.filter { if case .sftp = $0 { true } else { false } }
+    @State private var showGrid = true
+    @AppStorage(FilesBrowsingSettingsView.showBreadcrumbsKey) private var showBreadcrumbs = true
 
-            if !shares.isEmpty {
-                Section("Shares") {
-                    ForEach(shares, id: \.self) { placeRow($0) }
-                }
-            }
-            if !sftp.isEmpty {
-                Section {
-                    ForEach(sftp, id: \.self) { placeRow($0) }
-                } header: {
-                    Text("SSH")
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle(machine.name)
+    private let columns = Array(
+        repeating: GridItem(.flexible(minimum: 90, maximum: 120), spacing: 12, alignment: .top),
+        count: 3
+    )
+
+    /// Says how each place is reached only when a machine has both kinds.
+    private var showsProtocol: Bool {
+        let places = machine.places
+        let hasShare = places.contains { if case .share = $0 { true } else { false } }
+        let hasSFTP = places.contains { if case .sftp = $0 { true } else { false } }
+        return hasShare && hasSFTP
     }
 
-    private func placeRow(_ place: MachinePlace) -> some View {
-        NavigationLink(value: FilesPlace(machineID: machine.id, placeID: machine.placeID(of: place), stackOffset: 1)) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(place.title)
-                    if let subtitle = place.subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if showGrid {
+                ScrollView {
+                    if showBreadcrumbs {
+                        summaryBar
+                    }
+                    LazyVGrid(columns: columns, spacing: 22) {
+                        ForEach(machine.places, id: \.self) { place in
+                            placeLink(place) {
+                                gridCell(for: place)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(12)
+                }
+            } else {
+                List {
+                    if showBreadcrumbs {
+                        summaryBar
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    ForEach(machine.places, id: \.self) { place in
+                        placeLink(place) {
+                            listRow(for: place)
+                        }
+                        .listRowBackground(Color.clear)
                     }
                 }
-            } icon: {
-                Image(systemName: place.systemImage)
+                // Full width with no cards, like the folders inside.
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
+        .navigationTitle(machine.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(id: "viewMode", placement: .topBarTrailing) {
+                ViewModeToolbarButton(showGrid: $showGrid)
+            }
+        }
+    }
+
+    /// Sits where the breadcrumbs do inside a share, the same size, so the
+    /// folders don't jump when you go in or come back: e.g. "2 shares".
+    private var summaryBar: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "externaldrive.fill")
+                .font(.caption)
+            Text(summary)
+                .lineLimit(1)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "2 shares", or "2 shares and SFTP" when the home folder is here too.
+    private var summary: String {
+        let shareCount = machine.places.filter { if case .share = $0 { true } else { false } }.count
+        let hasSFTP = machine.places.contains { if case .sftp = $0 { true } else { false } }
+        let shares = shareCount == 1 ? "1 share" : "\(shareCount) shares"
+        return hasSFTP ? "\(shares) and SFTP" : shares
+    }
+
+    private func placeLink<Label: View>(_ place: MachinePlace, @ViewBuilder label: () -> Label) -> some View {
+        NavigationLink(value: FilesPlace(machineID: machine.id, placeID: machine.placeID(of: place), stackOffset: 1)) {
+            label()
+        }
+    }
+
+    private func gridCell(for place: MachinePlace) -> some View {
+        VStack(spacing: 12) {
+            FilesFolderIcon(size: 78)
+                .frame(width: 100, height: 80, alignment: .bottom)
+                .frame(maxWidth: .infinity)
+
+            VStack(spacing: 2) {
+                Text(place.title)
+                    .font(.subheadline)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+
+                if let detail = detail(for: place) {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func listRow(for place: MachinePlace) -> some View {
+        HStack {
+            FilesFolderIcon(size: 34)
+                .frame(width: 40, height: 40)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(place.title)
+                if let detail = detail(for: place) {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+        }
+    }
+
+    /// The share's real name when it has a label, and SMB or SFTP when the
+    /// machine has both.
+    private func detail(for place: MachinePlace) -> String? {
+        var parts: [String] = []
+        switch place {
+        case .share(let share):
+            if share.label != nil { parts.append(share.name) }
+            if showsProtocol { parts.append("SMB") }
+        case .sftp(let startFolder):
+            if let startFolder, !startFolder.isEmpty, startFolder != "~" { parts.append(startFolder) }
+            if showsProtocol { parts.append("SFTP") }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

@@ -113,17 +113,6 @@ struct SMBDirectoryView: View {
                         ViewModeToolbarButton(showGrid: $showGrid)
                     }
                 }
-                if let place = currentPlace {
-                    ToolbarItem(id: "favorite", placement: .topBarTrailing) {
-                        let isFavorite = favoritesStore.favorite(machineID: place.machineID, placeID: place.placeID, path: path) != nil
-                        Button {
-                            toggleFavorite(path: path, name: title)
-                        } label: {
-                            Image(systemName: isFavorite ? "star.fill" : "star")
-                        }
-                        .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
-                    }
-                }
                 if !isGallery {
                     ToolbarItem(id: "newFolder", placement: .topBarTrailing) {
                         Button {
@@ -209,7 +198,8 @@ struct SMBDirectoryView: View {
     }
 
     /// Under the gallery: the folder's subfolders and non-photo files, as a
-    /// list, so nothing in the folder is hidden while the gallery is showing.
+    /// full-width list like the List view, so nothing in the folder is hidden
+    /// while the gallery is showing.
     private var galleryOtherItemsList: some View {
         let items = otherItems
         return LazyVStack(spacing: 0) {
@@ -217,12 +207,10 @@ struct SMBDirectoryView: View {
                 galleryOtherItemRow(for: item)
                 if index < items.count - 1 {
                     Divider()
-                        .padding(.leading, 68)
+                        .padding(.leading, 64)
                 }
             }
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 16)
         .padding(.bottom, 20)
     }
 
@@ -282,9 +270,13 @@ struct SMBDirectoryView: View {
                 }
                 ForEach(Array(directoryItems.enumerated()), id: \.element.id) { index, item in
                     listRow(for: item)
+                        .listRowBackground(Color.clear)
                         .onAppear { prefetchThumbnails(around: index, ahead: 10, behind: 5) }
                 }
             }
+            // Full width, rows straight on the background: no cards.
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -532,17 +524,7 @@ struct SMBDirectoryView: View {
 
     private func filesAppFolderIcon(for item: SMBItem, size: CGFloat) -> some View {
         let count = smbStore.folderItemCounts[item.path]
-        let isFull = (count ?? 0) > 0
-
-        return Image(isFull ? "FolderIconFull" : "FolderIconEmpty")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            // The artwork is square with empty space above and below the
-            // folder; trim it so the folder sits right on top of its name.
-            .padding(.top, -size * 56 / 512)
-            .padding(.bottom, -size * 49 / 512)
-            .animation(.easeInOut(duration: 0.15), value: isFull)
+        return FilesFolderIcon(isFull: (count ?? 0) > 0, size: size)
     }
 
     /// The gallery button shows in subfolders (not the place's top level) that have photos or videos.
@@ -725,7 +707,26 @@ private struct AspectFitThumbnail: View {
     }
 }
 
-private struct ViewModeToolbarButton: View {
+/// The Files-app style folder artwork used in folder listings.
+struct FilesFolderIcon: View {
+    var isFull = true
+    let size: CGFloat
+
+    var body: some View {
+        Image(isFull ? "FolderIconFull" : "FolderIconEmpty")
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            // The artwork is square with empty space above and below the
+            // folder; trim it so the folder sits right on top of its name.
+            .padding(.top, -size * 56 / 512)
+            .padding(.bottom, -size * 49 / 512)
+            .animation(.easeInOut(duration: 0.15), value: isFull)
+    }
+}
+
+/// Switches a folder listing between the grid and the list.
+struct ViewModeToolbarButton: View {
     @Binding var showGrid: Bool
 
     var body: some View {

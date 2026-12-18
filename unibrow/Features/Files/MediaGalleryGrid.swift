@@ -127,10 +127,10 @@ private struct GalleryTile: View {
             .overlay(alignment: .bottomLeading) {
                 if isVideo {
                     Image(systemName: "play.fill")
-                        .font(.caption2)
+                        .font(.subheadline)
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.6), radius: 2)
-                        .padding(5)
+                        .padding(6)
                 }
             }
             .clipped()

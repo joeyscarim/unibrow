@@ -106,12 +106,6 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
-                    Guide.shortcuts.page
-                } label: {
-                    Label(Guide.shortcuts.title, systemImage: Guide.shortcuts.systemImage)
-                }
-
-                NavigationLink {
                     DocsView()
                 } label: {
                     Label("Docs", systemImage: "book")
@@ -143,13 +137,11 @@ struct SettingsView: View {
     /// plain numbers, so the stage lives here. Empty once it's a full release.
     private static let releaseStage = "alpha"
 
-    /// e.g. "0.3-alpha (1)": the marketing version, release stage and build number.
+    /// e.g. "0.4-alpha": the marketing version and release stage.
     private static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = info?["CFBundleVersion"] as? String ?? "—"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
         let stage = releaseStage.isEmpty ? "" : "-\(releaseStage)"
-        return "\(version)\(stage) (\(build))"
+        return "\(version)\(stage)"
     }
 }
 
