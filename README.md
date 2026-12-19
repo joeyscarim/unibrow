@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/app-icon.png" alt="Unibrow's Cyclops app icon" width="128">
+  <img src="docs/app-icon.gif" alt="Unibrow's Cyclops app icon: a cyclops with a unibrow, glancing around and blinking" width="128">
   <h1>Unibrow</h1>
   <p>iOS remote file browser and terminal</p>
 </div>
