@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Added to the Info.plist Xcode makes for the Mac app. The Dock loads
+	     this from Contents/PlugIns to keep the chosen icon on the Dock tile
+	     while the app is closed. -->
+	<key>NSDockTilePlugIn</key>
+	<string>UnibrowDockTile.docktileplugin</string>
+</dict>
+</plist>

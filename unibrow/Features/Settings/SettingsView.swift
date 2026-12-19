@@ -112,7 +112,7 @@ struct SettingsView: View {
                 }
 
                 LabeledContent {
-                    Text(Self.appVersion)
+                    Text(AppVersion.display)
                         .monospacedDigit()
                         .textSelection(.enabled)
                 } label: {
@@ -125,16 +125,5 @@ struct SettingsView: View {
         .onAppear {
             knownHostCount = SSHKnownHostsStore.count
         }
-    }
-
-    /// The release stage shown after the version. The version itself has to be
-    /// plain numbers, so the stage lives here. Empty once it's a full release.
-    private static let releaseStage = "alpha"
-
-    /// e.g. "0.4-alpha": the marketing version and release stage.
-    private static var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let stage = releaseStage.isEmpty ? "" : "-\(releaseStage)"
-        return "\(version)\(stage)"
     }
 }

@@ -19,6 +19,7 @@ final class SSHConnectionPool: ObservableObject {
         case terminal = "Terminal"
         case files = "Files"
         case sendTo = "Copy To"
+        case transfers = "Transfers"
         case quickAction = "Quick Actions"
         case machineInfo = "Machine Info"
     }

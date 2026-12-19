@@ -14,7 +14,27 @@
 		A1C17A32AC30200001004CD2 /* VLCKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A31AC30200001004CD2 /* VLCKit */; };
 		A1C17A0930200001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0830200001004CD263 /* NIOCore */; };
 		A1C17A0C30200001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = A1C17A0B30200001004CD263 /* NIOSSH */; };
+		B0A7002030300001004CD263 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002530300001004CD263 /* AMSMB2 */; };
+		B0A7002230300001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002630300001004CD263 /* Citadel */; };
+		B0A7002330300001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002730300001004CD263 /* NIOCore */; };
+		B0A7002430300001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002830300001004CD263 /* NIOSSH */; };
+		B0A7002130300001004CD263 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002530300001004CD263 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		B0A7004030300001004CD263 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004530300001004CD263 /* AMSMB2 */; };
+		B0A7004130300001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004630300001004CD263 /* Citadel */; };
+		B0A7004230300001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004730300001004CD263 /* NIOCore */; };
+		B0A7004330300001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004830300001004CD263 /* NIOSSH */; };
+		B0A7005D30300001004CD263 /* UnibrowDockTile.docktileplugin in Embed PlugIns */ = {isa = PBXBuildFile; fileRef = B0A7005330300001004CD263 /* UnibrowDockTile.docktileplugin */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B0A7005F30300001004CD263 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F03AE75F301815AA004CD263 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B0A7005030300001004CD263;
+			remoteInfo = unibrowDockTile;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		F03AE785301822EA004CD263 /* Embed Frameworks */ = {
@@ -28,17 +48,69 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B0A7001430300001004CD263 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				B0A7002130300001004CD263 /* AMSMB2 in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7005C30300001004CD263 /* Embed PlugIns */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B0A7005D30300001004CD263 /* UnibrowDockTile.docktileplugin in Embed PlugIns */,
+			);
+			name = "Embed PlugIns";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		F03AE767301815AA004CD263 /* unibrow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = unibrow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1C17A20AC30200001004CD2 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+		B0A7001530300001004CD263 /* Unibrow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Unibrow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0A7003530300001004CD263 /* CoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0A7000430300001004CD263 /* UnibrowMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = UnibrowMac.entitlements; sourceTree = "<group>"; };
+		B0A7005330300001004CD263 /* UnibrowDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = UnibrowDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0A7005430300001004CD263 /* UnibrowMac-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "UnibrowMac-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		F03AE769301815AA004CD263 /* unibrow */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = unibrow;
+			sourceTree = "<group>";
+		};
+		B0A7000130300001004CD263 /* Core */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Core;
+			sourceTree = "<group>";
+		};
+		B0A7000230300001004CD263 /* unibrowMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = unibrowMac;
+			sourceTree = "<group>";
+		};
+		B0A7000330300001004CD263 /* CoreTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CoreTests;
+			sourceTree = "<group>";
+		};
+		B0A7005130300001004CD263 /* unibrowMacIcons */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = unibrowMacIcons;
+			sourceTree = "<group>";
+		};
+		B0A7005230300001004CD263 /* unibrowDockTile */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = unibrowDockTile;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -57,6 +129,35 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B0A7001230300001004CD263 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0A7002030300001004CD263 /* AMSMB2 in Frameworks */,
+				B0A7002230300001004CD263 /* Citadel in Frameworks */,
+				B0A7002330300001004CD263 /* NIOCore in Frameworks */,
+				B0A7002430300001004CD263 /* NIOSSH in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7003230300001004CD263 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0A7004030300001004CD263 /* AMSMB2 in Frameworks */,
+				B0A7004130300001004CD263 /* Citadel in Frameworks */,
+				B0A7004230300001004CD263 /* NIOCore in Frameworks */,
+				B0A7004330300001004CD263 /* NIOSSH in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7005830300001004CD263 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -64,7 +165,12 @@
 			isa = PBXGroup;
 			children = (
 				A1C17A21AC30200001004CD2 /* Config */,
+				B0A7000130300001004CD263 /* Core */,
 				F03AE769301815AA004CD263 /* unibrow */,
+				B0A7000230300001004CD263 /* unibrowMac */,
+				B0A7005130300001004CD263 /* unibrowMacIcons */,
+				B0A7005230300001004CD263 /* unibrowDockTile */,
+				B0A7000330300001004CD263 /* CoreTests */,
 				F03AE768301815AA004CD263 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -73,6 +179,9 @@
 			isa = PBXGroup;
 			children = (
 				F03AE767301815AA004CD263 /* unibrow.app */,
+				B0A7001530300001004CD263 /* Unibrow.app */,
+				B0A7003530300001004CD263 /* CoreTests.xctest */,
+				B0A7005330300001004CD263 /* UnibrowDockTile.docktileplugin */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -81,6 +190,8 @@
 			isa = PBXGroup;
 			children = (
 				A1C17A20AC30200001004CD2 /* Project.xcconfig */,
+				B0A7000430300001004CD263 /* UnibrowMac.entitlements */,
+				B0A7005430300001004CD263 /* UnibrowMac-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -102,6 +213,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				B0A7000130300001004CD263 /* Core */,
 				F03AE769301815AA004CD263 /* unibrow */,
 			);
 			name = unibrow;
@@ -117,6 +229,87 @@
 			productReference = F03AE767301815AA004CD263 /* unibrow.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B0A7001030300001004CD263 /* unibrowMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0A7001630300001004CD263 /* Build configuration list for PBXNativeTarget "unibrowMac" */;
+			buildPhases = (
+				B0A7001130300001004CD263 /* Sources */,
+				B0A7001230300001004CD263 /* Frameworks */,
+				B0A7001330300001004CD263 /* Resources */,
+				B0A7001430300001004CD263 /* Embed Frameworks */,
+				B0A7005C30300001004CD263 /* Embed PlugIns */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B0A7005E30300001004CD263 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B0A7000130300001004CD263 /* Core */,
+				B0A7000230300001004CD263 /* unibrowMac */,
+				B0A7005130300001004CD263 /* unibrowMacIcons */,
+			);
+			name = unibrowMac;
+			packageProductDependencies = (
+				B0A7002530300001004CD263 /* AMSMB2 */,
+				B0A7002630300001004CD263 /* Citadel */,
+				B0A7002730300001004CD263 /* NIOCore */,
+				B0A7002830300001004CD263 /* NIOSSH */,
+			);
+			productName = unibrowMac;
+			productReference = B0A7001530300001004CD263 /* Unibrow.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B0A7003030300001004CD263 /* CoreTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0A7003630300001004CD263 /* Build configuration list for PBXNativeTarget "CoreTests" */;
+			buildPhases = (
+				B0A7003130300001004CD263 /* Sources */,
+				B0A7003230300001004CD263 /* Frameworks */,
+				B0A7003330300001004CD263 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B0A7000130300001004CD263 /* Core */,
+				B0A7000330300001004CD263 /* CoreTests */,
+			);
+			name = CoreTests;
+			packageProductDependencies = (
+				B0A7004530300001004CD263 /* AMSMB2 */,
+				B0A7004630300001004CD263 /* Citadel */,
+				B0A7004730300001004CD263 /* NIOCore */,
+				B0A7004830300001004CD263 /* NIOSSH */,
+			);
+			productName = CoreTests;
+			productReference = B0A7003530300001004CD263 /* CoreTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B0A7005030300001004CD263 /* unibrowDockTile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0A7005630300001004CD263 /* Build configuration list for PBXNativeTarget "unibrowDockTile" */;
+			buildPhases = (
+				B0A7005730300001004CD263 /* Sources */,
+				B0A7005830300001004CD263 /* Frameworks */,
+				B0A7005930300001004CD263 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B0A7005130300001004CD263 /* unibrowMacIcons */,
+				B0A7005230300001004CD263 /* unibrowDockTile */,
+			);
+			name = unibrowDockTile;
+			packageProductDependencies = (
+			);
+			productName = unibrowDockTile;
+			productReference = B0A7005330300001004CD263 /* UnibrowDockTile.docktileplugin */;
+			productType = "com.apple.product-type.bundle";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -129,6 +322,15 @@
 				TargetAttributes = {
 					F03AE766301815AA004CD263 = {
 						CreatedOnToolsVersion = 26.6;
+					};
+					B0A7001030300001004CD263 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					B0A7003030300001004CD263 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					B0A7005030300001004CD263 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -155,12 +357,36 @@
 			projectRoot = "";
 			targets = (
 				F03AE766301815AA004CD263 /* unibrow */,
+				B0A7001030300001004CD263 /* unibrowMac */,
+				B0A7003030300001004CD263 /* CoreTests */,
+				B0A7005030300001004CD263 /* unibrowDockTile */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		F03AE765301815AA004CD263 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7001330300001004CD263 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7003330300001004CD263 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7005930300001004CD263 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -177,7 +403,36 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B0A7001130300001004CD263 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7003130300001004CD263 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A7005730300001004CD263 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B0A7005E30300001004CD263 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B0A7005030300001004CD263 /* unibrowDockTile */;
+			targetProxy = B0A7005F30300001004CD263 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		F03AE770301815AC004CD263 /* Debug */ = {
@@ -322,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4;
+				MARKETING_VERSION = 0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -356,7 +611,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4;
+				MARKETING_VERSION = 0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -366,6 +621,167 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B0A7001730300001004CD263 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/UnibrowMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/UnibrowMac-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file servers and SSH hosts.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow;
+				PRODUCT_MODULE_NAME = UnibrowMac;
+				PRODUCT_NAME = Unibrow;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B0A7001830300001004CD263 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/UnibrowMac.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/UnibrowMac-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Unibrow;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Unibrow uses your local network to connect to your SMB file servers and SSH hosts.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow;
+				PRODUCT_MODULE_NAME = UnibrowMac;
+				PRODUCT_NAME = Unibrow;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B0A7003730300001004CD263 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow.CoreTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B0A7003830300001004CD263 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow.CoreTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B0A7005A30300001004CD263 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = UnibrowDockTilePlugIn;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow.DockTile;
+				PRODUCT_NAME = UnibrowDockTile;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Debug;
+		};
+		B0A7005B30300001004CD263 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = UnibrowDockTilePlugIn;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joeyscarim.unibrow.DockTile;
+				PRODUCT_NAME = UnibrowDockTile;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = docktileplugin;
 			};
 			name = Release;
 		};
@@ -386,6 +802,33 @@
 			buildConfigurations = (
 				F03AE773301815AC004CD263 /* Debug */,
 				F03AE774301815AC004CD263 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B0A7001630300001004CD263 /* Build configuration list for PBXNativeTarget "unibrowMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B0A7001730300001004CD263 /* Debug */,
+				B0A7001830300001004CD263 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B0A7003630300001004CD263 /* Build configuration list for PBXNativeTarget "CoreTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B0A7003730300001004CD263 /* Debug */,
+				B0A7003830300001004CD263 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B0A7005630300001004CD263 /* Build configuration list for PBXNativeTarget "unibrowDockTile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B0A7005A30300001004CD263 /* Debug */,
+				B0A7005B30300001004CD263 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -473,6 +916,46 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1C17A30AC30200001004CD2 /* XCRemoteSwiftPackageReference "VLCKit" */;
 			productName = VLCKit;
+		};
+		B0A7002530300001004CD263 /* AMSMB2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F03AE77830181BC9004CD263 /* XCRemoteSwiftPackageReference "AMSMB2" */;
+			productName = AMSMB2;
+		};
+		B0A7002630300001004CD263 /* Citadel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */;
+			productName = Citadel;
+		};
+		B0A7002730300001004CD263 /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		B0A7002830300001004CD263 /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
+		};
+		B0A7004530300001004CD263 /* AMSMB2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F03AE77830181BC9004CD263 /* XCRemoteSwiftPackageReference "AMSMB2" */;
+			productName = AMSMB2;
+		};
+		B0A7004630300001004CD263 /* Citadel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0130200001004CD263 /* XCRemoteSwiftPackageReference "Citadel" */;
+			productName = Citadel;
+		};
+		B0A7004730300001004CD263 /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0730200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		B0A7004830300001004CD263 /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -37,13 +37,27 @@
   - **Themes and app icons**: including the Cyclops.
   - **Backup**: export your setup to a file and restore it later.
 
+## On the Mac
+
+A Mac app for moving files to and from the same machines, built on the same code. It has no terminal, gallery or video player yet.
+
+- **Browse**: SMB shares and SFTP folders, in as many windows as you like, with favorites in the sidebar.
+- **Transfers**: upload and download files and folders, with progress, cancel and retry in a Transfers window.
+- **Finder**: drag files in from Finder and out to it.
+- **Organize**: rename, move, delete and make folders.
+- **Quick Look**: press Space to preview a file.
+- **Open With**: open a file in another app, and saving there uploads it back.
+- **Your machines**: add them on the Mac, or import a backup from the iPhone. Backups leave passwords out, so each is typed once.
+- **App icon**: Forest, Ember, Violet or the Cyclops in the Dock, where it stays while the app is closed.
+
 ## Privacy and security
 
-- **Local only**: files move only between your phone and your machines, unless you turn on AirPlay.
+- **Local only**: files move only between your phone or Mac and your machines, unless you turn on AirPlay.
 - **No tracking**: no backend, no analytics and no third-party relay.
 - **Passwords**: kept in the Keychain.
 - **Encrypted cache**: thumbnails are encrypted on the phone.
 - **Server keys**: asks before trusting a new one and warns when one changes.
+- **Sandboxed on the Mac**: the Mac app can reach your machines, your Downloads folder and the files you pick or drag in, and nothing else.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and how credentials and caches are protected.
 
@@ -58,10 +72,22 @@ cp Config/Signing.example.xcconfig Config/Signing.local.xcconfig   # then add yo
 make debug
 ```
 
-`make debug` builds, installs and launches the app on your connected iPhone, and `make release` does the same with a Release build. A free Personal Team works; its builds expire after 7 days. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's built and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for how it's kept fast.
+`make debug` builds, installs and launches the app on your connected iPhone, and `make release` does the same with a Release build. A free Personal Team works; its builds expire after 7 days.
+
+The Mac app needs macOS 26 or later and uses the same signing setup:
+
+```sh
+make mac            # build the Mac app and open it
+make mac-install    # Release build, copied to /Applications
+make test           # tests for the code both apps share
+```
+
+`make help` lists the rest, including `make test-servers`, which also tests against an SSH server started on your Mac for the run, and `make mac-check`, where a Debug build works its own windows against made-up machines.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's built and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for how it's kept fast.
 
 ## License
 
 [MIT](LICENSE), except the Unibrow name, the Cyclops character and the app icons, which are not covered by it.
 
-Unibrow uses [AMSMB2](https://github.com/amosavian/AMSMB2), [libsmb2](https://github.com/sahlberg/libsmb2) and [VLCKit](https://code.videolan.org/videolan/VLCKit) under the GNU LGPL v2.1, linked as dynamic frameworks. If you distribute a build, you must comply with the LGPL for those components, including making their source available. See [LICENSE](LICENSE) for details.
+Unibrow uses [AMSMB2](https://github.com/amosavian/AMSMB2), [libsmb2](https://github.com/sahlberg/libsmb2) and [VLCKit](https://code.videolan.org/videolan/VLCKit) under the GNU LGPL v2.1, linked as dynamic frameworks. The Mac app uses the first two and not VLCKit. If you distribute a build, you must comply with the LGPL for those components, including making their source available. See [LICENSE](LICENSE) for details.

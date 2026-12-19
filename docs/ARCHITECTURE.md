@@ -2,20 +2,80 @@
 
 How the Unibrow codebase is organized, and the few ideas that hold it together.
 
-The app has a short version of this page at Settings → About → Guides → How Unibrow Works → Architecture (`unibrow/Features/Settings/ArchitectureView.swift`). Keep the two in step.
+There are two apps in one project: Unibrow for the iPhone, and Unibrow for the Mac, a file browser for the same machines. What they have in common lives in `Core/`.
+
+The iPhone app has a short version of this page at Settings → About → Guides → How Unibrow Works → Architecture (`unibrow/Features/Settings/ArchitectureView.swift`). Keep the two in step.
 
 ---
 
 ## The basics
 
-- **SwiftUI app** for iOS 26.5, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads) is explicit, e.g. `Task.detached` in `ThumbnailRenderer`.
-- **UIKit** only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), the emoji field for snippet folders (`EditSnippetFolderView`), and the swipe down that closes photos and videos (`PullDownGesture`).
-- **No backend.** The app talks only to the machines you add.
-- **File-system-synchronized groups:** new files under `unibrow/` are picked up by the project automatically.
+- **Two SwiftUI apps**, for iOS 26.5 and macOS 26, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads, copying) is explicit, e.g. `Task.detached` in `ThumbnailRenderer` and `@concurrent` in `CopyEngine`.
+- **UIKit** on the iPhone only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), the emoji field for snippet folders (`EditSnippetFolderView`), and the swipe down that closes photos and videos (`PullDownGesture`).
+- **AppKit** on the Mac only where SwiftUI falls short: the file list (`FileTable` wraps an `NSTableView`, for dragging to and from Finder, renaming in place and typing to select), and the alerts and file panels a window shows (`NSAlert`, `NSOpenPanel`).
+- **No backend.** The apps talk only to the machines you add.
+- **File-system-synchronized groups:** new files under `Core/`, `unibrow/`, `unibrowMac/`, `unibrowMacIcons/`, `unibrowDockTile/` and `CoreTests/` are picked up by the project automatically.
+
+## Targets and folders
+
+| Target | What it is | Built from |
+|---|---|---|
+| `unibrow` | The iPhone app | `Core/` and `unibrow/` |
+| `unibrowMac` | The Mac app, `Unibrow.app` | `Core/`, `unibrowMac/` and `unibrowMacIcons/` |
+| `unibrowDockTile` | The Mac app's Dock tile plug-in, built into it at `Contents/PlugIns` | `unibrowMacIcons/` and `unibrowDockTile/` |
+| `CoreTests` | Tests of the shared code, run on the Mac | `Core/` and `CoreTests/` |
+
+Everything in `Core/` is compiled into both apps and the tests, so it can't use UIKit, AppKit, SwiftTerm or VLCKit. Something only one app needs goes in that app's folder.
+
+```
+Core/               Shared by both apps
+├── Machines/         Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
+├── RemoteFiles/      RemoteFileSystem protocol; SMB, SFTP and local-folder versions; AVFoundation loader; preview rules
+├── Transfers/        Copy engine, transfer jobs and queue, deleting, how a place is connected to
+├── SSH/              Connection pool, terminal sessions, SFTP, quick actions, Get Info, Test Connection, known hosts
+├── SMB/              Saved share connections and Models/ (SMBItem, sort order)
+├── Security/         Keychain access and encrypted file storage
+├── Backup/           The backup file (AppBackup)
+├── Shared/           Views both apps show: machine icons, tags, the server-key alert
+└── Resources/        Logos both apps use
+
+unibrow/            The iPhone app
+├── App/              Launch, shared stores, tabs
+├── Features/         One folder per part of the app
+│   ├── Files/          Machines → places → folders, favorites, Quick Look; Copy To in SendTo/
+│   ├── Gallery/        Full-screen photo viewer
+│   ├── Video/          Apple's player, VLC, and the stream VLC reads
+│   ├── Terminal/       Terminal tab, session screen, key bar, snippets and their store, quick actions
+│   ├── Machines/       The Machines page, machine form and Get Info
+│   └── Settings/       The other Settings pages, including these docs
+├── SMB/              SMBStore (Files' store, whatever the protocol) and Thumbnails/
+├── Shortcuts/        Run Quick Action for Shortcuts and Siri
+├── Shared/           Reusable views and gestures (machine rows/tiles, doc rows), themes, backup settings
+└── Resources/        Assets, app icons and their picker previews
+
+unibrowMac/         The Mac app
+├── App/              Launch, menus, what every window shares (AppModel)
+├── Browser/          The browser window: sidebar, file list, path bar, and the model behind them
+├── Transfers/        The Transfers window
+├── Editing/          Files open in other apps, uploaded when saved
+├── Machines/         The machine form
+├── Settings/         Settings: importing a backup, the app icon, trusted servers
+├── Support/          File kinds and icons, temporary files, demo machines and the window check
+└── Resources/        The Mac app icon
+
+unibrowMacIcons/    The icons to choose from on the Mac, built into the app and the plug-in
+unibrowDockTile/    The Dock tile plug-in, which keeps the chosen icon in the Dock
+
+CoreTests/          Tests of Core, with a real SSH server for some (Support/LoopbackSSHServer)
+```
+
+Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP places and Files app folders too, and `unibrow/SMB/Thumbnails` makes thumbnails for all of them.
 
 ## Startup and shared state
 
-`App/unibrowApp.swift` makes seven stores and hands them to every screen as environment objects:
+### iPhone
+
+`unibrow/App/unibrowApp.swift` makes seven stores and hands them to every screen as environment objects:
 
 | Store | What it holds |
 |---|---|
@@ -29,74 +89,103 @@ The app has a short version of this page at Settings → About → Guides → Ho
 
 The theme (`AppTheme`) and light/dark mode come from `@AppStorage` and go down the environment too. `ContentView` has three tabs: Files, Terminal and Settings.
 
-## Folders
+### Mac
 
-```
-unibrow/
-├── App/            Launch, shared stores, tabs
-├── Features/       One folder per part of the app
-│   ├── Files/        Machines → places → folders, favorites, Quick Look; Copy To in SendTo/
-│   ├── Gallery/      Full-screen photo viewer
-│   ├── Video/        Apple's player, VLC, and the stream VLC reads
-│   ├── Terminal/     Terminal tab, session screen, key bar, snippets panel, quick actions
-│   ├── Machines/     The Machines page, machine form and Get Info
-│   └── Settings/     The other Settings pages, including these docs
-├── Machines/       Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
-├── RemoteFiles/    RemoteFileSystem protocol, SMB, SFTP and Files app versions, AVFoundation loader
-├── SMB/            SMBStore (Files' store, whatever the protocol), Models/ (SMBItem, sort order) and Thumbnails/
-├── SSH/            Connection pool, terminal sessions, SFTP, quick actions, Get Info, Test Connection, snippets, known hosts
-├── Shortcuts/      Run Quick Action for Shortcuts and Siri
-├── Security/       Keychain access and encrypted file storage
-├── Shared/         Reusable views and gestures (machine rows/tiles, tags, doc rows), themes, backups
-└── Resources/      Assets, app icons and their picker previews
-```
+`unibrowMac/App/AppModel.swift` holds what every window shares, and `UnibrowMacApp` hands its parts to each window as environment objects:
 
-Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP places and Files app folders too, and `SMB/Thumbnails` makes thumbnails for all of them.
+| Part | What it holds |
+|---|---|
+| `MachinesStore` | The same store as on the iPhone |
+| `MachineStatusStore` | Which services answer, checked at launch and every half minute while the app is in front |
+| `SSHConnectionPool` | One shared SSH connection per machine |
+| `FavoriteFoldersStore` | Favorite folders |
+| `TransferQueue` | Every upload and download |
+| `EditSessions` | Files open in other apps |
+| `DockIconController` | The icon chosen for the Dock |
+
+Each browser window has a `BrowserModel` of its own, so two windows can be in two places at once.
 
 ## Core ideas
 
 ### One machine, many uses
 
-`Machine` (`Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Files shows machines with places (`machine.places`: each share, plus SFTP), and Terminal shows machines with SSH. Settings → Machines lists them all. `MachineMigration` turned the old separate Files and Terminal connections into machines.
+`Machine` (`Core/Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Its `places` are each share, plus SFTP. On the iPhone, Files shows machines with places and Terminal shows machines with SSH; Settings → Machines lists them all. On the Mac the sidebar lists every machine's places. `MachineMigration` turned the old separate Files and Terminal connections into machines.
 
 ### Whichever address answers
 
-A machine has a list of `addresses`, in the order to try: a home address, then a Tailscale one, say. `machine.host` is the first. `SavedSSHConnection` and `SavedConnection` carry the whole list (`candidateHosts`), and every connect path asks `ReachableAddress` (`Machines/ReachableAddress.swift`) which to use:
+A machine has a list of `addresses`, in the order to try: a home address, then a Tailscale one, say. `machine.host` is the first. `SavedSSHConnection` and `SavedConnection` carry the whole list (`candidateHosts`), and every connect path asks `ReachableAddress` (`Core/Machines/ReachableAddress.swift`) which to use:
 
 - It opens a TCP connection to every address at once (`PortProbe`) and picks the first in the list that answers, waiting on an earlier address until it answers or gives up.
 - The answer is remembered per address list and port until `NWPathMonitor` reports a network change. `MachineStatusStore` checks through it too, so the status dots usually leave the answer ready and connecting doesn't wait.
 - A failed connect forgets the answer, so the next try checks again.
 - A machine with one address skips all of it.
 
-The SSH pool, SMB (`SMBStore.connect(using:)`), Shortcuts (through its own pool) and the machine form's Test Connection (which tries every address and reports each) all go through it. Direct transfers can't, since the source machine may see the network differently: its check script tries each address in order and reports the one that signed in (`host=`).
+The SSH pool, SMB (`SMBStore.connect(using:)` on the iPhone, `PlaceConnection.openShare` on the Mac), Shortcuts (through its own pool) and the machine form's Test Connection (which tries every address and reports each) all go through it. Direct transfers can't, since the source machine may see the network differently: its check script tries each address in order and reports the one that signed in (`host=`).
 
 Host keys stay per address, but `TOFUHostKeyValidator` takes the machine's other addresses: a first connection to a new address that shows a key already trusted at another of them is trusted without asking.
 
-### One way to read files
+### One way to read and change files
 
-`RemoteFileSystem` (`RemoteFiles/RemoteFileSystem.swift`) is what Files needs from a server: list a folder, read a byte range, and a few file operations. `SMBFileSystem` (AMSMB2) and `SFTPFileSystem` (Citadel) implement it, and so does `LocalFileSystem` for folders picked from the Files app (`FilesAppFoldersStore` keeps a bookmark to each; Files lists them under "Files App"). Everything built on it works for all three:
+`RemoteFileSystem` (`Core/RemoteFiles/RemoteFileSystem.swift`) is what the apps need from a server: list a folder, read a byte range, and a few changes (make a folder, write a new file a piece at a time, rename, delete a file, delete an empty folder, set a date). `SMBFileSystem` (AMSMB2) and `SFTPFileSystem` (Citadel) implement it, and so does `LocalFileSystem` for a folder on the device: one picked from the Files app on the iPhone (`FilesAppFoldersStore` keeps a bookmark to each; Files lists them under "Files App"), or the folder a transfer reads from or writes to on the Mac. Everything built on it works for all three:
 
-- browsing (`SMBDirectoryView`)
+- browsing (`SMBDirectoryView` on the iPhone, `BrowserModel` on the Mac)
 - thumbnails (`ThumbnailLoader`)
 - the photo viewer (`ImageGalleryView`)
 - Apple's player (`RemoteAssetResourceLoader`)
 - VLC (`RemoteFileInputStream`)
-- Quick Look (`FilePreviewDownload`)
-- Copy To (`FileTransfer`)
+- Quick Look (`FilePreviewDownload` on the iPhone, `TemporaryCopy` on the Mac)
+- Copy To on the iPhone (`FileTransfer`)
+- uploads, downloads and deletes on the Mac (`Core/Transfers`)
+
+Paths are built from names (`RemotePath`), never taken whole from what a server sends, and a name with a slash in it or `..` is refused (`RemotePath.isSafeName`), so nothing a server says can point a copy or a delete outside the folder it's working in.
+
+Names going the other way are checked too. `nameForNewItem` gives the name something new should have at the other end, and throws if that end can't hold it:
+
+- **Accented letters** go to SMB and SFTP servers as single characters. A Mac's disk hands names back with the letter and its mark apart, and most servers take the two spellings for different names.
+- **A share can't hold** `\ / : * ? " < > |` in a name (`SMBNames`). The backslash matters most: it's what a share puts between folders, so a file a Mac calls `..\..\x` would be written two folders up. Every path sent to a share is checked for one, and anything made there has its whole name checked.
+- **A share's listing** has its paths built from the names exactly as the server sent them (`SMBPath.join`). AMSMB2 offers paths of its own, but makes them with file URLs, which respell accented letters the way a Mac's disk does; a server that tells the two apart then has no file by that name.
+
+Dates are checked both ways (`FileDates`). Both libraries stop the app when asked to send a date before 1970, and Citadel one after 2106, so a file with such a date is copied without it. A share's way of saying "no date" comes out of AMSMB2 as a year past 60,000, which is dropped.
+
+### When a share stops answering
+
+Every request to a share goes through `SMBFileSystem.perform`, which works out what a failure says about the connection (`SMBFailure`). AMSMB2 reports everything as a POSIX error number and uses the same ones for a server that hung up as for a file that can't be opened, so:
+
+- **An error that can only be about the connection** marks it lost. Nothing more is sent on it, and callers get `RemoteFileSystemError.lost`. The Mac's browser reconnects once on that, a transfer stops, and the iPhone says the connection was lost.
+- **An error that could be either** (the library says "not permitted" for a dropped connection, and "I/O error" for every answer it has no number for) is settled by asking the server to echo. If it answers, the error was about the file.
+- **A request that timed out** is still held by the C library underneath, pointing at memory that's been reused since. If its answer turns up while anything else is sent on that connection, closing it included, the answer is written there. So a connection that timed out is never used or closed again; it's kept, idle, until the app quits. Requests that were already waiting on it can't be called back, so this narrows the problem rather than ending it. AMSMB2 has since fixed it at the source (its issue 139), but only after 4.0.3, which is still its newest release. When Unibrow moves to a release with the fix, this rule can go.
+- **A write to a connection the server closed** raises a signal that ends the app (SIGPIPE), which the library doesn't guard against. The first SMB connection tells the system to ignore it for the whole app, and the write fails like any other.
+
+### Transfers
+
+`Core/Transfers` is the Mac app's uploads, downloads and deletes. It only uses `RemoteFileSystem`, so every pairing of SMB, SFTP and a local folder works the same.
+
+- **`CopyEngine`** copies a file or a folder. A file is written under a hidden temporary name next to where it's going (`.name.unibrow-partial`), checked for size, and renamed into place, so a copy that's cancelled or fails never leaves half a file under the real name, and a file being replaced stays as it was until its replacement has fully arrived. Over SFTP the new file has the replaced one's permissions from its first byte. A folder is counted first, then copied; a file in it that can't be copied is noted and the rest carries on, while a lost connection or a cancel stops it. Links to folders and things that aren't files (sockets, pipes) are left out. Copying into a folder that's already there merges: files with the same names are replaced and everything else is left alone. Some finer points:
+  - If the connection goes while the old file is being deleted, there's no telling whether it was. The new copy is kept under its temporary name and the error says where it is, since deleting it could leave neither.
+  - A name the other end can't hold is refused before anything is sent. In a folder it's noted and the rest carries on.
+  - A share lists a link without saying what it leads to, so one listed with nothing in it is looked at first. A link to a folder is left out like any other, and one the server won't open is noted, not copied as an empty file.
+  - Two names that differ only in capitals never replace each other in one copy: the second is noted.
+  - A name starting with `_` gets `.~` in front for its temporary name, because `._name` is what a Mac calls the file it keeps a file's extras in, and servers set up for Macs hide or refuse those.
+- **`TransferJob`** is one upload or download in the list. It opens its own connections through a `PlaceConnector`, runs the engine, and closes them, so closing a window never stops a transfer. Trying again after a failure or a cancel skips what was already copied.
+- **`TransferQueue`** runs two jobs at once, in the order they were added. Two jobs writing to the same file, or one inside the other's folder, take turns; capitals are ignored when comparing, since most servers take `A.txt` and `a.txt` for one file. The Mac is kept awake while one is running.
+- **`RemoteDelete`** deletes a file, or a folder and everything in it. It reads the folder's own listing to tell links from folders and deletes a link as a link, never what it points at. It stops at the first thing that can't be deleted. On a share, deleting, renaming or moving a link to a folder would act on the folder it leads to and leave the link, so all three refuse one (`checkCanChange`).
+
+How fast SFTP goes is measured by a test against a server on the same Mac (`measuresSpeed`): around 175 MB/s up and 190 MB/s down on the Mac this was written on, so over a network it's the network that sets the pace.
 
 ### One SSH connection per machine
 
 `SSHConnectionPool` hands out `SSHLease`s on one connection per machine, at whichever of its addresses answers. Each user opens its own channel on it:
 
 - terminal shells (`SSHSession`)
-- SFTP (`SFTPSession`)
+- SFTP (`SFTPSession` on the iPhone, a window's `PlaceSession` on the Mac)
 - Copy To
+- transfers on the Mac, each with a channel of its own
 - quick actions (`QuickActionRun`)
 - Get Info (`MachineInfoLoader`)
 
-The connection closes 20 seconds after the last lease is released. A dead connection is retried once. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path uses the same trust prompt (`hostKeyTrustAlert`).
+The connection closes 20 seconds after the last lease is released. A dead connection is retried once. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path that has a screen uses the same trust prompt (`hostKeyTrustAlert`).
 
-Two things skip the pool. Test Connection in the machine form (`SSHConnectionTester`) connects, signs in and disconnects. Shortcuts and Siri (`RunQuickActionIntent`) open their own connection and close it when the command finishes; with no screen to ask on, they refuse a key that isn't already trusted.
+Some things have no screen to ask on, so they refuse a key that isn't already trusted: Shortcuts and Siri (`RunQuickActionIntent`, which opens its own connection and closes it when the command finishes), and transfers on the Mac (`PlaceConnection.openSFTPForTransfer`), which rely on the window having connected first. Test Connection in the machine form (`SSHConnectionTester`) skips the pool too: it connects, signs in and disconnects.
 
 ### A quick action is a terminal
 
@@ -108,9 +197,68 @@ From Shortcuts, the same command runs without a terminal and returns plain text.
 
 ### Streaming, not downloading
 
-Videos and thumbnails read only the byte ranges they need, through the `RemoteFileSystem`, and full-screen photos are held in memory. Two things are written to disk: encrypted thumbnails, and the file open in Quick Look, which needs a real file and is deleted when it closes. See `docs/PERFORMANCE.md`.
+On the iPhone, videos and thumbnails read only the byte ranges they need, through the `RemoteFileSystem`, and full-screen photos are held in memory. Two things are written to disk: encrypted thumbnails, and the file open in Quick Look, which needs a real file and is deleted when it closes. See `docs/PERFORMANCE.md`.
+
+The Mac app doesn't play or show files itself yet. Quick Look and other apps need a real file, so it downloads a copy for them (see below).
+
+## The Mac app
+
+A file browser for the same machines, made to do what a separate SFTP and SMB client would: browse, upload, download, rename, move, delete, and edit files in other apps. It has no terminal, gallery or video player yet; Open in Terminal hands a machine to the Mac's Terminal with an `ssh://` link.
+
+### Windows
+
+- **Browser windows** (`BrowserWindow`): machines and favorites down the side (`SidebarView`), the open folder in the middle (`FileTable`), a path bar above and a status bar below. File → New Window opens another.
+- **Transfers** (`TransfersWindow`, ⌥⌘L): every upload and download with its progress, and Stop, Try Again and Show in Finder.
+- **Settings** (`SettingsView`): importing a backup made on the iPhone, the app's icon, and the SSH server keys trusted so far.
+
+### A window's model
+
+`BrowserModel` is one window: where it is, what's listed, and everything that can be done there. It keeps one connection open for browsing (`PlaceSession`). Anything that takes a while (a transfer, a delete, a copy for Quick Look) opens a connection of its own through the session's `PlaceConnector`, so the window stays quick and can be closed.
+
+- **Passwords** come from the Keychain. A machine without one, as after importing a backup, asks the first time (`PasswordSheet`) and saves what's typed unless told not to.
+- **Uploads** go to the queue. A name that's already there asks first: Replace (Merge for a folder), Keep Both or Skip.
+- **Downloads** go to the Downloads folder, or wherever Download To… says. A name that's taken gets a number; a download never replaces anything.
+- **Dragging to Finder** uses a file promise (`NSFilePromiseProvider`). The download is put together in the app's temporary space and moved to where it was dropped once it's whole (`TransferJob.finishing`), so Finder never shows half a file.
+- **Dropping from Finder** uploads, into the folder under the pointer or else the open one. Dragging rows onto a folder in the same list moves them on the server.
+- **Deleting** asks first. Servers have no Trash.
+- **Quick Look** (Space) gets a copy of the file, up to 1 GB. It's how the Mac app shows photos and videos too, so every kind of file is handed over, but what would open as a web page (HTML, SVG, a saved page, a link file) gets `.txt` on its name first and is shown as text (`FilePreview`).
+
+### Files open in other apps
+
+Open and Open With download a copy into the app's temporary space and hand it to the other app (`EditSessions`). The copy is checked once a second, and once a save has settled it's uploaded over the file on the server, through the queue like any upload. If the server's file changed since it was opened, nothing is uploaded until you choose Replace Server Copy. Done stops watching and deletes the copy.
+
+### Temporary files
+
+Copies made for Quick Look, for other apps and for drags to Finder live in a folder made for each launch (`TemporaryFiles`, `tmp/Unibrow-<UUID>/`), so two copies of the app running at once never delete each other's. Each is deleted when it's done with, the whole folder when the app quits, and anything a crash left behind at the next launch.
+
+### The sandbox
+
+The Mac app runs in the App Sandbox (`Config/UnibrowMac.entitlements`). It can make outgoing network connections, read and write the files and folders you pick in a panel or drag in, and write to your Downloads folder. It can't read anything else in your home folder. The Dock tile plug-in is the one piece that runs outside it, in the Dock's helper, which is why it does so little (see The app icon below, and `docs/SECURITY.md`).
+
+A Release build is signed with those entitlements and no others. Xcode adds one more to builds signed for development, which lets a debugger attach (`get-task-allow`); the Release configuration turns that off (`CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO`), so the copy in `/Applications` can't have its memory read by another program. Debug builds keep it.
+
+One limit follows from that: the app can start another app at a path only where the sandbox can see it, which leaves out apps kept in your home folder. So Open With lists the apps it can start, opens the default app through the Mac itself (which works wherever the app is), and has Other… for the rest.
+
+### The app icon
+
+Settings → App Icon offers the icons in `MacAppIcon` (`unibrowMacIcons/`): Forest, which is the app's own, and Ember, Violet and the Cyclops. macOS has no way for an app to change the icon Finder shows, so the choice lives in the Dock, in two halves:
+
+- **While the app is open**, `DockIconController` draws the icon on the app's own Dock tile (`NSApp.applicationIconImage`).
+- **While it's closed**, the Dock draws the tile, and asks the Dock tile plug-in how (`DockTilePlugIn` in `unibrowDockTile/`). The Dock loads the plug-in into a helper program of its own when Unibrow's tile appears, at login for one kept in the Dock.
+
+The two are separate programs, and the app is sandboxed, so they talk through notifications that carry nothing but an icon's name (`DockIconMessages`): the app says which icon is chosen whenever that changes and each time it starts, and the plug-in asks when the Dock loads it. The plug-in can't read the app's settings, which are in its container, so it remembers the name in a settings file of its own. That's what it reads at login, before the app has run.
+
+Finder and Spotlight always show Forest. The pictures are made from the iPhone app's icons by `make mac-icon`; to offer another, add its name to `MAC_ICON_CHOICES` in the Makefile and a case to `MacAppIcon`.
+
+### Demo machines and the window check
+
+Debug builds can run without a server. `-UnibrowDemo YES` lists made-up machines whose files are folders in the app's temporary space (`DemoContent`). `make mac-check` goes further (`WindowCheck` in `DemoMode.swift`): the app works its own windows through browsing, transfers, renaming, moving, deleting, Quick Look, editing and choosing an icon, checks what happened each time, prints a report and quits. Its windows stay invisible while it runs. It's the real, sandboxed build, so it also shows that the app can upload a file it's been handed from outside its own space and download into a folder it's been handed, which is how the sandbox treats files picked in a panel or dropped from Finder. `CHECK_SYSTEM=1 make mac-check` also tries the Downloads folder and the Keychain, with a file and an item made for the purpose and removed again.
+
+None of this is in a Release build.
 
 ## Where things are saved
+
+### iPhone
 
 | What | Where |
 |---|---|
@@ -122,25 +270,45 @@ Videos and thumbnails read only the byte ranges they need, through the `RemoteFi
 | File open in Quick Look | `tmp/Previews/`, deleted when it closes |
 | Backups | A JSON file you export (`AppBackup`); no passwords |
 
+### Mac
+
+Everything the app keeps is inside its sandbox container (`~/Library/Containers/`), apart from passwords and the name of the chosen Dock icon.
+
+| What | Where |
+|---|---|
+| Machines, favorites, settings | UserDefaults, in the container |
+| Trusted host keys | UserDefaults (`ssh_known_hosts`) |
+| Passwords | Keychain, the same items as on the iPhone. One typed with Remember off is kept in memory until the app quits |
+| Copies for Quick Look, other apps and drags | `tmp/Unibrow-<UUID>/` in the container, deleted as described above |
+| Downloads | Your Downloads folder, or the folder you pick |
+| The chosen Dock icon | Its name, in the app's UserDefaults and in the plug-in's own (`~/Library/Preferences/com.joeyscarim.unibrow.DockTile.plist`) |
+
+The two apps don't sync. A backup file from the iPhone brings machines and favorites to the Mac (Settings → General → Import a Backup…); snippets and the iPhone's settings in it are left out, and passwords are never in one.
+
 Details are in `docs/SECURITY.md`.
 
 ## Packages
 
 All of these come in through Swift Package Manager:
 
-- **AMSMB2:** SMB.
-- **Citadel:** SSH and SFTP. It uses a fork of SwiftNIO SSH (`Wellz26/swift-nio-ssh`) and SwiftNIO.
-- **SwiftTerm:** the terminal emulator.
-- **VLCKit:** videos Apple's player can't play.
+- **AMSMB2:** SMB. Both apps.
+- **Citadel:** SSH and SFTP. It uses a fork of SwiftNIO SSH (`Wellz26/swift-nio-ssh`) and SwiftNIO. Both apps.
+- **SwiftTerm:** the terminal emulator. iPhone only.
+- **VLCKit:** videos Apple's player can't play. iPhone only.
 
 Versions and licenses are in `OpenSourcePackagesView`.
 
-## Building
+## Building and testing
 
 - `make debug` / `make release` build, install and launch on a connected iPhone (`scripts/install-device.sh`).
 - `scripts/testflight.sh` archives and uploads to TestFlight.
+- `make mac` builds the Mac app and opens it from the build folder. `make mac-install` builds a Release copy, puts it in `/Applications` and opens it (`scripts/mac.sh`).
+- `make mac-check` runs the window check described above.
+- `make test` runs `CoreTests`, which need nothing but this Mac's disk. `make test-servers` adds the ones that talk to a real SSH server (`scripts/test.sh`): the tests start their own copy of this Mac's `sshd`, listening only on `127.0.0.1` at a spare port with keys made for the run, serving a temporary folder. Your own SSH settings and keys aren't read or changed.
+- `make mac-icon` remakes the Mac app's icon, and the ones to choose from, out of the iPhone's (`scripts/mac-icon.swift`).
 - Signing lives in `Config/Signing.local.xcconfig`, which is git-ignored; `Config/Signing.example.xcconfig` shows the format.
-- There's no test target yet. `PasswordStore` has an in-memory version (`InMemoryPasswordStore`) ready for one.
+
+What the tests cover is the code that can lose data or let a server reach further than it should: copying, replacing, cancelling part-way, losing the connection in the middle of a replace, deleting, names a server shouldn't send and names a share can't hold, links on shares, dates the protocols can't carry, and which files Quick Look is given as text. The rules `SMBFileSystem` follows are tested on their own (`SMBRulesTests`): which errors mean the connection has gone, which names are allowed, how paths are built. But there are no tests against a real SMB server yet, so `SMBFileSystem` itself has only ever been tried by hand. There are none for the screens of either app beyond the Mac's window check. `PasswordStore` has an in-memory version (`InMemoryPasswordStore`) ready for tests of the stores.
 
 ## Docs
 
@@ -150,4 +318,4 @@ Versions and licenses are in `OpenSourcePackagesView`.
 | `docs/PERFORMANCE.md` | How it stays fast |
 | `docs/ARCHITECTURE.md` | This page |
 
-Security, Performance and Architecture each have a plain-language page in Settings → About → Guides, under How Unibrow Works. The roadmap is there too (`RoadmapView`).
+Security, Performance and Architecture each have a plain-language page in the iPhone app at Settings → About → Guides, under How Unibrow Works. The roadmap is there too (`RoadmapView`).

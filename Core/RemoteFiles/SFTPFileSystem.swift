@@ -15,16 +15,27 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     static let pieceSize: Int64 = 64 * 1024
     /// Reads in flight at once for one `read` call (512KB).
     static let piecesInFlight = 8
+    /// Reads in flight for a transfer, which wants the whole file as fast as
+    /// the connection allows (2MB) rather than a quick answer to each seek.
+    static let transferPiecesInFlight = 32
 
     private let sftp: SFTPClient
     private let files: OpenFiles
+    private let piecesInFlight: Int
     private let onClose: (@Sendable () async -> Void)?
 
-    /// - Parameter onClose: Runs after `close()`, e.g. to close the SSH
-    ///   connection if this file system owns it.
-    init(sftp: SFTPClient, onClose: (@Sendable () async -> Void)? = nil) {
+    /// - Parameters:
+    ///   - piecesInFlight: How many reads to keep in flight at once.
+    ///   - onClose: Runs after `close()`, e.g. to close the SSH connection if
+    ///     this file system owns it.
+    init(
+        sftp: SFTPClient,
+        piecesInFlight: Int = SFTPFileSystem.piecesInFlight,
+        onClose: (@Sendable () async -> Void)? = nil
+    ) {
         self.sftp = sftp
         self.files = OpenFiles(sftp: sftp)
+        self.piecesInFlight = max(1, piecesInFlight)
         self.onClose = onClose
     }
 
@@ -41,16 +52,19 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 let fullPath = Self.join(path, component.filename)
                 group.addTask { [sftp] in
                     var attributes = component.attributes
-                    if Self.fileType(of: attributes, longname: component.longname) == .symlink,
-                       let target = try? await sftp.getAttributes(at: fullPath) {
+                    let isLink = Self.fileType(of: attributes, longname: component.longname) == .symlink
+                    if isLink, let target = try? await sftp.getAttributes(at: fullPath) {
                         attributes = target
                     }
+                    let type = Self.fileType(of: attributes, longname: component.longname)
                     return RemoteFileEntry(
                         name: component.filename,
                         path: fullPath,
-                        isDirectory: Self.fileType(of: attributes, longname: component.longname) == .directory,
+                        isDirectory: type == .directory,
                         size: attributes.size.map { Int64(clamping: $0) },
-                        modificationDate: attributes.accessModificationTime?.modificationTime
+                        modificationDate: attributes.accessModificationTime?.modificationTime,
+                        isSymbolicLink: isLink,
+                        isSpecial: type == .special
                     )
                 }
             }
@@ -84,7 +98,7 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         var results: [Int: Data] = [:]
         try await withThrowingTaskGroup(of: (Int, Data).self) { group in
             var next = 0
-            while next < min(Self.piecesInFlight, pieces.count) {
+            while next < min(piecesInFlight, pieces.count) {
                 let index = next, piece = pieces[index]
                 group.addTask { (index, try await Self.readPiece(piece, of: file)) }
                 next += 1
@@ -125,6 +139,83 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         self
     }
 
+    // MARK: Changing files
+
+    func entry(at path: String) async throws -> RemoteFileEntry? {
+        try requireActive()
+        let attributes: SFTPFileAttributes
+        do {
+            attributes = try await sftp.getAttributes(at: path)
+        } catch let error where error.isFileNotFound {
+            return nil
+        }
+        let type = Self.fileType(of: attributes, longname: "")
+        return RemoteFileEntry(
+            name: RemotePath.name(of: path),
+            path: path,
+            isDirectory: type == .directory,
+            size: attributes.size.map { Int64(clamping: $0) },
+            modificationDate: attributes.accessModificationTime?.modificationTime,
+            isSpecial: type == .special
+        )
+    }
+
+    func openForWriting(_ path: String, replacing existingPath: String?) async throws -> any RemoteFileWriter {
+        try requireActive()
+        await files.forget(path)
+
+        // Who may read, change and run the file being replaced. Only those
+        // nine bits: a set-user-ID bit isn't something to hand on.
+        var permissions: UInt32?
+        if let existingPath, let existing = try? await sftp.getAttributes(at: existingPath).permissions {
+            permissions = existing & 0o777
+        }
+
+        // Whatever an earlier try left goes first, and then the file has to
+        // be new. If something is still there the open fails rather than
+        // writing into it: a link left under this name could point anywhere.
+        try? await sftp.remove(at: path)
+        var attributes = SFTPFileAttributes()
+        attributes.permissions = permissions
+        let file = try await sftp.openFile(filePath: path, flags: [.write, .create, .forceCreate], attributes: attributes)
+        return SFTPFileWriter(file: OpenFile(value: file), permissions: permissions)
+    }
+
+    func removeFile(at path: String) async throws {
+        try requireActive()
+        await files.forget(path)
+        try await sftp.remove(at: path)
+    }
+
+    func removeDirectory(at path: String) async throws {
+        try requireActive()
+        try await sftp.rmdir(at: path)
+    }
+
+    func moveItem(at path: String, to newPath: String) async throws {
+        try requireActive()
+        // A file kept open for reading would go on showing what was at this
+        // name before.
+        await files.forget(path)
+        await files.forget(newPath)
+        try await sftp.rename(at: path, to: newPath)
+    }
+
+    func setModificationDate(_ date: Date, of path: String) async throws {
+        try requireActive()
+        // Citadel stops the app on a date that doesn't fit SFTP's 32 bits.
+        guard FileDates.canBeSent(date, upTo: FileDates.lastForSFTP) else { return }
+        // SFTP sets both times together; the last read is now.
+        let times = SFTPFileAttributes.AccessModificationTime(accessTime: Date(), modificationTime: date)
+        try await sftp.setAttributes(at: path, to: SFTPFileAttributes(accessModificationTime: times))
+    }
+
+    /// Servers keep a name's bytes as sent. Composed characters are what
+    /// everything but a Mac's disk uses.
+    func nameForNewItem(_ name: String) throws -> String {
+        name.precomposedStringWithCanonicalMapping
+    }
+
     func close() async {
         await files.closeAll()
         await onClose?()
@@ -162,20 +253,85 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         folder.hasSuffix("/") ? folder + name : folder + "/" + name
     }
 
-    private enum FileType { case directory, symlink, other }
+    /// `special` is a socket, device or pipe. `other` is a plain file, or a
+    /// server that didn't say.
+    private enum FileType { case directory, symlink, special, other }
 
     private static func fileType(of attributes: SFTPFileAttributes, longname: String) -> FileType {
         if let permissions = attributes.permissions {
             switch permissions & 0o170000 {
             case 0o040000: return .directory
             case 0o120000: return .symlink
+            case 0o010000, 0o020000, 0o060000, 0o140000: return .special
             default: return .other
             }
         }
         // No permissions sent: fall back to the `ls -l` style line.
-        if longname.hasPrefix("d") { return .directory }
-        if longname.hasPrefix("l") { return .symlink }
-        return .other
+        switch longname.first {
+        case "d": return .directory
+        case "l": return .symlink
+        case "p", "c", "b", "s": return .special
+        default: return .other
+        }
+    }
+}
+
+/// A file being written over SFTP.
+///
+/// SFTP waits for an answer to every write, and Citadel sends 32KB at a time,
+/// so what's handed over is cut into pieces written several at once.
+private nonisolated final class SFTPFileWriter: RemoteFileWriter, @unchecked Sendable {
+    static let pieceSize = 128 * 1024
+    /// Writes in flight at once (1MB, one 32KB write from each piece).
+    static let piecesInFlight = 32
+
+    private let file: OpenFile
+    /// The permissions the file should end up with, when it takes the place
+    /// of one that had some.
+    private let permissions: UInt32?
+
+    init(file: OpenFile, permissions: UInt32?) {
+        self.file = file
+        self.permissions = permissions
+    }
+
+    func write(_ data: Data, at offset: Int64) async throws {
+        try Task.checkCancellation()
+        let starts = Array(stride(from: 0, to: data.count, by: Self.pieceSize))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var next = 0
+            func addNext() {
+                let start = starts[next]
+                let end = min(start + Self.pieceSize, data.count)
+                next += 1
+                let piece = ByteBuffer(bytes: data[data.startIndex + start ..< data.startIndex + end])
+                group.addTask { [file] in
+                    try await file.value.write(piece, at: UInt64(offset) + UInt64(start))
+                }
+            }
+            while next < min(Self.piecesInFlight, starts.count) { addNext() }
+            while try await group.next() != nil {
+                guard next < starts.count else { continue }
+                try Task.checkCancellation()
+                addNext()
+            }
+        }
+        // Citadel can't take back a write that's been sent, so check once
+        // they've all been answered.
+        try Task.checkCancellation()
+    }
+
+    func close() async throws {
+        // The server may have held some permissions back when it made the
+        // file (its umask only ever takes away), so set them exactly now.
+        // If it won't, the file keeps the stricter ones it was made with.
+        if let permissions {
+            var attributes = SFTPFileAttributes()
+            attributes.permissions = permissions
+            try? await file.value.setAttributes(to: attributes)
+        }
+        try await file.value.close()
     }
 }
 
@@ -196,6 +352,8 @@ private actor OpenFiles {
     private var order: [String] = []
     /// Reads in progress per file.
     private var readers: [String: Int] = [:]
+    /// Files replaced or removed while being read: closed once the read ends.
+    private var outdated: Set<String> = []
 
     init(sftp: SFTPClient) {
         self.sftp = sftp
@@ -233,7 +391,27 @@ private actor OpenFiles {
     func release(_ path: String) {
         guard let count = readers[path] else { return }
         readers[path] = count > 1 ? count - 1 : nil
+        if readers[path] == nil, outdated.remove(path) != nil {
+            close(path)
+        }
         evictIfNeeded()
+    }
+
+    /// Closes the file at `path` if it's open and nobody is reading it, so the
+    /// next read opens whatever is at that name by then.
+    func forget(_ path: String) {
+        guard opening[path] != nil else { return }
+        if readers[path] == nil {
+            close(path)
+        } else {
+            outdated.insert(path)
+        }
+    }
+
+    private func close(_ path: String) {
+        order.removeAll { $0 == path }
+        guard let task = opening.removeValue(forKey: path) else { return }
+        Task { if let file = try? await task.value { try? await file.value.close() } }
     }
 
     func closeAll() async {
@@ -241,6 +419,7 @@ private actor OpenFiles {
         opening.removeAll()
         order.removeAll()
         readers.removeAll()
+        outdated.removeAll()
         for task in tasks {
             if let file = try? await task.value { try? await file.value.close() }
         }

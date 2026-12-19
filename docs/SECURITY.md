@@ -1,17 +1,19 @@
 # Privacy & Security
 
-Unibrow is designed as a **local-first** file browser and terminal. Files on your machines go directly between them and your iPhone, over SMB or SSH. There is no cloud backend, analytics SDK, or third-party file relay. Folders you add from the Files app (iCloud Drive, other apps) are read through iOS instead; see [Files app folders](#files-app-folders).
+Unibrow is designed as a **local-first** file browser and terminal. Files on your machines go directly between them and your iPhone or Mac, over SMB or SSH. There is no cloud backend, analytics SDK, or third-party file relay. Folders you add from the Files app (iCloud Drive, other apps) are read through iOS instead; see [Files app folders](#files-app-folders).
 
-The app has a plain-language version of this page at Settings → About → Guides → How Unibrow Works → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
+Most of this page is about the iPhone app. The Mac app connects the same way with the same code, and what's different about it is in [The Mac app](#the-mac-app).
+
+The iPhone app has a plain-language version of this page at Settings → About → Guides → How Unibrow Works → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
 
 ```
 ┌─────────────┐   SMB (optional SMB3 encryption)       ┌─────────────┐
 │   unibrow   │ ◄────────────────────────────────────► │  Your NAS   │
-│   (iOS)     │   SSH and SFTP (always encrypted)      │  / server   │
+│ (iOS, Mac)  │   SSH and SFTP (always encrypted)      │  / server   │
 └─────────────┘                                        └─────────────┘
        │
        ▼
- Local only: Keychain · encrypted thumbnail cache
+ Local only: Keychain · encrypted thumbnail cache (iPhone)
 ```
 
 ---
@@ -22,6 +24,8 @@ The app has a plain-language version of this page at Settings → About → Guid
 
 - File listings, thumbnails, images, and videos are fetched over **SMB2/3** using [AMSMB2](https://github.com/amosavian/AMSMB2) (libsmb2).
 - The app talks **only** to servers you configure. No other network endpoints are used for file access.
+- **A share that stops answering is let go of.** The SMB library keeps a request it has given up waiting on, and would write a late answer into memory that's been reused since. So once a request times out, Unibrow sends nothing more on that connection and doesn't close it either: it's left idle until the app quits. The Mac's windows open a new one themselves; on the iPhone, go back to the list of machines and open it again. Requests that were already waiting on the old connection can't be called back, so this makes the problem much less likely, not impossible. The library has fixed it since 4.0.3, its newest release, and this rule goes when Unibrow moves to a release with the fix.
+- **A server that hangs up can't end the app.** Writing to a closed connection raises a signal (SIGPIPE) the SMB library doesn't guard against. Unibrow ignores it for the whole app, so the write fails like any other.
 - **AirPlay** is an exception, and it's off unless you turn it on in Settings → Files → Video Player. With it on, Apple's player can send the video you're watching to the TV or receiver you pick. iOS handles that connection.
 
 ### SSH and SFTP
@@ -199,6 +203,115 @@ Quick actions can be run from the Shortcuts app and Siri (**Run Quick Action**).
 
 ---
 
+## The Mac app
+
+Unibrow for the Mac browses the same machines over the same SMB and SSH code, so everything above about connections, host keys, several addresses, status checks and SMB3 encryption holds for it too. It has no terminal, quick actions, thumbnails, video player, AirPlay or Shortcuts yet, so the sections about those don't apply. What's different:
+
+### The sandbox
+
+The Mac app runs in the **App Sandbox** with the hardened runtime. Its entitlements (`Config/UnibrowMac.entitlements`) allow four things:
+
+| Entitlement | What it's for |
+|---|---|
+| `app-sandbox` | Turns the sandbox on |
+| `network.client` | Outgoing connections to your machines. It can't accept incoming ones |
+| `files.user-selected.read-write` | Files and folders you pick in a panel or drag in from Finder, and where you drop a drag out |
+| `files.downloads.read-write` | Your Downloads folder, where downloads go |
+
+It can't read the rest of your home folder, and it has no access to the camera, microphone, contacts or location. If the app, or one of the libraries reading what a server sends, had a bug, this is the most it could reach.
+
+A Release build, which is what `make mac-install` puts in `/Applications`, is signed with exactly those four. Xcode adds a fifth to builds signed for development (`get-task-allow`, which lets a debugger attach); Release builds leave it out, so with the hardened runtime, and System Integrity Protection on as it is by default, another program on your Mac can't attach to Unibrow as a debugger and read the passwords it's holding. Debug builds (`make mac`) keep it.
+
+**One piece runs outside the sandbox: the Dock tile plug-in.** It keeps the icon you chose in Settings on the Dock while the app is closed (`unibrowDockTile/`). macOS has the Dock load a plug-in like this into a helper program of its own (`com.apple.dock.external.extra`), which isn't sandboxed, so it's written to do one thing:
+
+- It draws one of the pictures built into it. It makes no network connections, and reads no files but those pictures and its own one-line settings file.
+- It never sees a server, a password, or anything a server sent. The app doesn't share its settings or its container with it.
+- The one thing it takes from outside is the name of an icon, in a notification from the app. A name that isn't one of its icons is ignored. Any program on your Mac could send that notification; the most it does is switch Unibrow's Dock icon to another of the four.
+
+The first connection to a machine on your network makes macOS ask whether Unibrow may find devices on your local network. Without it, machines on your network can't be reached.
+
+### Passwords
+
+Passwords are kept in your **login keychain** as application passwords under `com.joeyscarim.unibrow`, with the same account names as on the iPhone (`machine|<id>|smb`, `machine|<id>|ssh`). You can see and delete them in Keychain Access.
+
+- macOS lets Unibrow read them without asking, and asks you before letting any other app.
+- They aren't synced through iCloud Keychain, and the two apps don't share them: backups never hold passwords, so a machine brought over from the iPhone asks for its password the first time.
+- The password prompt has **Remember it in my Keychain**. With it off, the password is kept in memory until the app quits.
+- A password is held in memory by each window and transfer that's using it.
+
+### Uploads and replacing files
+
+- **Nothing half-written under the real name.** A file is written under a hidden temporary name beside where it's going (`.name.unibrow-partial`), checked for size, and renamed into place. A file being replaced stays as it was until its replacement has fully arrived. Cancel and failure delete the temporary file. If the app is killed mid-upload, the temporary file is left on the server; trying the same upload again clears it.
+- **A lost connection never costs both copies.** If the connection drops while the old file is being deleted, there's no telling whether the server did it. The new copy, which arrived whole, is kept under its temporary name and the error says where it is. Trying again finishes the job.
+- **Replacing asks first.** A name that's already there offers Replace (Merge for a folder), Keep Both and Skip. Merging replaces files with the same names and leaves everything else in the folder alone.
+- **A replaced file keeps its permissions** over SFTP: the new file is made with the old one's read, write and run permissions before any of it is written, so a private file is never readable by others on the server while its replacement arrives, and a script can still be run. It doesn't keep its owner: the new file belongs to the login you used. Set-user-ID bits are not carried over. On a share, the server decides who can open a new file from the folder it's in.
+- **Links.** Replacing a link replaces the link, not what it points at. The temporary file is always made new, so a link someone left under that name on a shared server isn't written through. A share lists a link without saying what it leads to, so a copy looks first: a link to a folder is left out, and one the server won't open is reported, not copied as an empty file.
+- **Names from the server.** Paths are built from names. A name with a slash in it, `.` or `..` is refused, so nothing a server sends can point a copy or a delete outside the folder it's working in.
+- **Names going to a share.** A share puts `\` between folders, so a file your Mac calls `..\..\x` would be written two folders above where you sent it. A name with any of `\ / : * ? " < > |` in it is refused before anything is sent (on a Windows server a colon would make a hidden stream inside another file), and every path sent to a share is checked for a backslash. Uploads to SMB and SFTP servers send accented letters as single characters, as Finder does.
+
+### Downloads
+
+- **Never replace.** A download whose name is taken gets a number, like "notes 2.txt". Download To… and drags to Finder go only where you say.
+- **Quarantined.** macOS marks what a sandboxed app downloads, so an app or script among your downloads is checked by Gatekeeper before it first runs, as if it came from a browser.
+- **Whole or not at all.** Downloads use the same temporary name, and a drag to Finder is put together in the app's own temporary space and moved to where you dropped it only once it's complete.
+
+### Deleting, renaming and moving
+
+- **Deleting is for good**, since servers have no Trash. It always asks first, says so, and names what's selected.
+- **Links are never followed.** A link is deleted as a link. Deleting a folder that holds a link to somewhere else leaves that somewhere else alone. (An SMB server that presents a link as an ordinary folder can't be told apart from one; there, as in Finder, the folder's contents go.) A share that does say something is a link would delete, rename or move the folder it leads to and leave the link, so Unibrow refuses all three for a link to a folder and says why.
+- **It stops at the first thing it can't delete** and tells you, rather than carrying on around it.
+- **Renaming and moving never replace.** If the new name is taken, it's refused.
+
+### Copies on this Mac
+
+Quick Look and other apps need a real file, so the app downloads a copy for them into a folder of its own, inside its sandbox container (`tmp/Unibrow-<UUID>/`, a new one each launch).
+
+| Copy | How long it's kept |
+|---|---|
+| For Quick Look | Until the preview closes |
+| For Open and Open With | Until you click Done for that file, or quit |
+| For a drag to Finder | Until it's been moved to where you dropped it |
+
+Anything left by a crash is deleted the next time the app starts, unless another copy of the app is running (they'd be its files).
+
+**What Quick Look is given.** On the Mac, Quick Look is also how photos and videos are shown, so it's given every kind of file, up to 1 GB:
+
+- **Web pages are shown as text.** HTML, XHTML and SVG files, saved pages (`.webarchive`, `.mhtml`) and link files (`.webloc`, `.url`) are shown as what's written in them, never opened as a page, so one from a server can't run scripts or load anything from the internet.
+- **A file of no known type** is shown as text if its start reads as text.
+- **Every other file** keeps its name and is shown the way Finder would show it. That includes documents, photos and videos, and any previewer that an app on your Mac adds for its own files.
+
+**Open and Open With hand the file to another app**, which treats it like any file on your Mac, so open files only from machines you trust. While a file is open that way:
+
+- A save is uploaded over the file on the server once it has settled, through the same replace steps as any upload.
+- If the server's copy changed since you opened it, nothing is uploaded until you choose Replace Server Copy.
+- Quitting asks first, because a save made after that wouldn't be uploaded.
+
+### Transfers in the background
+
+Each transfer opens connections of its own, so closing a window doesn't stop it. A transfer has no window to show a fingerprint in, so it **refuses an SSH server key that's new or has changed**; the key is trusted when a window first connects. Settings → Trusted Servers lists the trusted keys and can forget them.
+
+Quitting while transfers run asks first, then stops them and waits a few seconds for each to delete its unfinished file.
+
+### Other things it does
+
+- **Open in Terminal** opens an `ssh://` link with your username and the machine's address in the Mac's Terminal. No password is passed, and Terminal checks the server's key against its own list (`~/.ssh/known_hosts`), not Unibrow's.
+- **Import a Backup** reads the file you pick and adds its machines and favorites. Snippets and iPhone settings in it are ignored, and the file isn't kept.
+- **Copy Path** puts the selected paths on the clipboard.
+- **Debug builds only:** made-up demo machines and a self-check that works the windows (`-UnibrowDemo`, `-UnibrowCheck`). Neither is in a Release build.
+
+### Where the Mac app keeps things
+
+| Data | Location | Protection |
+|------|----------|------------|
+| Machines (no passwords), favorites, settings | UserDefaults, in the app's container | App Sandbox |
+| SMB and SSH passwords | Login keychain (`com.joeyscarim.unibrow`) | Only Unibrow can read them without asking |
+| SSH host keys (public) | UserDefaults, in the app's container | App Sandbox |
+| Copies for Quick Look, other apps and drags | `tmp/Unibrow-<UUID>/` in the app's container | App Sandbox; deleted as above |
+| Downloads | Your Downloads folder, or where you chose | Ordinary files, marked as downloaded |
+| The name of the chosen Dock icon | `~/Library/Preferences/com.joeyscarim.unibrow.DockTile.plist`, kept by the Dock tile plug-in outside the container | None needed: one word, like `cyclops` |
+
+---
+
 ## Other local data
 
 | Data | Location | Protection |
@@ -235,6 +348,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - Streaming videos and images without writing them to disk
 - Deleting files opened in Quick Look as soon as they close, and never rendering web content from a server
 - Running quick actions from Shortcuts only on an unlocked phone, only with saved commands, and only on machines whose key is already trusted
+- On the Mac: staying inside the App Sandbox, never leaving half a file under a real name, never replacing a download, keeping a replaced file's permissions over SFTP, and never following a link when deleting
 
 ### What it does not protect against
 
@@ -244,32 +358,51 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - **Server-side access** — anyone who can sign in to a machine, or open its share, sees the same files
 - **Secrets in snippets** — commands are plain text in the app's settings and in backup files
 - **SMB encryption off** — LAN traffic may be readable on the network segment
+- **Deleting the wrong thing** — a delete on a server can't be undone, on either app. The Mac app asks first, and that's the only safeguard
+- **Files you open in other apps on the Mac** — once a file from a server is handed to another app, that app decides what happens with it
+- **Other software on your Mac** — apps that aren't sandboxed can read your Downloads folder like any other folder
 
 ---
 
 ## Security-related source files
 
+`Core/` is shared by both apps, `unibrow/` is the iPhone app, `unibrowMac/` is the Mac app and `unibrowDockTile/` is its Dock tile plug-in.
+
 | File | Role |
 |------|------|
-| `unibrow/Security/KeychainIdentifiers.swift` | Shared Keychain service ID and legacy migration constants |
-| `unibrow/Security/ThumbnailCacheEncryption.swift` | AES-GCM key generation and Keychain storage |
-| `unibrow/Security/ProtectedFileStorage.swift` | File protection classes, encrypted thumbnail I/O |
-| `unibrow/Security/KeychainService.swift` | SMB and SSH password Keychain access |
+| `Core/Security/KeychainIdentifiers.swift` | Shared Keychain service ID and legacy migration constants |
+| `Core/Security/ThumbnailCacheEncryption.swift` | AES-GCM key generation and Keychain storage |
+| `Core/Security/ProtectedFileStorage.swift` | File protection classes, encrypted thumbnail I/O |
+| `Core/Security/KeychainService.swift` | SMB and SSH password Keychain access |
+| `Core/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
+| `Core/SSH/DirectTransferScripts.swift` | The scripts behind direct copying |
+| `Core/SSH/QuickActionScript.swift` | The line a quick action types, and keeping it out of shell history |
+| `Core/SSH/ShellChannel.swift` | The shell a quick action runs in, and closing it |
+| `Core/SSH/MachineInfo.swift` | The Get Info script |
+| `Core/RemoteFiles/FilePreview.swift` | Quick Look rules: which files, safe names, what's shown as text |
+| `Core/RemoteFiles/RemoteFileSystem.swift` | `RemotePath`: building paths from names, and refusing unsafe ones |
+| `Core/RemoteFiles/SMBRules.swift` | Which names a share can hold, and what an SMB error says about the connection |
+| `Core/RemoteFiles/SMBFileSystem.swift` | Letting go of a share that stops answering; ignoring SIGPIPE |
+| `Core/RemoteFiles/FileDates.swift` | Dates the protocols can't carry |
+| `Core/Transfers/CopyEngine.swift` | Temporary names, replacing only once a copy is whole, cleaning up |
+| `Core/Transfers/RemoteDelete.swift` | Deleting without following links |
+| `Core/Transfers/PlaceConnector.swift` | Connections for transfers, which refuse unknown server keys |
+| `Core/RemoteFiles/SFTPFileSystem.swift` | Making a new file with the permissions of the one it replaces |
+| `Core/Machines/FilesAppFolders.swift` | Bookmarks to Files app folders |
+| `Core/Machines/Machine.swift` | Per-machine `useEncryption` setting (`SMBService`) |
+| `Core/Machines/MachinesStore.swift` | Password account names, deleting passwords, migration |
+| `Core/Machines/PasswordStore.swift` | Reading and saving machine passwords |
+| `Core/Backup/AppBackup.swift` | What backup files hold (no passwords) |
 | `unibrow/SMB/SMBStore.swift` | SMB connection, encryption flag, cache handling |
-| `unibrow/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
+| `unibrow/Features/Files/FilePreviewDownload.swift` | Quick Look downloads on the iPhone: protection and cleanup |
 | `unibrow/Features/Settings/KnownHostsView.swift` | Known Hosts list: fingerprints, forgetting keys |
-| `unibrow/Features/Files/SendTo/DirectTransferScripts.swift` | The scripts behind direct copying |
-| `unibrow/Features/Files/FilePreview.swift` | Quick Look downloads: which files, safe names, protection, cleanup |
-| `unibrow/SSH/QuickActionScript.swift` | The line a quick action types, and keeping it out of shell history |
-| `unibrow/SSH/ShellChannel.swift` | The shell a quick action runs in, and closing it |
-| `unibrow/SSH/MachineInfo.swift` | The Get Info script |
-| `unibrow/Machines/FilesAppFolders.swift` | Bookmarks to Files app folders |
 | `unibrow/Shortcuts/RunQuickActionIntent.swift` | Run Quick Action for Shortcuts and Siri |
 | `unibrow/Features/Settings/SecurityView.swift` | The in-app Security page |
-| `unibrow/Machines/Machine.swift` | Per-machine `useEncryption` setting (`SMBService`) |
-| `unibrow/Machines/MachinesStore.swift` | Password account names, deleting passwords, migration |
-| `unibrow/Machines/PasswordStore.swift` | Reading and saving machine passwords |
-| `unibrow/Shared/AppBackup.swift` | What backup files hold (no passwords) |
+| `Config/UnibrowMac.entitlements` | What the Mac app's sandbox allows |
+| `unibrowDockTile/DockTilePlugIn.swift` | The Dock tile plug-in, the one piece that runs outside the sandbox |
+| `unibrowMac/Support/TemporaryFiles.swift` | The Mac app's temporary copies and their cleanup |
+| `unibrowMac/Editing/EditSessions.swift` | Files open in other apps: uploading saves, checking the server's copy first |
+| `unibrowMac/Browser/BrowserModel.swift` | Asking before replacing and deleting; numbering downloads |
 
 ---
 

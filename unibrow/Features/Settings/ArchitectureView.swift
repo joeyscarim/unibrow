@@ -16,19 +16,14 @@ struct ArchitectureView: View {
                     detail: "Seven objects made at launch are shared with every screen: the machines, the snippets, the favorites, the folders from the Files app, the folder open in Files, the SSH connections, and which services are online.",
                     systemImage: "shippingbox"
                 )
+                DocRow(
+                    title: "A Mac App Alongside",
+                    detail: "Unibrow for the Mac is a file browser for the same machines. The two apps share the code for machines, connections and files, kept in a folder called Core, and each has screens of its own.",
+                    systemImage: "macbook.and.iphone"
+                )
             }
 
-            Section("Folders") {
-                DocRow(
-                    title: "App",
-                    detail: "Launch, the shared stores, and the tabs.",
-                    systemImage: "app"
-                )
-                DocRow(
-                    title: "Features",
-                    detail: "One folder per part of the app: Files (with Quick Look and Copy To), Gallery, Video, Terminal, the Machines page and machine form, and Settings.",
-                    systemImage: "square.grid.2x2"
-                )
+            Section("Folders Shared With the Mac App") {
                 DocRow(
                     title: "Machines",
                     detail: "What a machine is, saving them, their passwords, and the online checks. Favorites and Files app folders are here too.",
@@ -36,23 +31,18 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "RemoteFiles",
-                    detail: "One way to list folders and read files, with SMB, SFTP and Files app versions, plus the bridge that feeds files to Apple's video player.",
+                    detail: "One way to list folders, read files and change them, with SMB, SFTP and on-device versions, plus the bridge that feeds files to Apple's video player.",
                     systemImage: "folder.badge.gearshape"
                 )
                 DocRow(
-                    title: "SMB",
-                    detail: "The store behind Files (whichever protocol a folder uses) and the thumbnail pipeline.",
-                    systemImage: "photo.on.rectangle"
+                    title: "Transfers",
+                    detail: "Copying files and folders between any two places, a queue for the copies, and deleting. The Mac app's uploads and downloads run on it.",
+                    systemImage: "arrow.up.arrow.down"
                 )
                 DocRow(
                     title: "SSH",
-                    detail: "The shared connections, terminal sessions, SFTP, quick actions, Get Info, Test Connection, snippets and known hosts.",
+                    detail: "The shared connections, terminal sessions, SFTP, quick actions, Get Info, Test Connection and known hosts.",
                     systemImage: "apple.terminal"
-                )
-                DocRow(
-                    title: "Shortcuts",
-                    detail: "Run Quick Action, for the Shortcuts app and Siri.",
-                    systemImage: "square.2.layers.3d"
                 )
                 DocRow(
                     title: "Security",
@@ -60,9 +50,37 @@ struct ArchitectureView: View {
                     systemImage: "lock.shield"
                 )
                 DocRow(
-                    title: "Shared",
-                    detail: "Pieces used across screens: machine rows and tiles, tags, themes, and backups.",
+                    title: "Backup and Shared",
+                    detail: "The backup file, and the pieces both apps show: machine icons, tags and the server-key alert.",
                     systemImage: "square.on.square"
+                )
+            }
+
+            Section("Folders for This App") {
+                DocRow(
+                    title: "App",
+                    detail: "Launch, the shared stores, and the tabs.",
+                    systemImage: "app"
+                )
+                DocRow(
+                    title: "Features",
+                    detail: "One folder per part of the app: Files (with Quick Look and Copy To), Gallery, Video, Terminal (with snippets), the Machines page and machine form, and Settings.",
+                    systemImage: "square.grid.2x2"
+                )
+                DocRow(
+                    title: "SMB",
+                    detail: "The store behind Files (whichever protocol a folder uses) and the thumbnail pipeline.",
+                    systemImage: "photo.on.rectangle"
+                )
+                DocRow(
+                    title: "Shortcuts",
+                    detail: "Run Quick Action, for the Shortcuts app and Siri.",
+                    systemImage: "square.2.layers.3d"
+                )
+                DocRow(
+                    title: "Shared",
+                    detail: "Pieces used across screens: machine rows and tiles, themes, and the settings a backup keeps.",
+                    systemImage: "rectangle.on.rectangle"
                 )
             }
 
@@ -79,7 +97,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "One Way to Read Files",
-                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players, Quick Look and Copy To work the same for each.",
+                    detail: "Everything in Files comes down to listing folders, reading parts of files and making new folders. SMB, SFTP and folders from the Files app all do that, so browsing, thumbnails, the photo viewer, both video players, Quick Look and Copy To work the same for each. The Mac app's uploads, downloads and deletes are built on the same thing.",
                     systemImage: "doc.on.doc"
                 )
                 DocRow(
