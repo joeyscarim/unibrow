@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One entry in a Settings → About → Docs page: an icon, a title and a paragraph.
+/// One entry in a Settings → About → Guides → How Unibrow Works page: an icon, a title and a paragraph.
 struct DocRow: View {
     let title: String
     let detail: String

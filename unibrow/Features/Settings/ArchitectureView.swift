@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → About → Docs → Architecture: how the code is organized, in brief.
+/// Settings → About → Guides → How Unibrow Works → Architecture: how the code is organized, in brief.
 /// Keep it in step with `docs/ARCHITECTURE.md`.
 struct ArchitectureView: View {
     var body: some View {
@@ -74,7 +74,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "Whichever Address Answers",
-                    detail: "A machine can have several addresses, like a home one and a Tailscale one. Every connection tries them all at once and uses the first in the list that answers, remembered until the iPhone's network changes.",
+                    detail: "A machine can have several addresses, like a home one and a Tailscale one. Every connection tries them all at once and uses the first in the list that answers, remembered until the iPhone's network changes. A paused address stays in the list but isn't tried.",
                     systemImage: "arrow.triangle.branch"
                 )
                 DocRow(

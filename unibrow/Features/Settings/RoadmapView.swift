@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → About → Docs → Roadmap: ideas planned for the app, grouped by area.
+/// Settings → About → Guides → How Unibrow Works → Roadmap: ideas planned for the app, grouped by area.
 /// Nothing here is promised or dated. This is the only copy of the roadmap.
 struct RoadmapView: View {
     var body: some View {

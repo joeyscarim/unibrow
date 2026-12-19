@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → About → Docs → Performance: what the app does to stay quick, in plain
+/// Settings → About → Guides → How Unibrow Works → Performance: what the app does to stay quick, in plain
 /// terms. Keep it in step with `docs/PERFORMANCE.md`.
 struct PerformanceView: View {
     var body: some View {

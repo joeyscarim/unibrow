@@ -2,7 +2,7 @@
 
 How the Unibrow codebase is organized, and the few ideas that hold it together.
 
-The app has a short version of this page at Settings → About → Docs → Architecture (`unibrow/Features/Settings/ArchitectureView.swift`). Keep the two in step.
+The app has a short version of this page at Settings → About → Guides → How Unibrow Works → Architecture (`unibrow/Features/Settings/ArchitectureView.swift`). Keep the two in step.
 
 ---
 
@@ -150,4 +150,4 @@ Versions and licenses are in `OpenSourcePackagesView`.
 | `docs/PERFORMANCE.md` | How it stays fast |
 | `docs/ARCHITECTURE.md` | This page |
 
-Security, Performance and Architecture each have a plain-language page in Settings → About → Docs. The roadmap is there too (`RoadmapView`).
+Security, Performance and Architecture each have a plain-language page in Settings → About → Guides, under How Unibrow Works. The roadmap is there too (`RoadmapView`).

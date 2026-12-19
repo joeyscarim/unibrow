@@ -2,7 +2,7 @@
 
 Unibrow is designed as a **local-first** file browser and terminal. Files on your machines go directly between them and your iPhone, over SMB or SSH. There is no cloud backend, analytics SDK, or third-party file relay. Folders you add from the Files app (iCloud Drive, other apps) are read through iOS instead; see [Files app folders](#files-app-folders).
 
-The app has a plain-language version of this page at Settings → About → Docs → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
+The app has a plain-language version of this page at Settings → About → Guides → How Unibrow Works → Security (`unibrow/Features/Settings/SecurityView.swift`). Keep the two in step.
 
 ```
 ┌─────────────┐   SMB (optional SMB3 encryption)       ┌─────────────┐

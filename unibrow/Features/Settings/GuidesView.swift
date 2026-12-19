@@ -91,7 +91,8 @@ enum Guide: String, CaseIterable, Identifiable {
     }
 }
 
-/// Settings → About → Guides: every guide, grouped by the kind of machine it's for.
+/// Settings → About → Guides: every guide, grouped by the kind of machine it's
+/// for, then the pages on how the app itself works.
 struct GuidesView: View {
     var body: some View {
         List {
@@ -100,6 +101,32 @@ struct GuidesView: View {
                     ForEach(device.guides) { guide in
                         GuideLink(guide)
                     }
+                }
+            }
+
+            Section("How Unibrow Works") {
+                NavigationLink {
+                    SecurityView()
+                } label: {
+                    Label("Security", systemImage: "lock.shield")
+                }
+
+                NavigationLink {
+                    PerformanceView()
+                } label: {
+                    Label("Performance", systemImage: "gauge.with.dots.needle.67percent")
+                }
+
+                NavigationLink {
+                    ArchitectureView()
+                } label: {
+                    Label("Architecture", systemImage: "square.stack.3d.up")
+                }
+
+                NavigationLink {
+                    RoadmapView()
+                } label: {
+                    Label("Roadmap", systemImage: "map")
                 }
             }
         }
