@@ -76,7 +76,7 @@ struct KnownHostsView: View {
     private func machines(using host: SSHKnownHost) -> [Machine] {
         machinesStore.machines.filter { machine in
             guard let ssh = machine.ssh, ssh.port == host.port else { return false }
-            return machine.addresses.contains { $0.lowercased() == host.host }
+            return machine.allAddresses.contains { $0.lowercased() == host.host }
         }
     }
 

@@ -58,6 +58,8 @@ struct MachineFormView: View {
     struct AddressDraft: Identifiable, Equatable {
         var id = UUID()
         var text = ""
+        /// Kept in the list but skipped when connecting.
+        var isPaused = false
     }
 
     struct ShareDraft: Identifiable, Equatable {
@@ -78,8 +80,10 @@ struct MachineFormView: View {
         var initialShares: [ShareDraft] = []
         if let machine {
             _name = State(initialValue: machine.name)
-            if !machine.addresses.isEmpty {
-                _addresses = State(initialValue: machine.addresses.map { AddressDraft(text: $0) })
+            if !machine.allAddresses.isEmpty {
+                _addresses = State(initialValue: machine.allAddresses.map {
+                    AddressDraft(text: $0, isPaused: machine.isPaused($0))
+                })
             }
             _icon = State(initialValue: machine.icon)
             _location = State(initialValue: machine.locationSetting)
@@ -272,7 +276,7 @@ struct MachineFormView: View {
         Section {
             ForEach($addresses) { $address in
                 let index = addresses.firstIndex { $0.id == address.id } ?? 0
-                LabeledContent(addresses.count > 1 ? "\(index + 1)." : "Address") {
+                LabeledContent {
                     TextField("Host or IP", text: $address.text)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -281,15 +285,43 @@ struct MachineFormView: View {
                         .focused($focusedField, equals: .address(address.id))
                         .submitLabel(.done)
                         .onSubmit { focusedField = nil }
+                        .foregroundStyle(address.isPaused ? .secondary : .primary)
+                } label: {
+                    if addresses.count > 1 {
+                        HStack(spacing: 6) {
+                            Text("\(index + 1).")
+                            if address.isPaused {
+                                Text("Paused")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Text("Address")
+                    }
                 }
                 .swipeActions(edge: .leading) {
                     if index > 0 {
                         Button {
                             withAnimation { moveToTop(address.id) }
                         } label: {
-                            Label("Try First", systemImage: "arrow.up.to.line")
+                            Label("Move to Top", systemImage: "arrow.up.to.line")
                         }
                         .tint(.accentColor)
+                    }
+                    if address.isPaused {
+                        Button {
+                            withAnimation { address.isPaused = false }
+                        } label: {
+                            Label("Resume", systemImage: "play.fill")
+                        }
+                        .tint(.green)
+                    } else if canPause(address.id) {
+                        Button {
+                            withAnimation { address.isPaused = true }
+                        } label: {
+                            Label("Pause", systemImage: "pause.fill")
+                        }
+                        .tint(.orange)
                     }
                 }
                 .swipeActions(edge: .trailing) {
@@ -299,6 +331,8 @@ struct MachineFormView: View {
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
+                        // The app-wide accent tint would otherwise turn this green.
+                        .tint(.red)
                     }
                 }
             }
@@ -314,7 +348,7 @@ struct MachineFormView: View {
             Text(addresses.count > 1 ? "Addresses" : "Address")
         } footer: {
             if addresses.count > 1 {
-                Text("Every address is tried at once, and the first in this list that answers is used, so put the one at home first. Swipe right on an address to try it first.")
+                Text("Every address is tried at once, and the first in this list that answers is used, so put the one at home first. Swipe right on an address to move it to the top, or to pause it so it's skipped.")
             } else {
                 Text("Add a second address, like a Tailscale one, to reach this machine when you're away from home.")
             }
@@ -585,9 +619,27 @@ struct MachineFormView: View {
         string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The addresses as typed, without schemes, blanks or repeats, in order.
+    /// The addresses to connect at, as typed, without schemes, blanks,
+    /// repeats or paused ones, in order.
     private var cleanedAddresses: [String] {
+        ReachableAddress.clean(addresses.filter { !$0.isPaused }.map { cleanAddress($0.text) })
+    }
+
+    /// Every address, paused ones included, cleaned the same way.
+    private var allCleanedAddresses: [String] {
         ReachableAddress.clean(addresses.map { cleanAddress($0.text) })
+    }
+
+    /// The paused addresses, unless the same one is also in the list unpaused.
+    private var pausedAddresses: [String] {
+        let active = Set(cleanedAddresses.map { $0.lowercased() })
+        return ReachableAddress.clean(addresses.filter(\.isPaused).map { cleanAddress($0.text) })
+            .filter { !active.contains($0.lowercased()) }
+    }
+
+    /// Pausing leaves at least one address on.
+    private func canPause(_ id: UUID) -> Bool {
+        addresses.contains { $0.id != id && !$0.isPaused && !trimmed($0.text).isEmpty }
     }
 
     private func cleanAddress(_ text: String) -> String {
@@ -758,15 +810,15 @@ struct MachineFormView: View {
             )
         }
 
-        let addresses = cleanedAddresses
-        let resolvedName = trimmed(name).isEmpty ? addresses.first ?? "" : trimmed(name)
+        let resolvedName = trimmed(name).isEmpty ? cleanedAddresses.first ?? "" : trimmed(name)
 
         let machine = Machine(
             id: machineToEdit?.id ?? UUID(),
             name: resolvedName,
             icon: icon,
             location: location == .automatic ? nil : location,
-            addresses: addresses,
+            addresses: allCleanedAddresses,
+            pausedAddresses: pausedAddresses,
             smb: smb,
             ssh: ssh,
             showSharesInFiles: showSharesInFiles

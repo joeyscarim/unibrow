@@ -12,10 +12,12 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
     var icon: ConnectionIcon?
     /// Local/Remote tag. nil means work it out from the address.
     var location: ConnectionLocationSetting?
-    /// Hostnames or IP addresses, in the order to try: say a home address,
-    /// then a Tailscale one. Connecting uses the first that answers (see
-    /// `ReachableAddress`).
-    var addresses: [String]
+    /// Every hostname or IP address, paused or not, in the order to try: say
+    /// a home address, then a Tailscale one.
+    var allAddresses: [String]
+    /// Addresses kept in the list but skipped when connecting, e.g. the home
+    /// one turned off to force Tailscale. At least one address stays on.
+    var pausedAddresses: [String]
     var smb: SMBService?
     var ssh: SSHService?
     /// Only for machines hidden from Files before SSH got its own Files
@@ -29,6 +31,7 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         icon: ConnectionIcon? = nil,
         location: ConnectionLocationSetting? = nil,
         addresses: [String],
+        pausedAddresses: [String] = [],
         smb: SMBService? = nil,
         ssh: SSHService? = nil,
         showSharesInFiles: Bool = true
@@ -37,10 +40,21 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         self.name = name
         self.icon = icon
         self.location = location
-        self.addresses = addresses
+        self.allAddresses = addresses
+        self.pausedAddresses = pausedAddresses
         self.smb = smb
         self.ssh = ssh
         self.showSharesInFiles = showSharesInFiles
+    }
+
+    /// The addresses to connect at, in order: every one that isn't paused.
+    /// Connecting uses the first that answers (see `ReachableAddress`).
+    var addresses: [String] {
+        allAddresses.filter { !isPaused($0) }
+    }
+
+    func isPaused(_ address: String) -> Bool {
+        pausedAddresses.contains { $0.lowercased() == address.lowercased() }
     }
 
     /// The first address: the one shown when it isn't known which answers.
@@ -137,7 +151,8 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
 
     // Decoded by hand so fields added later can be missing from saved data.
     private enum CodingKeys: String, CodingKey {
-        case id, name, icon, location, addresses, smb, ssh
+        case id, name, icon, location, smb, ssh, pausedAddresses
+        case allAddresses = "addresses"
         case showSharesInFiles = "showInFiles"
     }
 
@@ -152,7 +167,8 @@ struct Machine: Identifiable, Codable, Equatable, Hashable {
         name = try container.decode(String.self, forKey: .name)
         icon = try? container.decodeIfPresent(ConnectionIcon.self, forKey: .icon)
         location = try? container.decodeIfPresent(ConnectionLocationSetting.self, forKey: .location)
-        addresses = try container.decodeIfPresent([String].self, forKey: .addresses) ?? []
+        allAddresses = try container.decodeIfPresent([String].self, forKey: .allAddresses) ?? []
+        pausedAddresses = try container.decodeIfPresent([String].self, forKey: .pausedAddresses) ?? []
         smb = try container.decodeIfPresent(SMBService.self, forKey: .smb)
         ssh = try container.decodeIfPresent(SSHService.self, forKey: .ssh)
         showSharesInFiles = try container.decodeIfPresent(Bool.self, forKey: .showSharesInFiles) ?? true
