@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main, mac-app]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      - name: Test the code both apps share
+        run: >
+          xcodebuild test -project unibrow.xcodeproj -scheme CoreTests
+          -destination "platform=macOS,arch=$(uname -m)"
+          -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Build the Mac app (unsigned)
+        run: >
+          xcodebuild build -project unibrow.xcodeproj -scheme unibrowMac -configuration Debug
+          -destination "generic/platform=macOS"
+          -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Build the iPhone app for the Simulator (unsigned)
+        run: >
+          xcodebuild build -project unibrow.xcodeproj -scheme unibrow -configuration Debug
+          -destination "generic/platform=iOS Simulator"
+          -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -quiet
