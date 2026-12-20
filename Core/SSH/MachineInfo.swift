@@ -287,9 +287,13 @@ extension MachineInfo {
     }
 
     /// Leaves out mounts the system keeps for itself: boot partitions,
-    /// container storage, and macOS's hidden volumes and simulator images.
+    /// container storage, and macOS's hidden volumes, simulator images and
+    /// Xcode's folder of paired devices.
     private static func isShownMount(_ mountPoint: String) -> Bool {
         if mountPoint == "/System/Volumes/Data" { return true }
+        // Xcode's device service mounts this in a home folder. It's no disk:
+        // it reports a made-up 1 TiB with nothing used.
+        if mountPoint.hasSuffix("/Library/Developer/CoreDevice/DeviceFS") { return false }
         let hidden = [
             "/boot", "/dev", "/proc", "/sys", "/run", "/snap", "/var/lib/docker", "/var/lib/containers",
             "/System/Volumes", "/System/Developer", "/private/var", "/Library/Developer/CoreSimulator",
