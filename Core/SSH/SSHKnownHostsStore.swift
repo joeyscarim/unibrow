@@ -180,7 +180,7 @@ nonisolated final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDe
             return
         }
 
-        if knownKey == nil, otherHosts.contains(where: { SSHKnownHostsStore.knownKey(host: $0, port: port) == presentedKey }) {
+        if knownKey == nil, otherHosts.contains(where: { SSHKnownHostsStore.knownKey(host: $0, port: self.port) == presentedKey }) {
             SSHKnownHostsStore.trust(presentedKey, host: host, port: port)
             validationCompletePromise.succeed(())
             return
