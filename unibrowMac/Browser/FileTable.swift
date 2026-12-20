@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The file list. It's an AppKit table rather than a SwiftUI one for the
 /// things Finder has taught people to expect: dragging to and from Finder,
@@ -43,7 +42,7 @@ struct FileTable: NSViewRepresentable {
         table.delegate = coordinator
         table.target = coordinator
         table.doubleAction = #selector(Coordinator.doubleClicked(_:))
-        table.registerForDraggedTypes([.fileURL, Coordinator.entryType])
+        table.registerForDraggedTypes(FileListActions.droppedTypes)
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
 
@@ -72,27 +71,18 @@ struct FileTable: NSViewRepresentable {
     // MARK: - Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSTextFieldDelegate,
-        NSFilePromiseProviderDelegate {
-        /// Rides along on a drag that starts here, so a drop back onto a
-        /// folder in the same list is known to be a move on the server.
-        static let entryType = NSPasteboard.PasteboardType("com.joeyscarim.unibrow.entry-path")
-
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSTextFieldDelegate {
         let model: BrowserModel
+        let actions: FileListActions
         weak var table: FileTableView?
         private var entries: [RemoteFileEntry] = []
         /// True while the table is being brought in line with the model, so
         /// the changes that causes aren't sent back as if the person made them.
         private var isSyncing = false
 
-        private let promiseQueue: OperationQueue = {
-            let queue = OperationQueue()
-            queue.name = "unibrow.file-promises"
-            return queue
-        }()
-
         init(model: BrowserModel) {
             self.model = model
+            actions = FileListActions(model: model)
         }
 
         /// Brings the table in line with the model.
@@ -233,11 +223,7 @@ struct FileTable: NSViewRepresentable {
             table.scrollRowToVisible(row)
             field.isEditable = true
             table.window?.makeFirstResponder(field)
-            // Like Finder: the name is selected, the extension isn't.
-            let entry = entries[row]
-            let stem = entry.isDirectory ? entry.name : (entry.name as NSString).deletingPathExtension
-            let length = (stem.isEmpty ? entry.name : stem).utf16.count
-            field.currentEditor()?.selectedRange = NSRange(location: 0, length: length)
+            field.currentEditor()?.selectedRange = FileListActions.nameRange(of: entries[row])
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
@@ -263,53 +249,13 @@ struct FileTable: NSViewRepresentable {
         // MARK: Dragging out
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard entries.indices.contains(row), let session = model.session else { return nil }
-            let entry = entries[row]
-            guard !entry.isSpecial else { return nil }
-            let type: UTType = entry.isDirectory ? .folder : (FileKinds.type(for: MediaFileTypes.fileExtension(entry.name)) ?? .data)
-            let provider = EntryPromiseProvider(fileType: type.identifier, delegate: self)
-            provider.entryPath = entry.path
-            provider.userInfo = PromisedEntry(path: entry.path, name: entry.name, connector: session.connector)
-            return provider
-        }
-
-        func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-            (filePromiseProvider.userInfo as? PromisedEntry)?.name ?? "Download"
-        }
-
-        func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue {
-            promiseQueue
-        }
-
-        nonisolated func filePromiseProvider(
-            _ filePromiseProvider: NSFilePromiseProvider,
-            writePromiseTo url: URL,
-            completionHandler: @escaping (Error?) -> Void
-        ) {
-            nonisolated(unsafe) let finish = completionHandler
-            guard let promised = filePromiseProvider.userInfo as? PromisedEntry else {
-                finish(CocoaError(.fileNoSuchFile))
-                return
-            }
-            Task { @MainActor [weak self] in
-                guard let self else {
-                    finish(CancellationError())
-                    return
-                }
-                do {
-                    try await self.model.downloadForDrag(promised, to: url)
-                    finish(nil)
-                } catch {
-                    finish(error)
-                }
-            }
+            entries.indices.contains(row) ? actions.pasteboardWriter(for: entries[row]) : nil
         }
 
         // MARK: Dropping in
 
-        private func draggedEntries(_ info: NSDraggingInfo) -> [RemoteFileEntry] {
-            let paths = Set(info.draggingPasteboard.pasteboardItems?.compactMap { $0.string(forType: Self.entryType) } ?? [])
-            return entries.filter { paths.contains($0.path) }
+        private func folder(at row: Int, _ dropOperation: NSTableView.DropOperation) -> RemoteFileEntry? {
+            dropOperation == .on && entries.indices.contains(row) && entries[row].isDirectory ? entries[row] : nil
         }
 
         func tableView(
@@ -318,27 +264,14 @@ struct FileTable: NSViewRepresentable {
             proposedRow row: Int,
             proposedDropOperation dropOperation: NSTableView.DropOperation
         ) -> NSDragOperation {
-            guard model.isBrowsing else { return [] }
-            let folder: RemoteFileEntry? = dropOperation == .on && entries.indices.contains(row) && entries[row].isDirectory
-                ? entries[row] : nil
-
-            // From this same list: a move, and only onto a folder.
-            if (info.draggingSource as? NSTableView) === tableView {
-                guard let folder else { return [] }
-                let moving = draggedEntries(info)
-                let wouldLoop = moving.contains { $0.path == folder.path || ($0.isDirectory && RemotePath.isInside(folder.path, folder: $0.path)) }
-                return moving.isEmpty || wouldLoop ? [] : .move
-            }
-
-            // From Finder: an upload, into the folder under the pointer or
-            // else into the one that's open.
-            guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else {
-                return []
-            }
-            if folder == nil {
+            let folder = folder(at: row, dropOperation)
+            let fromHere = (info.draggingSource as? NSTableView) === tableView
+            let operation = actions.dropOperation(info, onto: folder, fromHere: fromHere, among: entries)
+            // An upload that isn't onto a folder lights up the whole list.
+            if operation == .copy, folder == nil {
                 tableView.setDropRow(-1, dropOperation: .on)
             }
-            return .copy
+            return operation
         }
 
         func tableView(
@@ -347,31 +280,14 @@ struct FileTable: NSViewRepresentable {
             row: Int,
             dropOperation: NSTableView.DropOperation
         ) -> Bool {
-            let folder: RemoteFileEntry? = dropOperation == .on && entries.indices.contains(row) && entries[row].isDirectory
-                ? entries[row] : nil
-
-            if (info.draggingSource as? NSTableView) === tableView {
-                let moving = draggedEntries(info)
-                guard let folder, !moving.isEmpty else { return false }
-                model.move(moving, into: folder.path)
-                return true
-            }
-
-            guard let target = folder?.path ?? model.location?.path,
-                  let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-                  !urls.isEmpty else {
-                return false
-            }
-            model.upload(urls, into: target)
-            return true
+            let fromHere = (info.draggingSource as? NSTableView) === tableView
+            return actions.acceptDrop(info, onto: folder(at: row, dropOperation), fromHere: fromHere, among: entries)
         }
 
         // MARK: Right-click menu
 
         func menuNeedsUpdate(_ menu: NSMenu) {
-            menu.removeAllItems()
-            guard let table, model.isBrowsing else { return }
-
+            guard let table else { return menu.removeAllItems() }
             // Right-clicking something that isn't selected means that one thing.
             let clicked = table.clickedRow
             if clicked >= 0, !table.selectedRowIndexes.contains(clicked) {
@@ -380,94 +296,8 @@ struct FileTable: NSViewRepresentable {
                 table.deselectAll(nil)
             }
             pushSelection()
-            let chosen = selectedEntries
-
-            if chosen.count == 1, let only = chosen.first {
-                menu.addItem(ActionMenuItem("Open") { [model] in model.open(only) })
-                if !only.isDirectory, !only.isSpecial {
-                    let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
-                    openWith.submenu = openWithMenu(for: only)
-                    menu.addItem(openWith)
-                    menu.addItem(ActionMenuItem("Quick Look") { [model] in model.quickLook() })
-                }
-                menu.addItem(.separator())
-            }
-            if !chosen.isEmpty {
-                menu.addItem(ActionMenuItem("Download") { [model] in model.downloadSelection() })
-                menu.addItem(ActionMenuItem("Download To…") { [model] in model.chooseFolderAndDownload() })
-                menu.addItem(ActionMenuItem("Copy To…") { [model] in model.chooseWhereToCopy() })
-                menu.addItem(.separator())
-                if chosen.count == 1 {
-                    menu.addItem(ActionMenuItem("Rename") { [weak self] in self?.renameSelected() })
-                }
-                menu.addItem(ActionMenuItem("Delete…") { [model] in model.deleteSelection() })
-                menu.addItem(ActionMenuItem(chosen.count == 1 ? "Copy Path" : "Copy Paths") { [model] in model.copyPaths() })
-                menu.addItem(.separator())
-            }
-            menu.addItem(ActionMenuItem("New Folder…") { [model] in model.isNamingNewFolder = true })
-            menu.addItem(ActionMenuItem("Upload…") { [model] in model.chooseFilesToUpload() })
-            menu.addItem(ActionMenuItem("Reload") { [model] in model.reload() })
+            actions.fillMenu(menu, for: selectedEntries) { [weak self] in self?.renameSelected() }
         }
-
-        private func openWithMenu(for entry: RemoteFileEntry) -> NSMenu {
-            let menu = NSMenu()
-            let type = FileKinds.type(for: MediaFileTypes.fileExtension(entry.name)) ?? .data
-            let usual = NSWorkspace.shared.urlForApplication(toOpen: type)
-            // The sandbox only lets the app start others it can see, which
-            // leaves out ones kept in the home folder. The usual app is
-            // started by the Mac instead, wherever it is, and Other… reaches
-            // the rest.
-            var applications = NSWorkspace.shared.urlsForApplications(toOpen: type).filter { application in
-                application != usual && FileManager.default.isReadableFile(atPath: application.appendingPathComponent("Contents/Info.plist").path)
-            }
-            if let usual { applications.insert(usual, at: 0) }
-
-            for (index, application) in applications.prefix(15).enumerated() {
-                let isUsual = index == 0 && usual != nil
-                let name = FileKinds.appName(at: application)
-                let item = ActionMenuItem(isUsual ? "\(name) (default)" : name) { [model] in
-                    model.openInApp(entry, with: isUsual ? nil : application)
-                }
-                let icon = NSWorkspace.shared.icon(forFile: application.path)
-                icon.size = NSSize(width: 16, height: 16)
-                item.image = icon
-                menu.addItem(item)
-                if isUsual, applications.count > 1 { menu.addItem(.separator()) }
-            }
-            if !applications.isEmpty { menu.addItem(.separator()) }
-            menu.addItem(ActionMenuItem("Other…") { [model] in
-                let panel = NSOpenPanel()
-                panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-                panel.allowedContentTypes = [.application]
-                panel.allowsMultipleSelection = false
-                panel.prompt = "Open"
-                panel.message = "Choose an app to open “\(entry.name)” with."
-                if panel.runModal() == .OK, let application = panel.url {
-                    model.openInApp(entry, with: application)
-                }
-            })
-            return menu
-        }
-    }
-}
-
-/// What a drag to Finder promises: one file or folder on a server.
-nonisolated struct PromisedEntry: Sendable {
-    let path: String
-    let name: String
-    let connector: PlaceConnector
-}
-
-/// A file promise that also says which row it is, for drops back onto the list.
-final class EntryPromiseProvider: NSFilePromiseProvider {
-    var entryPath = ""
-
-    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
-        super.writableTypes(for: pasteboard) + [FileTable.Coordinator.entryType]
-    }
-
-    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
-        type == FileTable.Coordinator.entryType ? entryPath : super.pasteboardPropertyList(forType: type)
     }
 }
 
@@ -477,6 +307,16 @@ final class FileTableView: NSTableView {
     var onSpace: (() -> Void)?
     var onReturn: (() -> Void)?
     var onOpen: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Switching from icons leaves the keyboard with nothing; it carries
+        // on here.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, window.firstResponder === window else { return }
+            window.makeFirstResponder(self)
+        }
+    }
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -534,25 +374,5 @@ final class FileCellView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
-    }
-}
-
-/// A menu item that runs a closure.
-final class ActionMenuItem: NSMenuItem {
-    private let handler: () -> Void
-
-    init(_ title: String, handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(run), keyEquivalent: "")
-        target = self
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) is not used")
-    }
-
-    @objc private func run() {
-        handler()
     }
 }

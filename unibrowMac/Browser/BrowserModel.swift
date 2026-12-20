@@ -4,6 +4,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// How a window's file list is ordered. Folders always come first.
+/// How a window shows the open folder: a grid of icons, or a list with columns.
+enum FileViewStyle: String {
+    case icons, list
+}
+
 struct FileSort: Equatable {
     enum Key: String {
         case name, size, kind, modified
@@ -116,6 +121,8 @@ final class BrowserModel: ObservableObject {
     }
 
     static let hiddenFilesKey = "mac_show_hidden_files"
+    /// The view last chosen, which a new window starts with.
+    static let viewStyleKey = "mac_view_style"
     /// Opening a file bigger than this in another app asks first, since the
     /// whole file is downloaded to do it.
     static let largeFileSize: Int64 = 200 * 1024 * 1024
@@ -135,6 +142,12 @@ final class BrowserModel: ObservableObject {
     }
     @Published var filter = "" {
         didSet { if filter != oldValue { applyFilterAndSort() } }
+    }
+    /// Each window has its own; the last one chosen is remembered for the next.
+    @Published var viewStyle: FileViewStyle {
+        didSet {
+            if viewStyle != oldValue { UserDefaults.standard.set(viewStyle.rawValue, forKey: Self.viewStyleKey) }
+        }
     }
     @Published var showsHiddenFiles: Bool {
         didSet {
@@ -204,6 +217,7 @@ final class BrowserModel: ObservableObject {
     init(isChooser: Bool = false) {
         app = .shared
         showsHiddenFiles = UserDefaults.standard.bool(forKey: Self.hiddenFilesKey)
+        viewStyle = UserDefaults.standard.string(forKey: Self.viewStyleKey).flatMap(FileViewStyle.init(rawValue:)) ?? .list
         if !isChooser { app.browsers.add(self) }
 
         app.queue.ended

@@ -12,7 +12,7 @@ The iPhone app has a short version of this page at Settings → About → Guides
 
 - **Two SwiftUI apps**, for iOS 26.5 and macOS 26, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads, copying) is explicit, e.g. `Task.detached` in `ThumbnailRenderer` and `@concurrent` in `CopyEngine`.
 - **UIKit** on the iPhone only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), the emoji field for snippet folders (`EditSnippetFolderView`), and the swipe down that closes photos and videos (`PullDownGesture`).
-- **AppKit** on the Mac only where SwiftUI falls short: the file list (`FileTable` wraps an `NSTableView`, for dragging to and from Finder, renaming in place and typing to select), the terminal (`TerminalSurface` wraps SwiftTerm's `TerminalView`), and the alerts and file panels a window shows (`NSAlert`, `NSOpenPanel`).
+- **AppKit** on the Mac only where SwiftUI falls short: the files in a folder (`FileTable` wraps an `NSTableView` and `FileIconView` an `NSCollectionView`, for dragging to and from Finder, renaming in place and typing to select), the terminal (`TerminalSurface` wraps SwiftTerm's `TerminalView`), and the alerts and file panels a window shows (`NSAlert`, `NSOpenPanel`).
 - **No backend.** The apps talk only to the machines you add.
 - **File-system-synchronized groups:** new files under `Core/`, `unibrow/`, `unibrowMac/`, `unibrowMacIcons/`, `unibrowDockTile/` and `CoreTests/` are picked up by the project automatically.
 
@@ -55,7 +55,7 @@ unibrow/            The iPhone app
 
 unibrowMac/         The Mac app
 ├── App/              Launch, menus, what every window shares (AppModel)
-├── Browser/          The browser window: sidebar, file list, path bar, the Copy To sheet, and the model behind them
+├── Browser/          The browser window: sidebar, file list and icons, path bar, the Copy To sheet, and the model behind them
 ├── Transfers/        The Transfers window
 ├── Terminal/         Terminal and quick action windows, the Terminal menu, the snippet editors
 ├── Editing/          Files open in other apps, uploaded when saved
@@ -216,7 +216,7 @@ A file browser for the same machines, made to do what a separate SFTP and SMB cl
 
 ### Windows
 
-- **Browser windows** (`BrowserWindow`): machines and favorites down the side (`SidebarView`), the open folder in the middle (`FileTable`), a path bar above and a status bar below. File → New Window opens another.
+- **Browser windows** (`BrowserWindow`): machines and favorites down the side (`SidebarView`), the open folder in the middle, as a list (`FileTable`) or as icons (`FileIconView`), a path bar above and a status bar below. File → New Window opens another.
 - **Transfers** (`TransfersWindow`, ⌥⌘L): every upload, download and copy with its progress, and Stop, Try Again and Show in Finder.
 - **Terminal windows** (`TerminalWindow`): a shell on one machine. A machine can have several.
 - **Quick action windows** (`QuickActionWindow`): one command running on one machine, and what it printed.
@@ -226,6 +226,7 @@ A file browser for the same machines, made to do what a separate SFTP and SMB cl
 
 `BrowserModel` is one window: where it is, what's listed, and everything that can be done there. It keeps one connection open for browsing (`PlaceSession`). Anything that takes a while (a transfer, a delete, a copy for Quick Look) opens a connection of its own through the session's `PlaceConnector`, so the window stays quick and can be closed.
 
+- **List or icons.** View → as Icons (⌘1) and as List (⌘2), or the switch in the toolbar. Each window has its own, and a new one starts with the last chosen (`mac_view_style`). The two views share what they do the same way (`FileListActions`): dragging out, taking drops, and the right-click menu. Icons have no column headers, so View → Sort By sorts either. There are no thumbnails yet: a picture shows its kind's icon, as in the list.
 - **Passwords** come from the Keychain. A machine without one, as after importing a backup, asks the first time (`PasswordSheet`) and saves what's typed unless told not to.
 - **Uploads** go to the queue. A name that's already there asks first: Replace (Merge for a folder), Keep Both or Skip.
 - **Downloads** go to the Downloads folder, or wherever Download To… says. A name that's taken gets a number; a download never replaces anything.
@@ -284,7 +285,7 @@ Finder and Spotlight always show Forest. The pictures are made from the iPhone a
 
 ### Demo machines and the window check
 
-Debug builds can run without a server. `-UnibrowDemo YES` lists made-up machines whose files are folders in the app's temporary space (`DemoContent`), with snippets of their own, kept apart from the real ones. `make mac-check` goes further (`WindowCheck` in `DemoMode.swift`): the app works its own windows through browsing, transfers, copying from one machine to another (through the Mac, and directly, with `MadeUpMachines` standing in for the machines' SSH), renaming, moving, deleting, Quick Look, editing and choosing an icon, checks what happened each time, prints a report and quits. Its windows stay invisible while it runs. It's the real, sandboxed build, so it also shows that the app can upload a file it's been handed from outside its own space and download into a folder it's been handed, which is how the sandbox treats files picked in a panel or dropped from Finder. `CHECK_SYSTEM=1 make mac-check` also tries the Downloads folder and the Keychain, with a file and an item made for the purpose and removed again.
+Debug builds can run without a server. `-UnibrowDemo YES` lists made-up machines whose files are folders in the app's temporary space (`DemoContent`), with snippets of their own, kept apart from the real ones. `make mac-check` goes further (`WindowCheck` in `DemoMode.swift`): the app works its own windows through browsing, the icon view, transfers, copying from one machine to another (through the Mac, and directly, with `MadeUpMachines` standing in for the machines' SSH), renaming, moving, deleting, Quick Look, editing and choosing an icon, checks what happened each time, prints a report and quits. Its windows stay invisible while it runs. It's the real, sandboxed build, so it also shows that the app can upload a file it's been handed from outside its own space and download into a folder it's been handed, which is how the sandbox treats files picked in a panel or dropped from Finder. `CHECK_SYSTEM=1 make mac-check` also tries the Downloads folder and the Keychain, with a file and an item made for the purpose and removed again.
 
 The demo machines have nothing to open a terminal on, and their made-up addresses are never dialed, so on its own the check only covers what the terminal and quick action windows say then, the snippet editors and Settings. `make mac-check-servers` gives it a real shell: the script starts its own copy of this Mac's `sshd`, the same way the tests do (below), and hands the app where it is and a key made for the run. The check then opens terminals and quick actions on it: the question about its key, typing, snippets, what a program may and may not do to the Mac, settings reaching an open terminal, find, disconnecting and reconnecting, starting in a folder, a quick action's output and exit code, carrying on in a terminal, and connections closing with their windows.
 

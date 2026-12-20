@@ -173,6 +173,7 @@ final class WindowCheck {
         await settle(700)
         picture("start")
         await browsing(model, demo)
+        await iconView(model)
         await transfers(model, demo)
         await copies(model, demo)
         await direct(model, demo)
@@ -253,6 +254,133 @@ final class WindowCheck {
 
         model.sidebarSelection = .place(machineID: nas.id, placeID: nas.placeID(of: nas.places[0]))
         _ = await wait(until: { model.phase == .loaded && model.location?.path == "/" && model.session?.isShare == true })
+    }
+
+    /// The folder as icons: the same files, selection, keys and menu as the
+    /// list, and the choice remembered.
+    private func iconView(_ model: BrowserModel) async {
+        let styleBefore = UserDefaults.standard.string(forKey: BrowserModel.viewStyleKey)
+        let windowStyleBefore = model.viewStyle
+        cleanups.append {
+            model.viewStyle = windowStyleBefore
+            UserDefaults.standard.set(styleBefore, forKey: BrowserModel.viewStyleKey)
+        }
+        model.viewStyle = .list
+        let window = model.window
+        func grid() -> FileIconCollectionView? { Self.views(FileIconCollectionView.self, in: window?.contentView).first }
+        func table() -> FileTableView? { Self.views(FileTableView.self, in: window?.contentView).first }
+        func names(_ grid: FileIconCollectionView) -> [String] {
+            (0..<grid.numberOfItems(inSection: 0)).compactMap {
+                (grid.item(at: IndexPath(item: $0, section: 0)) as? FileIconItem)?.textField?.stringValue
+            }
+        }
+        _ = await wait(until: { table() != nil })
+
+        let viewMenu = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu?.items ?? []
+        let viewItems = viewMenu.map(\.title)
+        check(
+            "the View menu switches between icons and a list, and sorts",
+            ["as Icons", "as List", "Sort By"].allSatisfy(viewItems.contains)
+                && viewMenu.first { $0.title == "as Icons" }?.keyEquivalent == "1"
+                && viewMenu.first { $0.title == "as List" }?.keyEquivalent == "2",
+            viewItems.joined(separator: ", ")
+        )
+
+        model.viewStyle = .icons
+        guard await wait(until: { grid() != nil && table() == nil }), let icons = grid() else {
+            return check("as Icons shows the folder as icons", false)
+        }
+        icons.layoutSubtreeIfNeeded()
+        check("as Icons shows the folder as icons", names(icons) == model.entries.map(\.name), names(icons).joined(separator: ", "))
+        check(
+            "and is remembered for the next window",
+            UserDefaults.standard.string(forKey: BrowserModel.viewStyleKey) == FileViewStyle.icons.rawValue
+        )
+
+        if let photos = entry("Photos", model) {
+            model.selection = [photos]
+            let shown = await wait(until: { icons.selectionIndexPaths.map(\.item) == [3] })
+            check("what's selected is selected among the icons", shown, "\(icons.selectionIndexPaths.map(\.item))")
+        }
+        await settle()
+        picture("icons")
+
+        window?.makeFirstResponder(icons)
+        pressKey("r", code: 15, in: window)
+        let typed = await wait(until: { model.selection.map(\.name) == ["Read me.txt"] })
+        check("typing a name's start selects it among the icons", typed, model.selection.map(\.name).joined(separator: ", "))
+
+        pressKey("\r", code: 36, in: window)
+        let editor = { (window?.firstResponder as? NSTextView).flatMap { $0.isDescendant(of: icons) ? $0 : nil } }
+        let renaming = await wait(until: { editor() != nil })
+        check(
+            "Return starts renaming it, with the name and not the extension selected",
+            renaming && editor()?.selectedRange == NSRange(location: 0, length: 7),
+            "\(String(describing: editor()?.selectedRange))"
+        )
+        pressKey("\u{1b}", code: 53, in: window)
+        let cancelled = await wait(until: { window?.firstResponder === icons })
+        await settle()
+        check(
+            "Escape stops renaming and leaves the name alone",
+            cancelled && entry("Read me.txt", model) != nil && model.activity == nil,
+            "\(String(describing: window?.firstResponder)): \(names(icons).joined(separator: ", "))"
+        )
+
+        if let first = icons.item(at: IndexPath(item: 0, section: 0))?.view, let iconWindow = window {
+            let point = first.convert(NSPoint(x: first.bounds.midX, y: first.bounds.midY), to: nil)
+            let click = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: iconWindow.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )
+            if let click, let menu = icons.menu(for: click) {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                let items = menu.items.map(\.title)
+                check(
+                    "right-clicking an icon selects it and offers what the list does",
+                    model.selection.map(\.name) == ["Backups"] && ["Open", "Download", "Copy To…", "Rename", "Delete…"].allSatisfy(items.contains),
+                    "\(model.selection.map(\.name)): \(items.joined(separator: ", "))"
+                )
+            } else {
+                check("right-clicking an icon selects it and offers what the list does", false, "no menu")
+            }
+        }
+
+        model.goInto("/Movies")
+        _ = await wait(until: { model.location?.path == "/Movies" && model.phase == .loaded && !model.isListing })
+        model.sort = FileSort(key: .size, ascending: false)
+        let sorted = await wait(until: { grid().map(names)?.first == "Tears of Steel.mov" })
+        check("Sort By sorts the icons too", sorted, grid().map(names)?.joined(separator: ", ") ?? "no icons")
+        model.sort = FileSort()
+        model.goUp()
+        _ = await wait(until: { model.location?.path == "/" && !model.isListing })
+
+        model.viewStyle = .list
+        let backToList = await wait(until: { table() != nil && grid() == nil })
+        check("as List goes back to the list", backToList)
+        model.selection = []
+    }
+
+    /// Hands a key straight to a window, for the window's first responder.
+    /// The check's windows are never key, so a key sent through the app
+    /// would reach none of them.
+    private func pressKey(_ characters: String, code: UInt16, in window: NSWindow?) {
+        guard let window else { return }
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ) else { return }
+            window.sendEvent(event)
+        }
+    }
+
+    private static func views<View: NSView>(_ kind: View.Type, in view: NSView?) -> [View] {
+        guard let view else { return [] }
+        return view.subviews.flatMap { subview in
+            (subview as? View).map { [$0] } ?? views(kind, in: subview)
+        }
     }
 
     private func transfers(_ model: BrowserModel, _ demo: DemoContent) async {

@@ -84,6 +84,15 @@ struct BrowserCommands: Commands {
         window?.copyRequest == nil ? window : nil
     }
 
+    /// On while the window in front shows its folder that way; choosing it
+    /// switches the window to it.
+    private func viewStyle(_ style: FileViewStyle) -> Binding<Bool> {
+        Binding(
+            get: { browser?.viewStyle == style },
+            set: { if $0 { browser?.viewStyle = style } }
+        )
+    }
+
     var body: some Commands {
         // The standard panel, with the release stage after the version.
         CommandGroup(replacing: .appInfo) {
@@ -143,6 +152,32 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Toggle("as Icons", isOn: viewStyle(.icons))
+                .keyboardShortcut("1")
+                .disabled(browser == nil)
+            Toggle("as List", isOn: viewStyle(.list))
+                .keyboardShortcut("2")
+                .disabled(browser == nil)
+
+            Divider()
+
+            // The list sorts by its column headers too; icons have none.
+            Picker("Sort By", selection: Binding(
+                get: { browser?.sort.key ?? .name },
+                set: { key in
+                    // Like Finder: newest and biggest first, names and kinds A to Z.
+                    browser?.sort = FileSort(key: key, ascending: key == .name || key == .kind)
+                }
+            )) {
+                Text("Name").tag(FileSort.Key.name)
+                Text("Kind").tag(FileSort.Key.kind)
+                Text("Date Modified").tag(FileSort.Key.modified)
+                Text("Size").tag(FileSort.Key.size)
+            }
+            .disabled(browser == nil)
+
+            Divider()
+
             Toggle("Show Hidden Files", isOn: Binding(
                 get: { browser?.showsHiddenFiles ?? false },
                 set: { browser?.showsHiddenFiles = $0 }

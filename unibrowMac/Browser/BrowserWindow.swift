@@ -64,6 +64,15 @@ struct BrowserWindow: View {
                 .disabled(!model.canGoForward)
                 .help("Forward")
         }
+        ToolbarItem {
+            Picker("View", selection: $model.viewStyle) {
+                Label("Icons", systemImage: "square.grid.2x2").tag(FileViewStyle.icons)
+                Label("List", systemImage: "list.bullet").tag(FileViewStyle.list)
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.iconOnly)
+            .help("Show the folder as icons or as a list")
+        }
         ToolbarItemGroup {
             Button { model.chooseFilesToUpload() } label: { Label("Upload", systemImage: "arrow.up.circle") }
                 .disabled(!model.isBrowsing)
@@ -186,7 +195,7 @@ struct BrowserDetail: View {
         case .empty:
             WelcomeView(machineForm: $machineForm)
         case .loaded:
-            FileTable(model: model)
+            files
                 .overlay {
                     if model.entries.isEmpty {
                         emptyFolder.allowsHitTesting(false)
@@ -194,6 +203,13 @@ struct BrowserDetail: View {
                 }
         case .connecting, .loading, .failed, .needsPassword:
             PlaceStatus(model: model) { machineForm = MachineFormRequest(machine: $0) }
+        }
+    }
+
+    @ViewBuilder private var files: some View {
+        switch model.viewStyle {
+        case .icons: FileIconView(model: model)
+        case .list: FileTable(model: model)
         }
     }
 
