@@ -63,7 +63,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and how credential
 
 ## Build from source
 
-Requires Xcode 26 or later and an iPhone on iOS 26.5 or later.
+Requires Xcode 27 or later and an iPhone on iOS 26.5 or later.
 
 ```sh
 git clone <this repo>
