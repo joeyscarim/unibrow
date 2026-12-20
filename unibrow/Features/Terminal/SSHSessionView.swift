@@ -5,7 +5,7 @@ struct SSHSessionView: View {
     @StateObject private var keyboard = TerminalKeyboardController()
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
-    private var terminalPreferences = StoredTerminalPreferences()
+    private let terminalPreferences = StoredTerminalPreferences()
 
     @State private var newSnippet: NewSnippetRequest?
     @State private var snippetToEdit: SSHSnippet?
