@@ -30,16 +30,7 @@ struct SidebarView: View {
             if !shown.isEmpty {
                 Section("Favorites") {
                     ForEach(shown) { favorite in
-                        Label {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(favorite.name)
-                                    .lineLimit(1)
-                                Text(machineName(of: favorite))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        } icon: {
+                        TwoLineLabel(title: favorite.name, detail: machineName(of: favorite)) {
                             Image(systemName: "star.fill")
                                 .foregroundStyle(.yellow)
                         }
@@ -82,11 +73,14 @@ struct SidebarView: View {
         let places = machine.places
         if places.isEmpty {
             // Set up for the iPhone's terminal only: listed so it can be edited.
-            machineLabel(machine, showsDot: false, reachability: nil, detail: "Not set up for files")
-                .foregroundStyle(.secondary)
-                .contextMenu { machineMenu(machine) }
+            TwoLineLabel(title: machine.name, detail: "Not set up for files") {
+                ConnectionIconView(icon: machine.displayIcon, size: 18)
+            }
+            .help(machine.displayAddress(at: status.address(of: machine)))
+            .foregroundStyle(.secondary)
+            .contextMenu { machineMenu(machine) }
         } else if places.count == 1, let place = places.first {
-            machineLabel(machine, showsDot: true, reachability: reachability(of: place, on: machine), detail: nil)
+            machineLabel(machine, showsDot: true, reachability: reachability(of: place, on: machine))
                 .tag(SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place)))
                 .contextMenu { machineMenu(machine) }
         } else {
@@ -110,7 +104,7 @@ struct SidebarView: View {
                     .tag(SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place)))
                 }
             } label: {
-                machineLabel(machine, showsDot: false, reachability: nil, detail: nil)
+                machineLabel(machine, showsDot: false, reachability: nil)
                     .contextMenu { machineMenu(machine) }
             }
         }
@@ -119,20 +113,12 @@ struct SidebarView: View {
     private func machineLabel(
         _ machine: Machine,
         showsDot: Bool,
-        reachability: MachineStatusStore.Reachability?,
-        detail: String?
+        reachability: MachineStatusStore.Reachability?
     ) -> some View {
         Label {
             HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(machine.name)
-                        .lineLimit(1)
-                    if let detail {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text(machine.name)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 if showsDot {
                     StatusDot(reachability: reachability)
@@ -170,6 +156,39 @@ struct SidebarView: View {
 
     private func machineName(of favorite: FavoriteFolder) -> String {
         app.listedMachines.first { $0.id == favorite.machineID }?.name ?? ""
+    }
+}
+
+/// A sidebar row with a smaller line under its name. A `Label` lines its icon
+/// up with the first line of text, which leaves it sitting high beside two
+/// lines; this moves it down to the middle of both.
+private struct TwoLineLabel<Icon: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let icon: Icon
+
+    /// How far the middle of both lines is below the middle of the first.
+    @State private var drop: CGFloat = 0
+
+    private static var lineSpacing: CGFloat { 1 }
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: Self.lineSpacing) {
+                Text(title)
+                    .lineLimit(1)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        drop = (height + Self.lineSpacing) / 2
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } icon: {
+            icon.offset(y: drop)
+        }
     }
 }
 
