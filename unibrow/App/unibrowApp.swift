@@ -9,7 +9,8 @@ import SwiftUI
 struct unibrowApp: App {
     @StateObject private var smbStore = SMBStore()
     @StateObject private var machinesStore: MachinesStore
-    @StateObject private var sshSnippetsStore = SSHSnippetsStore()
+    /// Siri and Shortcuts suggest quick actions by name, so they hear of every change.
+    @StateObject private var sshSnippetsStore = SSHSnippetsStore(didSave: UnibrowShortcuts.refreshQuickActionNames)
     /// Folders starred in Files.
     @StateObject private var favoriteFoldersStore = FavoriteFoldersStore()
     /// Folders picked from the Files app, browsed in Files.

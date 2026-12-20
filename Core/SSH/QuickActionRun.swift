@@ -34,6 +34,9 @@ final class QuickActionRun: ObservableObject, Identifiable {
     /// True once the command printed something.
     @Published private(set) var hasOutput = false
     @Published private(set) var pendingHostKey: SSHHostKeyChallenge?
+    /// Whether the run failed because the server turned the sign-in down, so
+    /// another password may be all it needs. Set before `state` says failed.
+    private(set) var signInWasRefused = false
     /// What the command printed, without colors, for Copy. The latest `maxOutput` characters.
     private(set) var output = ""
 
@@ -52,7 +55,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
     private var rows = 24
     private var hasViewSize = false
 
-    private let password: String
+    private let authentication: () -> SSHAuthenticationMethod
     private let pool: SSHConnectionPool
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
     /// Connecting and opening the shell.
@@ -69,11 +72,29 @@ final class QuickActionRun: ObservableObject, Identifiable {
     private var heldLease: SSHLease?
     private var isClosed = false
 
-    init(snippet: SSHSnippet, machineName: String, connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
+    /// Signs in with this password.
+    convenience init(snippet: SSHSnippet, machineName: String, connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
+        let username = connection.username
+        self.init(snippet: snippet, machineName: machineName, connection: connection, pool: pool) {
+            .passwordBased(username: username, password: password)
+        }
+    }
+
+    /// Signs in the way `authentication` says, asked each time it connects:
+    /// the Mac's quick action window, where a password typed after a refusal
+    /// is the one Run Again uses, and a server started to test against,
+    /// which takes a key.
+    init(
+        snippet: SSHSnippet,
+        machineName: String,
+        connection: SavedSSHConnection,
+        pool: SSHConnectionPool,
+        authentication: @escaping () -> SSHAuthenticationMethod
+    ) {
         self.snippet = snippet
         self.machineName = machineName
         self.connection = connection
-        self.password = password
+        self.authentication = authentication
         self.pool = pool
     }
 
@@ -138,6 +159,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
         func set(_ newState: State) { if isCurrent() { state = newState } }
 
         state = .connecting
+        signInWasRefused = false
         output = ""
         hasOutput = false
         parser = QuickActionOutputParser(script: QuickActionScript())
@@ -149,7 +171,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
         while true {
             var lease: SSHLease?
             do {
-                let acquired = try await pool.acquire(connection, password: password, purpose: .quickAction) { [weak self] challenge in
+                let acquired = try await pool.acquire(connection, authentication: authentication, purpose: .quickAction) { [weak self] challenge in
                     await self?.askToTrust(challenge) ?? false
                 }
                 lease = acquired
@@ -197,6 +219,9 @@ final class QuickActionRun: ObservableObject, Identifiable {
                     heldLease = nil
                     set(.connecting)
                     continue
+                }
+                if case SSHClientError.allAuthenticationOptionsFailed = error {
+                    signInWasRefused = true
                 }
                 set(.failed(SSHSession.describe(error)))
                 return

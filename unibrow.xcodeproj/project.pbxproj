@@ -18,6 +18,7 @@
 		B0A7002230300001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002630300001004CD263 /* Citadel */; };
 		B0A7002330300001004CD263 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002730300001004CD263 /* NIOCore */; };
 		B0A7002430300001004CD263 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002830300001004CD263 /* NIOSSH */; };
+		B0A7002930300001004CD263 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002A30300001004CD263 /* SwiftTerm */; };
 		B0A7002130300001004CD263 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = B0A7002530300001004CD263 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		B0A7004030300001004CD263 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004530300001004CD263 /* AMSMB2 */; };
 		B0A7004130300001004CD263 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = B0A7004630300001004CD263 /* Citadel */; };
@@ -137,6 +138,7 @@
 				B0A7002230300001004CD263 /* Citadel in Frameworks */,
 				B0A7002330300001004CD263 /* NIOCore in Frameworks */,
 				B0A7002430300001004CD263 /* NIOSSH in Frameworks */,
+				B0A7002930300001004CD263 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -255,6 +257,7 @@
 				B0A7002630300001004CD263 /* Citadel */,
 				B0A7002730300001004CD263 /* NIOCore */,
 				B0A7002830300001004CD263 /* NIOSSH */,
+				B0A7002A30300001004CD263 /* SwiftTerm */,
 			);
 			productName = unibrowMac;
 			productReference = B0A7001530300001004CD263 /* Unibrow.app */;
@@ -936,6 +939,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1C17A0A30200001004CD263 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
 			productName = NIOSSH;
+		};
+		B0A7002A30300001004CD263 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C17A0430200001004CD263 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 		B0A7004530300001004CD263 /* AMSMB2 */ = {
 			isa = XCSwiftPackageProductDependency;

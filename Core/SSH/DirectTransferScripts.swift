@@ -84,15 +84,21 @@ nonisolated enum DirectTransferScripts {
     /// can the source sign in to the destination? Prints `os=<uname>`,
     /// `source=ok|missing`, then `login=ok|failed|nossh`, with `detail=` lines
     /// saying why a login failed, and `host=` for the address that worked when
-    /// the destination has several. For a folder, also `bytes=` (the total size of
-    /// its files) and `tar=missing` if it can't be packed up; and on the same
-    /// machine, `inside=yes` if `destinationFolder` is the folder or inside it.
+    /// the destination has several. Also `bytes=`: a file's size, or the total
+    /// size of a folder's files. For a folder, `tar=missing` if it can't be
+    /// packed up; `real=` with the folder's own path when `sourcePath` is a
+    /// link to it, which is the path to give `start`; and on the same machine,
+    /// `inside=yes` if `destinationFolder` is the folder or inside it.
     /// `destination` is nil when sending to the same machine.
+    ///
+    /// Adding up a big folder takes a while. With `measuring` off there's no
+    /// `bytes=`: for asking only whether the copy could go ahead.
     static func check(
         sourcePath: String,
         destination: Destination?,
         isFolder: Bool = false,
-        destinationFolder: String? = nil
+        destinationFolder: String? = nil,
+        measuring: Bool = true
     ) -> String {
         var script = """
         echo "os=$(uname -s)"
@@ -100,8 +106,11 @@ nonisolated enum DirectTransferScripts {
 
         """
         if isFolder {
+            let size = measuring ? "; echo \"bytes=$(\(byteCount(of: "SRC")))\"" : ""
+            // Packing up a link would send the link, not the folder it points at.
             script += """
-            if [ -d "$SRC" ] && [ -r "$SRC" ] && [ -x "$SRC" ]; then echo source=ok; echo "bytes=$(\(byteCount(of: "SRC")))"
+            if [ -L "$SRC" ] && [ -d "$SRC" ]; then R=$(cd "$SRC" 2>/dev/null && pwd -P); if [ -n "$R" ]; then SRC=$R; printf 'real=%s\\n' "$R"; fi; fi
+            if [ -d "$SRC" ] && [ -r "$SRC" ] && [ -x "$SRC" ]; then echo source=ok\(size)
             else echo source=missing; fi
             command -v tar >/dev/null 2>&1 || echo tar=missing
 
@@ -116,7 +125,8 @@ nonisolated enum DirectTransferScripts {
             }
         } else {
             script += """
-            if [ -f "$SRC" ] && [ -r "$SRC" ]; then echo source=ok; else echo source=missing; fi
+            if [ -f "$SRC" ] && [ -r "$SRC" ]; then echo source=ok; echo "bytes=$(wc -c < "$SRC" | tr -d ' ')"
+            else echo source=missing; fi
 
             """
         }
@@ -218,7 +228,17 @@ nonisolated enum DirectTransferScripts {
     /// Run on the destination, with the file on stdin: writes it to the
     /// partial file, checks the size, then renames it into place. Anything
     /// short of the whole file is deleted, including when the connection drops.
-    static func receive(partialPath: String, finalPath: String, expectedSize: Int64?) -> String {
+    ///
+    /// A file already at `finalPath` is replaced only if `replace`, and a
+    /// folder there never is: `mv` would put the file inside it. `modified`
+    /// is the date to give the file, which would otherwise be dated now.
+    static func receive(
+        partialPath: String,
+        finalPath: String,
+        expectedSize: Int64?,
+        replace: Bool = true,
+        modified: Date? = nil
+    ) -> String {
         let sizeCheck: String
         if let expectedSize {
             sizeCheck = """
@@ -233,8 +253,32 @@ nonisolated enum DirectTransferScripts {
         P=\(quote(partialPath)); F=\(quote(finalPath))
         trap 'rm -f "$P"; exit 1' HUP INT TERM PIPE
         cat > "$P" || { rm -f "$P"; exit 1; }
-        \(sizeCheck)mv -f "$P" "$F" || { rm -f "$P"; exit 1; }
+        \(sizeCheck)\(inTheWay(replace: replace, otherwise: "exit 4"))
+        \(stamp(modified))mv -f "$P" "$F" || { rm -f "$P"; exit 1; }
         """
+    }
+
+    /// `sh` code that stops a file at `$P` taking the place of what's at
+    /// `$F` when it shouldn't: deletes `$P`, says why, and runs `otherwise`.
+    private static func inTheWay(replace: Bool, otherwise: String) -> String {
+        let folder = #"if [ -d "$F" ]; then rm -f "$P"; echo "A folder with that name is already there." >&2; \#(otherwise); fi"#
+        guard !replace else { return folder }
+        return folder + "\n" + #"if [ -e "$F" ] || [ -L "$F" ]; then rm -f "$P"; echo "Something with that name is already there." >&2; \#(otherwise); fi"#
+    }
+
+    /// `sh` code that dates the file at `$P`, or nothing for a date `touch`
+    /// has no way to write. The date is given in UTC, so the machine's own
+    /// time zone doesn't come into it.
+    private static func stamp(_ modified: Date?) -> String {
+        guard let modified else { return "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: modified)
+        guard let year = parts.year, (1970...9999).contains(year),
+              let month = parts.month, let day = parts.day,
+              let hour = parts.hour, let minute = parts.minute, let second = parts.second else { return "" }
+        let time = String(format: "%04d%02d%02d%02d%02d.%02d", year, month, day, hour, minute, second)
+        return "TZ=UTC0 touch -t \(time) \"$P\" 2>/dev/null\n"
     }
 
     /// Run on the destination, with a `tar` stream of the folder on stdin:
@@ -275,8 +319,18 @@ nonisolated enum DirectTransferScripts {
         """
     }
 
-    /// Run on the destination after cancelling a folder copy: removes the
-    /// partial folder if it's still there.
+    /// Run on the destination: how much of a copy has arrived, as `bytes=`,
+    /// whether it's a file or a folder.
+    static func partialSize(partialPath: String) -> String {
+        """
+        P=\(quote(partialPath))
+        if [ -e "$P" ]; then echo "bytes=$(\(byteCount(of: "P")))"; fi
+        exit 0
+        """
+    }
+
+    /// Run on the destination after cancelling a copy: removes the partial
+    /// folder (or file) if it's still there.
     static func removePartialFolder(partialPath: String) -> String {
         """
         rm -rf \(quote(partialPath))
@@ -294,6 +348,11 @@ nonisolated enum DirectTransferScripts {
     /// `started`. The job's files are named after `jobID`, for `poll` and
     /// `cancel`. A folder is sent as a `tar` stream; `expectedSize` is then the
     /// total size of its files, from `check`.
+    ///
+    /// Something already there with that name stops the copy unless
+    /// `replace`. Replacing a folder deletes the one that's there, once the
+    /// new one has all arrived. `modified` is the date to give a file sent
+    /// to another machine, which would otherwise be dated when it arrived.
     static func start(
         jobID: String,
         sourcePath: String,
@@ -302,7 +361,8 @@ nonisolated enum DirectTransferScripts {
         name: String,
         expectedSize: Int64?,
         isFolder: Bool = false,
-        replace: Bool = false
+        replace: Bool = false,
+        modified: Date? = nil
     ) -> String {
         let partial = partialPath(folder: destinationFolder, name: name)
         let final = join(destinationFolder, name)
@@ -330,17 +390,31 @@ nonisolated enum DirectTransferScripts {
                 copy = "( \(pack) ) | \(receive)"
             }
         } else if let destination {
-            let remote = shellCommand(receive(partialPath: partial, finalPath: final, expectedSize: expectedSize))
+            let remote = shellCommand(receive(
+                partialPath: partial,
+                finalPath: final,
+                expectedSize: expectedSize,
+                replace: replace,
+                modified: modified
+            ))
             copy = """
             \(sshFunction(to: destination))
             to \(quote(remote)) < \(quote(sourcePath))
             """
         } else {
-            // The same machine: a plain copy, still through a partial file.
+            // The same machine: a plain copy, still through a partial file,
+            // dated like the original. Nothing here may `exit`, or the
+            // job's exit status below would never be written.
             copy = """
-            P=\(quote(partial)); F=\(quote(final))
+            S=\(quote(sourcePath)); P=\(quote(partial)); F=\(quote(final))
             trap 'rm -f "$P"; exit 1' INT TERM
-            cp \(quote(sourcePath)) "$P" && mv -f "$P" "$F" || { rm -f "$P"; false; }
+            copy() {
+            cp "$S" "$P" || return 1
+            \(inTheWay(replace: replace, otherwise: "return 4"))
+            touch -r "$S" "$P" 2>/dev/null
+            mv -f "$P" "$F"
+            }
+            copy; R=$?; if [ "$R" != 0 ]; then rm -f "$P"; fi; ( exit "$R" )
             """
         }
         let job = """
@@ -465,6 +539,32 @@ nonisolated enum DirectTransferScripts {
         guard line.hasPrefix(prefix) else { return nil }
         let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
         return value.isEmpty ? nil : value
+    }
+
+    /// Run on a machine: is `folder` a folder there that can be added to,
+    /// and are `names` in it? Prints `folder=ok|readonly|closed|missing`,
+    /// then (unless it's closed or missing) `found=<how many of the names
+    /// are there>`.
+    ///
+    /// For telling whether a share's folder on the machine really is where
+    /// the share is: what a folder shows over SMB should be in it.
+    ///
+    /// `closed` is a folder that's there but can't be looked into, which
+    /// isn't the same as the wrong folder. It's found by listing it, since
+    /// a Mac that keeps SSH out of a folder still says it's readable.
+    static func lookFor(_ names: [String], in folder: String) -> String {
+        var script = """
+        D=\(quote(folder))
+        if [ ! -d "$D" ]; then echo folder=missing; exit 0; fi
+        if ! ls "$D" >/dev/null 2>&1; then echo folder=closed; exit 0; fi
+        if [ -w "$D" ] && [ -x "$D" ]; then echo folder=ok; else echo folder=readonly; fi
+        n=0
+
+        """
+        for name in names where isSafeName(name) {
+            script += #"if [ -e "$D"/\#(quote(name)) ] || [ -L "$D"/\#(quote(name)) ]; then n=$((n + 1)); fi"# + "\n"
+        }
+        return script + "echo \"found=$n\"\nexit 0\n"
     }
 
     // MARK: Paths

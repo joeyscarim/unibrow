@@ -19,9 +19,12 @@ final class SSHSession: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var pendingHostKey: SSHHostKeyChallenge?
+    /// Whether the last try ended because the server turned the sign-in down,
+    /// so another password may be all it needs. Set before `state` says closed.
+    private(set) var signInWasRefused = false
 
     let connection: SavedSSHConnection
-    private let password: String
+    private let authentication: () -> SSHAuthenticationMethod
     private let pool: SSHConnectionPool
 
     /// Set by the terminal view. Output that arrives before it's attached is buffered.
@@ -52,9 +55,21 @@ final class SSHSession: ObservableObject {
     /// disconnect → reconnect) can't clobber the new session's state when it winds down.
     private var currentRunID: UUID?
 
-    init(connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
+    /// Signs in with this password.
+    convenience init(connection: SavedSSHConnection, password: String, pool: SSHConnectionPool) {
+        let username = connection.username
+        self.init(connection: connection, pool: pool) {
+            .passwordBased(username: username, password: password)
+        }
+    }
+
+    /// Signs in the way `authentication` says, asked each time it connects:
+    /// the Mac's terminal window, where a password typed after a refusal is
+    /// the one the next try uses, and a server started to test against,
+    /// which takes a key.
+    init(connection: SavedSSHConnection, pool: SSHConnectionPool, authentication: @escaping () -> SSHAuthenticationMethod) {
         self.connection = connection
-        self.password = password
+        self.authentication = authentication
         self.pool = pool
     }
 
@@ -69,6 +84,7 @@ final class SSHSession: ObservableObject {
         }
 
         state = .connecting
+        signInWasRefused = false
         pendingOutput.removeAll()
         lastOutputAt = nil
 
@@ -216,9 +232,10 @@ final class SSHSession: ObservableObject {
 
     private func run(input: AsyncStream<[UInt8]>, runID: UUID, isRetry: Bool = false) async {
         var opened = false
+        var shellEnded = false
         var lease: SSHLease?
         do {
-            let acquired = try await pool.acquire(connection, password: password, purpose: .terminal) { [weak self] challenge in
+            let acquired = try await pool.acquire(connection, authentication: authentication, purpose: .terminal) { [weak self] challenge in
                 await self?.askToTrust(challenge) ?? false
             }
 
@@ -262,16 +279,29 @@ final class SSHSession: ObservableObject {
                 }
                 defer { writer.cancel() }
 
-                for try await chunk in inbound {
-                    switch chunk {
-                    case .stdout(let buffer), .stderr(let buffer):
-                        self.receive(Array(buffer.readableBytesView))
+                do {
+                    for try await chunk in inbound {
+                        switch chunk {
+                        case .stdout(let buffer), .stderr(let buffer):
+                            self.receive(Array(buffer.readableBytesView))
+                        }
                     }
+                } catch is SSHClient.CommandFailed {
+                    // The shell's own exit code, when it isn't 0: after
+                    // `exit`, that's the code of the last command run in it.
                 }
+                shellEnded = true
             }
 
             finish(message: nil, runID: runID)
         } catch {
+            // Closing a channel the server already closed throws, and it has
+            // closed it when the shell ended by itself (`exit`, say). That's
+            // an ordinary end, not a failure to connect.
+            if shellEnded {
+                finish(message: nil, runID: runID)
+                return
+            }
             // The shared connection died without anyone noticing yet (e.g. the
             // phone changed networks): try once more on a new one.
             if !opened, !isRetry, !Task.isCancelled, runID == currentRunID,
@@ -281,6 +311,9 @@ final class SSHSession: ObservableObject {
                 state = .connecting
                 await run(input: input, runID: runID, isRetry: true)
                 return
+            }
+            if runID == currentRunID, !Task.isCancelled, case SSHClientError.allAuthenticationOptionsFailed = error {
+                signInWasRefused = true
             }
             finish(message: Task.isCancelled ? nil : Self.describe(error), runID: runID)
         }

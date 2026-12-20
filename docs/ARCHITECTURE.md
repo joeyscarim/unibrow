@@ -2,7 +2,7 @@
 
 How the Unibrow codebase is organized, and the few ideas that hold it together.
 
-There are two apps in one project: Unibrow for the iPhone, and Unibrow for the Mac, a file browser for the same machines. What they have in common lives in `Core/`.
+There are two apps in one project: Unibrow for the iPhone, and Unibrow for the Mac, a file browser and terminal for the same machines. What they have in common lives in `Core/`.
 
 The iPhone app has a short version of this page at Settings → About → Guides → How Unibrow Works → Architecture (`unibrow/Features/Settings/ArchitectureView.swift`). Keep the two in step.
 
@@ -12,7 +12,7 @@ The iPhone app has a short version of this page at Settings → About → Guides
 
 - **Two SwiftUI apps**, for iOS 26.5 and macOS 26, in the Swift 5 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`: types are main-actor unless marked `nonisolated`. Background work (decoding, network reads, copying) is explicit, e.g. `Task.detached` in `ThumbnailRenderer` and `@concurrent` in `CopyEngine`.
 - **UIKit** on the iPhone only where SwiftUI falls short: the terminal (`SSHTerminalSurface` wraps SwiftTerm's `TerminalView`), the keyboard area under it (`TerminalKeyboardController`, `TerminalKeyBar`), zooming photos, the VLC player, Quick Look (`QuickLookPreviewView`), the emoji field for snippet folders (`EditSnippetFolderView`), and the swipe down that closes photos and videos (`PullDownGesture`).
-- **AppKit** on the Mac only where SwiftUI falls short: the file list (`FileTable` wraps an `NSTableView`, for dragging to and from Finder, renaming in place and typing to select), and the alerts and file panels a window shows (`NSAlert`, `NSOpenPanel`).
+- **AppKit** on the Mac only where SwiftUI falls short: the file list (`FileTable` wraps an `NSTableView`, for dragging to and from Finder, renaming in place and typing to select), the terminal (`TerminalSurface` wraps SwiftTerm's `TerminalView`), and the alerts and file panels a window shows (`NSAlert`, `NSOpenPanel`).
 - **No backend.** The apps talk only to the machines you add.
 - **File-system-synchronized groups:** new files under `Core/`, `unibrow/`, `unibrowMac/`, `unibrowMacIcons/`, `unibrowDockTile/` and `CoreTests/` are picked up by the project automatically.
 
@@ -31,12 +31,12 @@ Everything in `Core/` is compiled into both apps and the tests, so it can't use 
 Core/               Shared by both apps
 ├── Machines/         Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
 ├── RemoteFiles/      RemoteFileSystem protocol; SMB, SFTP and local-folder versions; AVFoundation loader; preview rules
-├── Transfers/        Copy engine, transfer jobs and queue, deleting, how a place is connected to
-├── SSH/              Connection pool, terminal sessions, SFTP, quick actions, Get Info, Test Connection, known hosts
+├── Transfers/        Copy engine, transfer jobs and queue, deleting, how a place is connected to, copies a machine does itself
+├── SSH/              Connection pool, terminal sessions and their settings, SFTP, snippets and their store, quick actions, Get Info, Test Connection, known hosts
 ├── SMB/              Saved share connections and Models/ (SMBItem, sort order)
 ├── Security/         Keychain access and encrypted file storage
 ├── Backup/           The backup file (AppBackup)
-├── Shared/           Views both apps show: machine icons, tags, the server-key alert
+├── Shared/           Views both apps show: machine icons, tags, the server-key alert; the themes
 └── Resources/        Logos both apps use
 
 unibrow/            The iPhone app
@@ -45,21 +45,22 @@ unibrow/            The iPhone app
 │   ├── Files/          Machines → places → folders, favorites, Quick Look; Copy To in SendTo/
 │   ├── Gallery/        Full-screen photo viewer
 │   ├── Video/          Apple's player, VLC, and the stream VLC reads
-│   ├── Terminal/       Terminal tab, session screen, key bar, snippets and their store, quick actions
+│   ├── Terminal/       Terminal tab, session screen, key bar, snippets, quick actions
 │   ├── Machines/       The Machines page, machine form and Get Info
 │   └── Settings/       The other Settings pages, including these docs
 ├── SMB/              SMBStore (Files' store, whatever the protocol) and Thumbnails/
 ├── Shortcuts/        Run Quick Action for Shortcuts and Siri
-├── Shared/           Reusable views and gestures (machine rows/tiles, doc rows), themes, backup settings
+├── Shared/           Reusable views and gestures (machine rows/tiles, doc rows), the themes' colors, backup settings
 └── Resources/        Assets, app icons and their picker previews
 
 unibrowMac/         The Mac app
 ├── App/              Launch, menus, what every window shares (AppModel)
-├── Browser/          The browser window: sidebar, file list, path bar, and the model behind them
+├── Browser/          The browser window: sidebar, file list, path bar, the Copy To sheet, and the model behind them
 ├── Transfers/        The Transfers window
+├── Terminal/         Terminal and quick action windows, the Terminal menu, the snippet editors
 ├── Editing/          Files open in other apps, uploaded when saved
 ├── Machines/         The machine form
-├── Settings/         Settings: importing a backup, the app icon, trusted servers
+├── Settings/         Settings: importing a backup, the terminal, snippets, the app icon, trusted servers
 ├── Support/          File kinds and icons, temporary files, demo machines and the window check
 └── Resources/        The Mac app icon
 
@@ -99,17 +100,18 @@ The theme (`AppTheme`) and light/dark mode come from `@AppStorage` and go down t
 | `MachineStatusStore` | Which services answer, checked at launch and every half minute while the app is in front |
 | `SSHConnectionPool` | One shared SSH connection per machine |
 | `FavoriteFoldersStore` | Favorite folders |
+| `SSHSnippetsStore` | Snippets and snippet folders: the same store as on the iPhone |
 | `TransferQueue` | Every upload and download |
 | `EditSessions` | Files open in other apps |
 | `DockIconController` | The icon chosen for the Dock |
 
-Each browser window has a `BrowserModel` of its own, so two windows can be in two places at once.
+Each browser window has a `BrowserModel` of its own, so two windows can be in two places at once. A terminal window has a `TerminalModel`, and a quick action's window a `QuickActionModel`.
 
 ## Core ideas
 
 ### One machine, many uses
 
-`Machine` (`Core/Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Its `places` are each share, plus SFTP. On the iPhone, Files shows machines with places and Terminal shows machines with SSH; Settings → Machines lists them all. On the Mac the sidebar lists every machine's places. `MachineMigration` turned the old separate Files and Terminal connections into machines.
+`Machine` (`Core/Machines/Machine.swift`) is one computer with an optional `smb` service (with its shares) and an optional `ssh` service. Its `places` are each share, plus SFTP. On the iPhone, Files shows machines with places and Terminal shows machines with SSH; Settings → Machines lists them all. On the Mac the sidebar lists every machine's places, and a machine with SSH can have terminals opened on it. `MachineMigration` turned the old separate Files and Terminal connections into machines.
 
 ### Whichever address answers
 
@@ -135,7 +137,7 @@ Host keys stay per address, but `TOFUHostKeyValidator` takes the machine's other
 - VLC (`RemoteFileInputStream`)
 - Quick Look (`FilePreviewDownload` on the iPhone, `TemporaryCopy` on the Mac)
 - Copy To on the iPhone (`FileTransfer`)
-- uploads, downloads and deletes on the Mac (`Core/Transfers`)
+- uploads, downloads, Copy To and deletes on the Mac (`Core/Transfers`)
 
 Paths are built from names (`RemotePath`), never taken whole from what a server sends, and a name with a slash in it or `..` is refused (`RemotePath.isSafeName`), so nothing a server says can point a copy or a delete outside the folder it's working in.
 
@@ -158,7 +160,7 @@ Every request to a share goes through `SMBFileSystem.perform`, which works out w
 
 ### Transfers
 
-`Core/Transfers` is the Mac app's uploads, downloads and deletes. It only uses `RemoteFileSystem`, so every pairing of SMB, SFTP and a local folder works the same.
+`Core/Transfers` is the Mac app's uploads, downloads, copies from one machine to another, and deletes. It only uses `RemoteFileSystem`, so every pairing of SMB, SFTP and a local folder works the same.
 
 - **`CopyEngine`** copies a file or a folder. A file is written under a hidden temporary name next to where it's going (`.name.unibrow-partial`), checked for size, and renamed into place, so a copy that's cancelled or fails never leaves half a file under the real name, and a file being replaced stays as it was until its replacement has fully arrived. Over SFTP the new file has the replaced one's permissions from its first byte. A folder is counted first, then copied; a file in it that can't be copied is noted and the rest carries on, while a lost connection or a cancel stops it. Links to folders and things that aren't files (sockets, pipes) are left out. Copying into a folder that's already there merges: files with the same names are replaced and everything else is left alone. Some finer points:
   - If the connection goes while the old file is being deleted, there's no telling whether it was. The new copy is kept under its temporary name and the error says where it is, since deleting it could leave neither.
@@ -166,9 +168,15 @@ Every request to a share goes through `SMBFileSystem.perform`, which works out w
   - A share lists a link without saying what it leads to, so one listed with nothing in it is looked at first. A link to a folder is left out like any other, and one the server won't open is noted, not copied as an empty file.
   - Two names that differ only in capitals never replace each other in one copy: the second is noted.
   - A name starting with `_` gets `.~` in front for its temporary name, because `._name` is what a Mac calls the file it keeps a file's extras in, and servers set up for Macs hide or refuse those.
-- **`TransferJob`** is one upload or download in the list. It opens its own connections through a `PlaceConnector`, runs the engine, and closes them, so closing a window never stops a transfer. Trying again after a failure or a cancel skips what was already copied.
-- **`TransferQueue`** runs two jobs at once, in the order they were added. Two jobs writing to the same file, or one inside the other's folder, take turns; capitals are ignored when comparing, since most servers take `A.txt` and `a.txt` for one file. The Mac is kept awake while one is running.
+- **`TransferJob`** is one upload, download or copy between two servers in the list. It opens its own connections through a `PlaceConnector`, runs the engine, and closes them, so closing a window never stops a transfer. Trying again after a failure or a cancel skips what was already copied. A job can instead be a copy that a machine does by itself (`DirectCopy`, below), which it only starts and watches.
+- **`TransferQueue`** runs two jobs at once, in the order they were added. Two jobs writing to the same file, or one inside the other's folder, take turns; capitals are ignored when comparing, since most servers take `A.txt` and `a.txt` for one file. The Mac is kept awake while a job that passes through it is running.
 - **`RemoteDelete`** deletes a file, or a folder and everything in it. It reads the folder's own listing to tell links from folders and deletes a link as a link, never what it points at. It stops at the first thing that can't be deleted. On a share, deleting, renaming or moving a link to a folder would act on the folder it leads to and leave the link, so all three refuse one (`checkCanChange`).
+- **`DirectCopy`** is one machine copying a file or folder straight to another over SSH, or to another folder of its own, with nothing passing through this device. The work is the shell scripts in `DirectTransferScripts`, which the iPhone's Copy To also uses, run on the machines through a `ShellConnector` (below). `DirectCopy` asks the source whether it can do the copy (`check`), starts it in the background there, and then watches from both ends: the source says whether it's still going, the destination how much has arrived. Some finer points:
+  - Every question to a machine has a time limit (`MachineShell.run(_:within:)`), because a connection that has died says nothing for minutes. After a run of unanswered questions the job fails as having lost touch, with the copy remembered, so Try Again picks the same one back up.
+  - Stop tells the source to stop and the destination to delete what had arrived. If the source can't be reached, the job doesn't say Stopped: it fails saying the copy may still be going (`DirectCopyError.mayStillBeGoing`).
+  - Replacing a folder deletes the one that's there once the new one has arrived, where `CopyEngine` would merge. A file is only replaced when asked to be, and never lands inside a folder of the same name.
+  - A folder is sent with `tar`, so links inside it arrive as links, and a stopped copy leaves nothing: trying again starts from the beginning.
+- **`ShellConnector`** is to a machine's shell what `PlaceConnector` is to a place: whoever needs one opens their own (`MachineShell`), on the machine's shared SSH connection. In debug builds on the Mac, `MadeUpMachines` stands in for it, for the tests and the window check: each machine is a folder for its home with `sh` run on this Mac, and a script stands in for `ssh` that "signs in" when the other machine's `authorized_keys` lists the key.
 
 How fast SFTP goes is measured by a test against a server on the same Mac (`measuresSpeed`): around 175 MB/s up and 190 MB/s down on the Mac this was written on, so over a network it's the network that sets the pace.
 
@@ -178,20 +186,21 @@ How fast SFTP goes is measured by a test against a server on the same Mac (`meas
 
 - terminal shells (`SSHSession`)
 - SFTP (`SFTPSession` on the iPhone, a window's `PlaceSession` on the Mac)
-- Copy To
+- Copy To on the iPhone
 - transfers on the Mac, each with a channel of its own
+- copies a machine does itself, started from the Mac (`ShellConnector`), a channel for each question
 - quick actions (`QuickActionRun`)
 - Get Info (`MachineInfoLoader`)
 
-The connection closes 20 seconds after the last lease is released. A dead connection is retried once. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path that has a screen uses the same trust prompt (`hostKeyTrustAlert`).
+The connection closes 20 seconds after the last lease is released. A dead connection is retried once. A shell that ends by itself (`exit`, or the machine going down for a restart) is an ordinary end and not a failure: Citadel throws when it closes a channel the server already closed, which `SSHSession` and `ShellChannel` both take for what it is. Host keys are checked against `SSHKnownHostsStore` on every connect, and every connect path that has a screen uses the same trust prompt (`hostKeyTrustAlert`).
 
-Some things have no screen to ask on, so they refuse a key that isn't already trusted: Shortcuts and Siri (`RunQuickActionIntent`, which opens its own connection and closes it when the command finishes), and transfers on the Mac (`PlaceConnection.openSFTPForTransfer`), which rely on the window having connected first. Test Connection in the machine form (`SSHConnectionTester`) skips the pool too: it connects, signs in and disconnects.
+Some things have no screen to ask on, so they refuse a key that isn't already trusted: Shortcuts and Siri (`RunQuickActionIntent`, which opens its own connection and closes it when the command finishes), and transfers on the Mac (`PlaceConnection.openSFTPForTransfer`, and `ShellConnector.ssh` for a copy a machine does itself), which rely on a window, the Copy To sheet, or the getting ready for a direct copy having connected first. Test Connection in the machine form (`SSHConnectionTester`) skips the pool too: it connects, signs in and disconnects.
 
 ### A quick action is a terminal
 
-`QuickActionRun` opens a shell in a terminal sized to its sheet (`ShellChannel`), waits for the prompt, and types one line. `QuickActionScript` builds that line and sorts what comes back: the line prints a marker, runs the command, prints another marker with the exit code, and then replaces the shell with a fresh login shell. The sheet shows only what's between the markers.
+`QuickActionRun` opens a shell in a terminal sized to its sheet on the iPhone, or its window on the Mac (`ShellChannel`), waits for the prompt, and types one line. `QuickActionScript` builds that line and sorts what comes back: the line prints a marker, runs the command, prints another marker with the exit code, and then replaces the shell with a fresh login shell. Only what's between the markers is shown.
 
-The fresh shell is what Open in Terminal carries on in. `QuickActionRun.handOff()` passes the open shell, its connection lease and the screen so far to `SSHSession.adopt(_:)`. If that machine already has a terminal open, the terminal is shown as it was and the quick action's shell is closed.
+The fresh shell is what Open in Terminal carries on in. `QuickActionRun.handOff()` passes the open shell, its connection lease and the screen so far to `SSHSession.adopt(_:)`. On the iPhone, if that machine already has a terminal open, the terminal is shown as it was and the quick action's shell is closed. On the Mac every terminal is a window of its own, so a new one opens and carries on.
 
 From Shortcuts, the same command runs without a terminal and returns plain text.
 
@@ -203,13 +212,15 @@ The Mac app doesn't play or show files itself yet. Quick Look and other apps nee
 
 ## The Mac app
 
-A file browser for the same machines, made to do what a separate SFTP and SMB client would: browse, upload, download, rename, move, delete, and edit files in other apps. It has no terminal, gallery or video player yet; Open in Terminal hands a machine to the Mac's Terminal with an `ssh://` link.
+A file browser for the same machines, made to do what a separate SFTP and SMB client would: browse, upload, download, copy from one machine to another, rename, move, delete, and edit files in other apps. It opens terminals on the ones with SSH, with the iPhone's snippets and quick actions. It has no gallery or video player yet.
 
 ### Windows
 
 - **Browser windows** (`BrowserWindow`): machines and favorites down the side (`SidebarView`), the open folder in the middle (`FileTable`), a path bar above and a status bar below. File → New Window opens another.
-- **Transfers** (`TransfersWindow`, ⌥⌘L): every upload and download with its progress, and Stop, Try Again and Show in Finder.
-- **Settings** (`SettingsView`): importing a backup made on the iPhone, the app's icon, and the SSH server keys trusted so far.
+- **Transfers** (`TransfersWindow`, ⌥⌘L): every upload, download and copy with its progress, and Stop, Try Again and Show in Finder.
+- **Terminal windows** (`TerminalWindow`): a shell on one machine. A machine can have several.
+- **Quick action windows** (`QuickActionWindow`): one command running on one machine, and what it printed.
+- **Settings** (`SettingsView`): importing a backup made on the iPhone, how the terminal looks, snippets, the app's icon, and the SSH server keys trusted so far.
 
 ### A window's model
 
@@ -218,10 +229,31 @@ A file browser for the same machines, made to do what a separate SFTP and SMB cl
 - **Passwords** come from the Keychain. A machine without one, as after importing a backup, asks the first time (`PasswordSheet`) and saves what's typed unless told not to.
 - **Uploads** go to the queue. A name that's already there asks first: Replace (Merge for a folder), Keep Both or Skip.
 - **Downloads** go to the Downloads folder, or wherever Download To… says. A name that's taken gets a number; a download never replaces anything.
+- **Copy To…** copies what's selected to a folder in any place, on this machine or another. Its sheet (`CopyToSheet`) is a small browser of its own: a second `BrowserModel` that isn't a window, so it connects, asks for passwords and server keys, and reads folders the way a window does. Copy Here closes it and queues one `TransferJob` for each thing selected, from the window's place to the chosen one, so the files pass through the Mac and carry on whatever the windows do next. A name that's already there asks first, as an upload does. Something copied into the folder it's already in gets a number in its name without asking, and a folder can't be copied into itself.
+- **Copying directly.** When the machine the things are on has SSH, the sheet has a menu for how to copy: Through This Mac, or Directly from that machine, which is remembered for next time (`mac_copy_directly`; it starts as Through This Mac). Directly queues `TransferJob`s that are `DirectCopy`s. Getting them ready is where everything that needs a person happens (`BrowserModel.queueDirectly`), since a job in the queue has nobody to ask:
+  - It connects to both machines over SSH, asking for a password or about a server's key the way a window does, and makes sure each can run the scripts.
+  - It works out where the two folders are on the machines' own disks. Over SFTP that's the path itself. A share is somewhere only the machine knows, so the machine is asked (`findShare`), and the answer is checked by looking there for the names the folder shows over SMB (`DirectCopy.look`). A folder that checks out is remembered on the share (`localPath`); one that doesn't, or a machine that can't say, asks the person.
+  - If the source can't sign in to the destination yet, it says what setting up a key would change and asks first (see `docs/SECURITY.md`).
+  - Whenever directly can't be done, it says why and offers Copy Through This Mac in its place.
 - **Dragging to Finder** uses a file promise (`NSFilePromiseProvider`). The download is put together in the app's temporary space and moved to where it was dropped once it's whole (`TransferJob.finishing`), so Finder never shows half a file.
 - **Dropping from Finder** uploads, into the folder under the pointer or else the open one. Dragging rows onto a folder in the same list moves them on the server.
 - **Deleting** asks first. Servers have no Trash.
 - **Quick Look** (Space) gets a copy of the file, up to 1 GB. It's how the Mac app shows photos and videos too, so every kind of file is handed over, but what would open as a web page (HTML, SVG, a saved page, a link file) gets `.txt` on its name first and is shown as text (`FilePreview`).
+
+### The terminal
+
+A terminal window is a shell on one machine (`SSHSession`, the same as the iPhone's), shown by SwiftTerm's AppKit view (`TerminalSurface`). It opens from the toolbar, the sidebar or the Terminal menu (`TerminalCommands`), and a machine can have as many as you like: each is its own channel on the machine's one connection.
+
+- **Opening one.** Terminal and quick action windows are `WindowGroup`s that take a value (`TerminalRequest`, `QuickActionRequest`), each with a number of its own so the same machine can be asked for twice. What a window should start with is left for it under that number (`AppModel.leave(_:for:)`): a line to type once the shell is ready, or a quick action's shell to carry on in. Neither kind of window is opened again at the next launch, since a connection isn't there to come back to.
+- **Starting in a folder.** From a browser window a terminal starts in the open folder, by typing `cd` and the folder's path, quoted so nothing in a name is read as a command (`TerminalWindows.changeFolder`). Over SFTP that's the path itself. In a share it's only done when where the share is on the machine's own disk is known (`localPath`, which copying directly finds out).
+- **Signing in** is the same as for files: the SSH password from the Keychain, asked for when there isn't one or it's turned down (`PasswordSheet`), and the same question about a server's key (`hostKeyTrustAlert`). `TerminalModel` holds what a window needs for that and which state it's in.
+- **Ending.** Disconnect, `exit`, or the connection going each leave what was printed in view with a bar under it to reconnect. Closing the window ends the shell without asking. Quitting asks first while any terminal has a shell open or a quick action is running.
+- **What a machine can't do through it** is in `docs/SECURITY.md`: `TerminalView.lockDown()` and `TerminalLinks` hold the rules.
+- **Snippets** are the iPhone's (`SSHSnippetsStore`, in `Core/`): folders, a folder for one machine or for all, run immediately or only typed. A terminal's toolbar and the Terminal menu list the ones for its machine; Settings → Snippets edits them (`SnippetEditor`, `SnippetFolderEditor`).
+- **Quick actions** run in a window of their own (`QuickActionModel` over the shared `QuickActionRun`), which shows what the command printed in a terminal that only shows: nothing typed, pasted or clicked there reaches the machine (`OutputTerminalView`). Open in Terminal opens a terminal window that carries on in the command's shell. One that's only typed opens a terminal and types it there.
+- **How it looks** is in Settings → Terminal: the same themes and text settings as the iPhone's (`AppTheme` and `TerminalPreferences`, in `Core/`). On the Mac a theme colors the terminal and nothing else (`terminal_theme`), and a machine can have one of its own. Option types what the keyboard layout puts behind each key unless Use Option as Meta is on.
+- **The Terminal menu's shortcuts** (Find ⌘F, Find Next ⌘G, Clear Scrollback ⌘K, text size ⌘+, ⌘- and ⌘0) are in no other menu, and have to stay that way. macOS acts on the first item in the menu bar that has a shortcut and, when that item is turned off, on nothing (tried on macOS 27), so a second item with the same shortcut would never be reached. With a browser window in front they're turned off, and those keys do nothing there.
+- **The Mac's own Terminal** is still a choice in a machine's menu (Open in the Mac's Terminal), which hands it an `ssh://` link.
 
 ### Files open in other apps
 
@@ -252,7 +284,9 @@ Finder and Spotlight always show Forest. The pictures are made from the iPhone a
 
 ### Demo machines and the window check
 
-Debug builds can run without a server. `-UnibrowDemo YES` lists made-up machines whose files are folders in the app's temporary space (`DemoContent`). `make mac-check` goes further (`WindowCheck` in `DemoMode.swift`): the app works its own windows through browsing, transfers, renaming, moving, deleting, Quick Look, editing and choosing an icon, checks what happened each time, prints a report and quits. Its windows stay invisible while it runs. It's the real, sandboxed build, so it also shows that the app can upload a file it's been handed from outside its own space and download into a folder it's been handed, which is how the sandbox treats files picked in a panel or dropped from Finder. `CHECK_SYSTEM=1 make mac-check` also tries the Downloads folder and the Keychain, with a file and an item made for the purpose and removed again.
+Debug builds can run without a server. `-UnibrowDemo YES` lists made-up machines whose files are folders in the app's temporary space (`DemoContent`), with snippets of their own, kept apart from the real ones. `make mac-check` goes further (`WindowCheck` in `DemoMode.swift`): the app works its own windows through browsing, transfers, copying from one machine to another (through the Mac, and directly, with `MadeUpMachines` standing in for the machines' SSH), renaming, moving, deleting, Quick Look, editing and choosing an icon, checks what happened each time, prints a report and quits. Its windows stay invisible while it runs. It's the real, sandboxed build, so it also shows that the app can upload a file it's been handed from outside its own space and download into a folder it's been handed, which is how the sandbox treats files picked in a panel or dropped from Finder. `CHECK_SYSTEM=1 make mac-check` also tries the Downloads folder and the Keychain, with a file and an item made for the purpose and removed again.
+
+The demo machines have nothing to open a terminal on, and their made-up addresses are never dialed, so on its own the check only covers what the terminal and quick action windows say then, the snippet editors and Settings. `make mac-check-servers` gives it a real shell: the script starts its own copy of this Mac's `sshd`, the same way the tests do (below), and hands the app where it is and a key made for the run. The check then opens terminals and quick actions on it: the question about its key, typing, snippets, what a program may and may not do to the Mac, settings reaching an open terminal, find, disconnecting and reconnecting, starting in a folder, a quick action's output and exit code, carrying on in a terminal, and connections closing with their windows.
 
 None of this is in a Release build.
 
@@ -276,14 +310,14 @@ Everything the app keeps is inside its sandbox container (`~/Library/Containers/
 
 | What | Where |
 |---|---|
-| Machines, favorites, settings | UserDefaults, in the container |
+| Machines, favorites, snippets, settings | UserDefaults, in the container |
 | Trusted host keys | UserDefaults (`ssh_known_hosts`) |
 | Passwords | Keychain, the same items as on the iPhone. One typed with Remember off is kept in memory until the app quits |
 | Copies for Quick Look, other apps and drags | `tmp/Unibrow-<UUID>/` in the container, deleted as described above |
 | Downloads | Your Downloads folder, or the folder you pick |
 | The chosen Dock icon | Its name, in the app's UserDefaults and in the plug-in's own (`~/Library/Preferences/com.joeyscarim.unibrow.DockTile.plist`) |
 
-The two apps don't sync. A backup file from the iPhone brings machines and favorites to the Mac (Settings → General → Import a Backup…); snippets and the iPhone's settings in it are left out, and passwords are never in one.
+The two apps don't sync. A backup file from the iPhone brings machines, favorites and snippets to the Mac (Settings → General → Import a Backup…); the iPhone's settings in it are left out, and passwords are never in one.
 
 Details are in `docs/SECURITY.md`.
 
@@ -293,7 +327,7 @@ All of these come in through Swift Package Manager:
 
 - **AMSMB2:** SMB. Both apps.
 - **Citadel:** SSH and SFTP. It uses a fork of SwiftNIO SSH (`Wellz26/swift-nio-ssh`) and SwiftNIO. Both apps.
-- **SwiftTerm:** the terminal emulator. iPhone only.
+- **SwiftTerm:** the terminal emulator. Both apps.
 - **VLCKit:** videos Apple's player can't play. iPhone only.
 
 Versions and licenses are in `OpenSourcePackagesView`.
@@ -303,12 +337,12 @@ Versions and licenses are in `OpenSourcePackagesView`.
 - `make debug` / `make release` build, install and launch on a connected iPhone (`scripts/install-device.sh`).
 - `scripts/testflight.sh` archives and uploads to TestFlight.
 - `make mac` builds the Mac app and opens it from the build folder. `make mac-install` builds a Release copy, puts it in `/Applications` and opens it (`scripts/mac.sh`).
-- `make mac-check` runs the window check described above.
-- `make test` runs `CoreTests`, which need nothing but this Mac's disk. `make test-servers` adds the ones that talk to a real SSH server (`scripts/test.sh`): the tests start their own copy of this Mac's `sshd`, listening only on `127.0.0.1` at a spare port with keys made for the run, serving a temporary folder. Your own SSH settings and keys aren't read or changed.
+- `make mac-check` runs the window check described above, and `make mac-check-servers` runs it with a shell for the terminal.
+- `make test` runs `CoreTests`, which need nothing but this Mac's disk. `make test-servers` adds the ones that talk to a real SSH server (`scripts/test.sh`): the tests start their own copies of this Mac's `sshd`, listening only on `127.0.0.1` at spare ports with keys made for the run, serving temporary folders. Your own SSH settings and keys aren't read or changed: the tests of one machine sending to another give each server a home folder of its own, and an `ssh` that reads nothing of yours.
 - `make mac-icon` remakes the Mac app's icon, and the ones to choose from, out of the iPhone's (`scripts/mac-icon.swift`).
 - Signing lives in `Config/Signing.local.xcconfig`, which is git-ignored; `Config/Signing.example.xcconfig` shows the format.
 
-What the tests cover is the code that can lose data or let a server reach further than it should: copying, replacing, cancelling part-way, losing the connection in the middle of a replace, deleting, names a server shouldn't send and names a share can't hold, links on shares, dates the protocols can't carry, and which files Quick Look is given as text. The rules `SMBFileSystem` follows are tested on their own (`SMBRulesTests`): which errors mean the connection has gone, which names are allowed, how paths are built. But there are no tests against a real SMB server yet, so `SMBFileSystem` itself has only ever been tried by hand. There are none for the screens of either app beyond the Mac's window check. `PasswordStore` has an in-memory version (`InMemoryPasswordStore`) ready for tests of the stores.
+What the tests cover is the code that can lose data or let a server reach further than it should: copying, replacing, cancelling part-way, losing the connection in the middle of a replace, deleting, names a server shouldn't send and names a share can't hold, links on shares, dates the protocols can't carry, which files Quick Look is given as text, and one machine sending to another: setting up the key, names that are taken, odd names, stopping part-way, and a machine that stops answering (`DirectCopyTests` with made-up machines, `DirectCopyServerTests` with two real SSH servers). The terminal's shared half is tested too: the line a quick action types and how its output is sorted (`QuickActionScriptTests`), the snippets store (`SnippetsStoreTests`), and, against a real SSH server, a shell that's typed into, resized, ended and reconnected, a key that has to be asked about, a sign-in that's refused, and a quick action's output, exit code, stopping and carrying on in a terminal (`TerminalServerTests`). The rules `SMBFileSystem` follows are tested on their own (`SMBRulesTests`): which errors mean the connection has gone, which names are allowed, how paths are built. But there are no tests against a real SMB server yet, so `SMBFileSystem` itself has only ever been tried by hand. There are none for the screens of either app beyond the Mac's window check. `PasswordStore` has an in-memory version (`InMemoryPasswordStore`) ready for tests of the stores.
 
 ## Docs
 

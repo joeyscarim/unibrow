@@ -57,7 +57,7 @@ The app has a plain-language version of this page at Settings → About → Guid
 
 `FileTransfer`.
 
-- **Direct:** when the source machine has SSH, it sends the file itself; the phone polls progress once a second.
+- **Direct:** when the source machine has SSH, it sends the file itself; the phone polls progress once a second. On the Mac it's a choice in the Copy To sheet (`DirectCopy`). Each file or folder chosen is a job of its own, and each job has the source sign in to the destination again, so it suits a few big things better than many small ones (which go quicker as one folder). How long that setting up takes hasn't been measured against real machines.
 - **Through the phone:** reads 4 MB chunks, overlapping the next read with the current write; each chunk is written as 512 KB pieces in parallel, since SFTP waits for a reply to every write. The file goes to a hidden partial name and is renamed when complete.
 
 ## Known limits

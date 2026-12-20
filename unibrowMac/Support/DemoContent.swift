@@ -12,6 +12,13 @@ final class DemoContent {
     /// The folder standing in for each place, by place ID, and where browsing
     /// starts in it.
     private let places: [String: (folder: URL, start: String)]
+    /// Made-up snippets, kept in a place of their own: the real ones are
+    /// never read or changed.
+    let snippets: SSHSnippetsStore
+    #if DEBUG
+    /// Stands in for the machines' SSH, so one can "send" to another.
+    private let shells: MadeUpMachines
+    #endif
 
     init() throws {
         let root = TemporaryFiles.demo
@@ -43,6 +50,14 @@ final class DemoContent {
             smb: SMBService(username: "sam", shares: [home])
         )
         machines = [nas, web, mini]
+        snippets = try Self.makeSnippets(nas: nas, web: web)
+        #if DEBUG
+        let madeUp = try MadeUpMachines(in: root.appendingPathComponent("machines"))
+        for machine in [nas, web, mini] where machine.ssh != nil {
+            madeUp.home(of: machine.host)
+        }
+        shells = madeUp
+        #endif
 
         var made: [String: (folder: URL, start: String)] = [:]
         made[media.id.uuidString] = (try Self.makeMedia(in: root.appendingPathComponent("media")), "/")
@@ -61,6 +76,30 @@ final class DemoContent {
     func folder(for place: MachinePlace, on machine: Machine) -> URL? {
         places[machine.placeID(of: place)]?.folder
     }
+
+    /// The machine's shell, for copies it does itself: `sh` on this Mac,
+    /// with a home folder made up for it. nil for a machine without SSH.
+    func shell(for machine: Machine) -> ShellConnector? {
+        #if DEBUG
+        guard machine.ssh != nil else { return nil }
+        return shells.shell(at: machine.host, name: machine.name, key: machine.id.uuidString)
+        #else
+        return nil
+        #endif
+    }
+
+    #if DEBUG
+    /// Slows what one machine sends another to a crawl, so a copy can be
+    /// caught half-way.
+    func setSlow(_ slow: Bool) {
+        shells.setSlow(slow)
+    }
+
+    /// The home folder made up for a machine with SSH.
+    func home(of machine: Machine) -> URL {
+        shells.home(of: machine.host)
+    }
+    #endif
 
     /// "Connects" to a place: opens its folder.
     func session(for place: MachinePlace, on machine: Machine) throws -> PlaceSession {
@@ -82,6 +121,27 @@ final class DemoContent {
 
     private static func id(_ number: Int) -> UUID {
         UUID(uuidString: String(format: "DE300000-0000-4000-8000-%012d", number)) ?? UUID()
+    }
+
+    /// A few snippets and folders, started afresh each time.
+    private static func makeSnippets(nas: Machine, web: Machine) throws -> SSHSnippetsStore {
+        let suite = (Bundle.main.bundleIdentifier ?? "unibrow") + ".demo"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw PlaceError.notSetUp }
+        defaults.removePersistentDomain(forName: suite)
+
+        let store = SSHSnippetsStore(defaults: defaults)
+        let onNAS = store.addFolder(named: "Attic NAS", emoji: "🐧", machineID: nas.id)
+        let onWeb = store.addFolder(named: "Web Server", emoji: "🌐", machineID: web.id)
+        let docker = store.addFolder(named: "Docker", emoji: "🐳")
+        store.add(SSHSnippet(name: "Disk space", command: "df -h", isQuickAction: true))
+        store.add(SSHSnippet(name: "Who's signed in", command: "who"))
+        store.add(SSHSnippet(name: "Back up the media", command: "./backup.sh", folderID: onNAS.id, isQuickAction: true))
+        store.add(SSHSnippet(name: "Follow the log", command: "tail -f /var/log/syslog", folderID: onNAS.id))
+        store.add(SSHSnippet(name: "Deploy", command: "cd /var/www && ./deploy.sh", folderID: onWeb.id, isQuickAction: true))
+        store.add(SSHSnippet(name: "Edit the nginx settings", command: "sudo nano /etc/nginx/nginx.conf", runImmediately: false, folderID: onWeb.id))
+        store.add(SSHSnippet(name: "What's running", command: "docker ps", folderID: docker.id, isQuickAction: true))
+        store.add(SSHSnippet(name: "Update everything", command: "docker compose pull\ndocker compose up -d", folderID: docker.id))
+        return store
     }
 
     // MARK: - What's on each machine

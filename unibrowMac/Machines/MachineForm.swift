@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// Add or edit a machine on the Mac: its addresses, file sharing (SMB) with
-/// its shares, and SSH (which gives SFTP).
+/// its shares, and SSH (which gives SFTP and the terminal).
 ///
-/// The iPhone's form has more (icon, terminal theme, pausing an address).
-/// Whatever this one doesn't show is kept as it was when editing.
+/// The iPhone's form has more (icon, pausing an address). Whatever this one
+/// doesn't show is kept as it was when editing.
 struct MachineForm: View {
     @EnvironmentObject private var machines: MachinesStore
     @EnvironmentObject private var app: AppModel
@@ -29,6 +29,9 @@ struct MachineForm: View {
     @State private var sshPassword = ""
     @State private var sshStartFolder: String
     @State private var sshUseInFiles: Bool
+    @State private var sshUseInTerminal: Bool
+    /// The machine's own terminal theme, or nil to use the one in Settings.
+    @State private var sshTerminalTheme: AppTheme?
 
     /// Passwords as loaded, so saving only writes the ones that changed.
     @State private var loadedPasswords: (smb: String, ssh: String)?
@@ -47,6 +50,8 @@ struct MachineForm: View {
         _sshUsername = State(initialValue: machine?.ssh?.username ?? "")
         _sshStartFolder = State(initialValue: machine?.ssh?.startFolder ?? "")
         _sshUseInFiles = State(initialValue: machine?.ssh?.useInFiles ?? true)
+        _sshUseInTerminal = State(initialValue: machine?.ssh?.useInTerminal ?? true)
+        _sshTerminalTheme = State(initialValue: machine?.ssh?.terminalTheme.flatMap(AppTheme.init(rawValue:)))
     }
 
     var body: some View {
@@ -76,13 +81,23 @@ struct MachineForm: View {
                 }
 
                 Section {
-                    Toggle("SSH (SFTP)", isOn: $sshEnabled)
+                    Toggle("SSH (SFTP and Terminal)", isOn: $sshEnabled)
                     if sshEnabled {
                         TextField("Username", text: $sshUsername)
                         SecureField("Password", text: $sshPassword)
                         TextField("Port", text: $sshPort, prompt: Text("22"))
                         TextField("Start Folder", text: $sshStartFolder, prompt: Text("Home folder"))
                         Toggle("Browse its files", isOn: $sshUseInFiles)
+                        Toggle("Open terminals", isOn: $sshUseInTerminal)
+                        if sshUseInTerminal {
+                            Picker("Terminal Theme", selection: $sshTerminalTheme) {
+                                Text("The One in Settings").tag(AppTheme?.none)
+                                Divider()
+                                ForEach(AppTheme.allCases) { theme in
+                                    Text(theme.name).tag(AppTheme?.some(theme))
+                                }
+                            }
+                        }
                     }
                 } footer: {
                     if sshEnabled {
@@ -202,9 +217,9 @@ struct MachineForm: View {
             ssh = SSHService(
                 port: parsedPort,
                 username: trimmed(sshUsername),
-                useInTerminal: editing?.ssh?.useInTerminal ?? true,
+                useInTerminal: sshUseInTerminal,
                 useInFiles: sshUseInFiles,
-                terminalTheme: editing?.ssh?.terminalTheme,
+                terminalTheme: sshTerminalTheme?.rawValue,
                 startFolder: trimmed(sshStartFolder).isEmpty ? nil : trimmed(sshStartFolder),
                 legacyPasswordAccount: editing?.ssh?.legacyPasswordAccount
             )

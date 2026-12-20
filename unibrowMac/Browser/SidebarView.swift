@@ -5,12 +5,17 @@ import SwiftUI
 struct SidebarView: View {
     @ObservedObject var model: BrowserModel
     @Binding var machineForm: MachineFormRequest?
+    /// In a sheet that's picking a folder: only places to go, and nothing
+    /// that adds, edits or removes them.
+    var isChooser = false
 
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var machines: MachinesStore
     @EnvironmentObject private var status: MachineStatusStore
     @EnvironmentObject private var pool: SSHConnectionPool
     @EnvironmentObject private var favorites: FavoriteFoldersStore
+    @EnvironmentObject private var snippets: SSHSnippetsStore
+    @Environment(\.openWindow) private var openWindow
 
     /// Machines folded shut, by ID. They start open.
     @State private var collapsed: Set<UUID> = []
@@ -36,7 +41,9 @@ struct SidebarView: View {
                         }
                         .tag(SidebarItem.favorite(favorite.id))
                         .contextMenu {
-                            Button("Remove from Favorites") { favorites.remove(favorite) }
+                            if !isChooser {
+                                Button("Remove from Favorites") { favorites.remove(favorite) }
+                            }
                         }
                     }
                 }
@@ -44,18 +51,20 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Button {
-                    machineForm = MachineFormRequest()
-                } label: {
-                    Label("Add Machine", systemImage: "plus")
+            if !isChooser {
+                HStack {
+                    Button {
+                        machineForm = MachineFormRequest()
+                    } label: {
+                        Label("Add Machine", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Add a machine")
+                    Spacer()
                 }
-                .buttonStyle(.borderless)
-                .help("Add a machine")
-                Spacer()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
         .confirmationDialog(
             "Delete “\(machineToDelete?.name ?? "")”?",
@@ -72,13 +81,28 @@ struct SidebarView: View {
     private func rows(for machine: Machine) -> some View {
         let places = machine.places
         if places.isEmpty {
-            // Set up for the iPhone's terminal only: listed so it can be edited.
-            TwoLineLabel(title: machine.name, detail: "Not set up for files") {
-                ConnectionIconView(icon: machine.displayIcon, size: 18)
+            // Nothing to browse: listed so it can be edited, and for its
+            // terminal when it has one.
+            if !isChooser {
+                HStack(spacing: 4) {
+                    TwoLineLabel(title: machine.name, detail: machine.appearsInTerminal ? "Terminal only" : "Not set up for files") {
+                        ConnectionIconView(icon: machine.displayIcon, size: 18)
+                    }
+                    .foregroundStyle(.secondary)
+                    if machine.appearsInTerminal {
+                        Button {
+                            TerminalWindows.open(machine, with: openWindow)
+                        } label: {
+                            Image(systemName: "apple.terminal")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Open a terminal on \(machine.name)")
+                        .accessibilityLabel("Open Terminal")
+                    }
+                }
+                .help(machine.displayAddress(at: status.address(of: machine)))
+                .contextMenu { machineMenu(machine) }
             }
-            .help(machine.displayAddress(at: status.address(of: machine)))
-            .foregroundStyle(.secondary)
-            .contextMenu { machineMenu(machine) }
         } else if places.count == 1, let place = places.first {
             machineLabel(machine, showsDot: true, reachability: reachability(of: place, on: machine))
                 .tag(SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place)))
@@ -132,12 +156,24 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func machineMenu(_ machine: Machine) -> some View {
-        Button("Edit Machine…") { machineForm = MachineFormRequest(machine: machine) }
-        if machine.ssh != nil {
-            Button("Open in Terminal") { app.openInTerminal(machine) }
+        if !isChooser {
+            Button("Edit Machine…") { machineForm = MachineFormRequest(machine: machine) }
+            if machine.ssh != nil {
+                Divider()
+                if machine.appearsInTerminal {
+                    Button("Open Terminal") { TerminalWindows.open(machine, with: openWindow) }
+                    Menu("Quick Actions") {
+                        QuickActionMenuItems(store: snippets, machines: app.terminalMachines, machine: machine) { snippet, machine in
+                            TerminalWindows.run(snippet, on: machine, with: openWindow)
+                        }
+                    }
+                }
+                // For whoever would rather work there: it has their keys and settings.
+                Button("Open in the Mac’s Terminal") { app.openInMacTerminal(machine) }
+            }
+            Divider()
+            Button("Delete Machine…", role: .destructive) { machineToDelete = machine }
         }
-        Divider()
-        Button("Delete Machine…", role: .destructive) { machineToDelete = machine }
     }
 
     private func reachability(of place: MachinePlace, on machine: Machine) -> MachineStatusStore.Reachability? {

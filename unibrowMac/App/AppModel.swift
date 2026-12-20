@@ -1,10 +1,11 @@
 import AppKit
+import Citadel
 import Combine
 import SwiftUI
 
 /// Everything the Mac app's windows share: the saved machines, whether they
-/// answer, the SSH connections, favorites, the transfer queue, the files
-/// open in other apps and the chosen app icon.
+/// answer, the SSH connections, favorites, snippets, the transfer queue, the
+/// files open in other apps and the chosen app icon.
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -13,6 +14,7 @@ final class AppModel: ObservableObject {
     let status = MachineStatusStore()
     let pool = SSHConnectionPool()
     let favorites = FavoriteFoldersStore()
+    let snippets: SSHSnippetsStore
     let queue = TransferQueue()
     let editing: EditSessions
     let dockIcon = DockIconController()
@@ -20,15 +22,28 @@ final class AppModel: ObservableObject {
     /// Set in demo mode, to open places without a server.
     private(set) var demo: DemoContent?
 
+    /// Where Copy To last put something, so its sheet opens there next time.
+    var lastCopyDestination: BrowserModel.Location?
+
     /// The open browser windows.
     let browsers = NSHashTable<BrowserModel>.weakObjects()
-    /// Asks whichever window is listening to open one of the app's other
-    /// windows, which only a view can do.
+    /// The open terminal windows.
+    let terminals = NSHashTable<TerminalModel>.weakObjects()
+    /// The open quick action windows.
+    let quickActions = NSHashTable<QuickActionModel>.weakObjects()
+    /// Asks a browser window to open one of the app's other windows, which
+    /// only a view can do. With several open, one of them answers.
     let windowRequests = PassthroughSubject<OtherWindow, Never>()
 
     enum OtherWindow {
         case transfers, settings
+        case terminal(TerminalRequest)
+        case quickAction(QuickActionRequest)
     }
+
+    /// What terminal windows on their way to opening start with, by the
+    /// number on their request.
+    private var terminalStarts: [UUID: TerminalStart] = [:]
 
     /// Passwords typed with "Remember" off: kept until the app quits.
     private var unsavedPasswords: [String: String] = [:]
@@ -44,6 +59,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if DemoMode.isAsked { demo = try? DemoContent() }
         #endif
+        // The demo has snippets of its own, kept apart from the real ones.
+        snippets = demo?.snippets ?? SSHSnippetsStore()
 
         queue.objectWillChange
             .receive(on: DispatchQueue.main)
@@ -121,9 +138,66 @@ final class AppModel: ObservableObject {
         return status.status(of: machine, service)
     }
 
-    /// Opens Terminal with an SSH session to the machine. The Mac app has no
-    /// terminal of its own yet.
-    func openInTerminal(_ machine: Machine) {
+    // MARK: Terminals
+
+    /// The machines a terminal can be opened on.
+    var terminalMachines: [Machine] {
+        listedMachines.filter(\.appearsInTerminal)
+    }
+
+    func machine(withID id: UUID) -> Machine? {
+        listedMachines.first { $0.id == id }
+    }
+
+    /// Where a terminal or a quick action connects for this machine, and how
+    /// it signs in. `signIn` is nil when no password is known yet, so it has
+    /// to be asked for; it's read again each time a connection is made, so a
+    /// password typed since is the one used.
+    ///
+    /// nil when there's nothing to connect to: the machine has no SSH, or
+    /// it's one of the demo's, which are folders on this Mac. The window
+    /// check can have a server of its own for those, started for the purpose
+    /// (see `DemoMode.terminalServer`); their made-up addresses are never dialed.
+    func terminalLogin(for machine: Machine) -> (connection: SavedSSHConnection, signIn: (() -> SSHAuthenticationMethod)?)? {
+        guard let connection = machine.sshConnection else { return nil }
+        if demo != nil {
+            #if DEBUG
+            guard let server = DemoMode.terminalServer else { return nil }
+            return (server.connection(for: machine), { server.authentication })
+            #else
+            return nil
+            #endif
+        }
+        guard password(for: machine, kind: .ssh) != nil else { return (connection, nil) }
+        let username = connection.username
+        return (connection, { [weak self] in
+            .passwordBased(username: username, password: self?.password(for: machine, kind: .ssh) ?? "")
+        })
+    }
+
+    /// Leaves something for a terminal window that's about to open with this
+    /// number on its request. If no window takes it, it's let go of.
+    func leave(_ start: TerminalStart, for token: UUID) {
+        terminalStarts[token] = start
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            self?.terminalStarts.removeValue(forKey: token)?.discard()
+        }
+    }
+
+    func takeStart(for token: UUID) -> TerminalStart? {
+        terminalStarts.removeValue(forKey: token)
+    }
+
+    /// How many terminals have a shell open, and quick actions a command running.
+    var busyTerminalCount: Int {
+        terminals.allObjects.count { $0.phase == .connected }
+            + quickActions.allObjects.count { $0.run?.isRunning == true }
+    }
+
+    /// Opens the Mac's own Terminal with an SSH session to the machine, for
+    /// whoever would rather work there: it has their keys and settings.
+    func openInMacTerminal(_ machine: Machine) {
         guard let connection = machine.sshConnection else { return }
         var parts = URLComponents()
         parts.scheme = "ssh"
@@ -157,24 +231,26 @@ final class AppModel: ObservableObject {
                 )
             }
             let addedFavorites = favorites.restore(backup.favoriteFolders ?? [])
-            return .success(Self.importSummary(machines: addedMachines, favorites: addedFavorites))
+            let addedSnippets = snippets.restore(snippets: backup.snippets, folders: backup.snippetFolders)
+            return .success(Self.importSummary(machines: addedMachines, favorites: addedFavorites, snippets: addedSnippets))
         } catch {
             return .failure(error)
         }
     }
 
-    static func importSummary(machines: Int, favorites: Int) -> String {
-        guard machines > 0 || favorites > 0 else {
+    static func importSummary(machines: Int, favorites: Int, snippets: Int) -> String {
+        guard machines > 0 || favorites > 0 || snippets > 0 else {
             return "Everything in this backup is already here."
         }
         var parts: [String] = []
         if machines > 0 { parts.append(machines == 1 ? "1 machine" : "\(machines) machines") }
         if favorites > 0 { parts.append(favorites == 1 ? "1 favorite" : "\(favorites) favorites") }
+        if snippets > 0 { parts.append(snippets == 1 ? "1 snippet" : "\(snippets) snippets") }
         return """
-        Added \(parts.joined(separator: " and ")).
+        Added \(ListFormatter.localizedString(byJoining: parts)).
 
         Backups never hold passwords, so you'll be asked for each machine's password the first time you connect. \
-        Terminal snippets and the iPhone's settings in the backup were left out: the Mac app doesn't use them yet.
+        The iPhone's settings in the backup were left out: the Mac app has its own.
         """
     }
 }

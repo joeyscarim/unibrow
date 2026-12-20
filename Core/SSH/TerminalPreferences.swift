@@ -1,6 +1,4 @@
 import SwiftUI
-import UIKit
-import SwiftTerm
 
 enum TerminalFontFamily: String, CaseIterable, Identifiable {
     case sfMono
@@ -17,16 +15,12 @@ enum TerminalFontFamily: String, CaseIterable, Identifiable {
         }
     }
 
-    func uiFont(size: CGFloat) -> UIFont {
+    /// The font's name, or nil for the system's own monospaced font.
+    var fontName: String? {
         switch self {
-        case .sfMono:
-            UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        case .menlo:
-            UIFont(name: "Menlo-Regular", size: size)
-                ?? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        case .courier:
-            UIFont(name: "CourierNewPSMT", size: size)
-                ?? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        case .sfMono: nil
+        case .menlo: "Menlo-Regular"
+        case .courier: "CourierNewPSMT"
         }
     }
 }
@@ -48,6 +42,7 @@ enum TerminalCursorShape: String, CaseIterable, Identifiable {
 }
 
 enum TerminalBell: String, CaseIterable, Identifiable {
+    /// A vibration on the iPhone; the Mac, which can't vibrate, plays its alert sound.
     case haptic
     case flash
     case off
@@ -56,22 +51,21 @@ enum TerminalBell: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .haptic: "Vibrate"
+        case .haptic:
+            #if os(iOS)
+            "Vibrate"
+            #else
+            "Sound"
+            #endif
         case .flash: "Flash"
         case .off: "Off"
         }
     }
-
-    var bellStyle: BellStyle {
-        switch self {
-        case .haptic: .sound // SwiftTerm plays "sound" as a haptic on iOS.
-        case .flash: .visual
-        case .off: .none
-        }
-    }
 }
 
-/// The terminal options from Settings → Terminal, as one value the terminal applies.
+/// The terminal options from Settings, as one value the terminal applies. Each
+/// app adds what its terminal view needs from it: the font and the cursor
+/// style in the view's own terms.
 struct TerminalPreferences: Equatable {
     static let fontSizeRange = 9...24
     static let defaultFontSize = 13
@@ -85,28 +79,15 @@ struct TerminalPreferences: Equatable {
     var bell: TerminalBell
     var copyOnSelect: Bool
     var scrollback: Int
-
-    var font: UIFont {
-        fontFamily.uiFont(size: CGFloat(fontSize))
-    }
-
-    var cursorStyle: CursorStyle {
-        switch (cursorShape, cursorBlinks) {
-        case (.block, true): .blinkBlock
-        case (.block, false): .steadyBlock
-        case (.bar, true): .blinkBar
-        case (.bar, false): .steadyBar
-        case (.underline, true): .blinkUnderline
-        case (.underline, false): .steadyUnderline
-        }
-    }
 }
 
 /// Reads and writes the terminal options in UserDefaults. Views that use it
 /// update when any option changes.
 struct StoredTerminalPreferences: DynamicProperty {
+    static let fontSizeKey = "terminal_font_size"
+
     @AppStorage("terminal_font_family") var fontFamily = TerminalFontFamily.sfMono
-    @AppStorage("terminal_font_size") var fontSize = TerminalPreferences.defaultFontSize
+    @AppStorage(StoredTerminalPreferences.fontSizeKey) var fontSize = TerminalPreferences.defaultFontSize
     @AppStorage("terminal_cursor_shape") var cursorShape = TerminalCursorShape.block
     @AppStorage("terminal_cursor_blinks") var cursorBlinks = true
     @AppStorage("terminal_bell") var bell = TerminalBell.haptic

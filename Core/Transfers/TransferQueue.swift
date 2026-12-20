@@ -127,7 +127,9 @@ final class TransferQueue: ObservableObject {
 
     private func updateActivity() {
         #if os(macOS)
-        let isBusy = jobs.contains { $0.state == .running }
+        // A copy that a machine does by itself goes on whether this Mac
+        // sleeps or not.
+        let isBusy = jobs.contains { $0.state == .running && !$0.isDirect }
         if isBusy, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled],

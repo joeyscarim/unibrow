@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Every upload and download, newest first, with how far along each is.
+/// Every upload, download and copy, newest first, with how far along each is.
 struct TransfersWindow: View {
     @EnvironmentObject private var queue: TransferQueue
 
@@ -11,7 +11,7 @@ struct TransfersWindow: View {
                 ContentUnavailableView(
                     "No Transfers",
                     systemImage: "arrow.up.arrow.down",
-                    description: Text("Uploads and downloads show up here.")
+                    description: Text("Uploads, downloads and copies show up here.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -109,7 +109,9 @@ struct TransferRow: View {
                     rowButton("list.bullet.circle", help: "What couldn't be copied") { showsProblems = true }
                         .popover(isPresented: $showsProblems) { problems }
                 }
-                rowButton("arrow.clockwise.circle.fill", help: "Try again, carrying on from what's already copied") { queue.retry(job) }
+                rowButton("arrow.clockwise.circle.fill", help: job.isDirect ? "Try again" : "Try again, carrying on from what's already copied") {
+                    queue.retry(job)
+                }
                 rowButton("xmark.circle", help: "Remove from the list") { queue.remove(job) }
             }
         }
@@ -185,12 +187,18 @@ struct TransferRow: View {
         }
     }
 
-    /// "to nas" for an upload, "from nas" for a download.
+    /// "to nas" for an upload, "from nas" for a download, "from nas to mini"
+    /// for a copy, or "on nas" for one that stays on a machine. A copy the
+    /// machine does itself is "directly from nas to mini".
     private var where_: String {
+        let source = job.request.source.name
+        let destination = job.request.destination.name
         switch job.direction {
-        case .upload: "to \(job.request.destination.name)"
-        case .download: "from \(job.request.source.name)"
-        case .copy: "from \(job.request.source.name) to \(job.request.destination.name)"
+        case .upload: return "to \(destination)"
+        case .download: return "from \(source)"
+        case .copy:
+            let places = source == destination ? "on \(source)" : "from \(source) to \(destination)"
+            return job.isDirect ? "directly \(places)" : places
         }
     }
 
@@ -211,6 +219,10 @@ struct TransferRow: View {
                 return progress.filesFound > 0 ? "Counting, \(progress.filesFound) files so far…" : "Starting, \(where_)…"
             }
             var parts = ["\(FileKinds.size(progress.bytesDone)) of \(FileKinds.size(total))"]
+            if job.isDirect {
+                let source = job.request.source.name
+                parts.append("\(source == job.request.destination.name ? "copied" : "sent") by \(source) itself")
+            }
             if let files = progress.filesTotal, files > 1 {
                 parts.append("file \(min(progress.filesDone + 1, files)) of \(files)")
             }
@@ -240,8 +252,9 @@ struct TransferRow: View {
             return message.components(separatedBy: "\n\n").joined(separator: " ")
 
         case .cancelled:
-            // A file stopped part-way is deleted; a folder keeps the files that got across.
-            return job.isFolder == true ? "Stopped. The files already copied are still there." : "Stopped."
+            // A file stopped part-way is deleted; a folder keeps the files
+            // that got across, unless the machine was copying it by itself.
+            return job.isFolder == true && !job.isDirect ? "Stopped. The files already copied are still there." : "Stopped."
         }
     }
 }

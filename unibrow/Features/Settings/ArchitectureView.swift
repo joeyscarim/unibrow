@@ -18,7 +18,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "A Mac App Alongside",
-                    detail: "Unibrow for the Mac is a file browser for the same machines. The two apps share the code for machines, connections and files, kept in a folder called Core, and each has screens of its own.",
+                    detail: "Unibrow for the Mac is a file browser and terminal for the same machines. The two apps share the code for machines, connections and files, kept in a folder called Core, and each has screens of its own.",
                     systemImage: "macbook.and.iphone"
                 )
             }
@@ -41,7 +41,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "SSH",
-                    detail: "The shared connections, terminal sessions, SFTP, quick actions, Get Info, Test Connection and known hosts.",
+                    detail: "The shared connections, terminal sessions and their settings, SFTP, snippets, quick actions, Get Info, Test Connection and known hosts.",
                     systemImage: "apple.terminal"
                 )
                 DocRow(
@@ -51,7 +51,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "Backup and Shared",
-                    detail: "The backup file, and the pieces both apps show: machine icons, tags and the server-key alert.",
+                    detail: "The backup file, and the pieces both apps show: machine icons, tags, the server-key alert and the themes.",
                     systemImage: "square.on.square"
                 )
             }
@@ -79,7 +79,7 @@ struct ArchitectureView: View {
                 )
                 DocRow(
                     title: "Shared",
-                    detail: "Pieces used across screens: machine rows and tiles, themes, and the settings a backup keeps.",
+                    detail: "Pieces used across screens: machine rows and tiles, the themes' colors, and the settings a backup keeps.",
                     systemImage: "rectangle.on.rectangle"
                 )
             }

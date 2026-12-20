@@ -64,13 +64,15 @@ When disabled, SMB traffic on your LAN is not encrypted at the SMB layer (creden
 
 ### Direct transfers (Copy To)
 
-When the machine a file is on has SSH, Copy To runs the copy **on that machine**: it signs in to the destination with `ssh` and sends the file there, without the file passing through the phone. The phone only starts it and checks progress, over the SSH logins you've already saved.
+When the machine a file is on has SSH, Copy To can run the copy **on that machine**: it signs in to the destination with `ssh` and sends the file there, without the file passing through the phone or the Mac. The app only starts it and checks progress, over the SSH logins you've already saved. On the iPhone that's how Copy To works whenever it can. On the Mac it's a choice in the Copy To sheet, which starts as Through This Mac (see [Copying from one machine to another](#copying-from-one-machine-to-another)).
 
-- **Keys.** If the source machine can't already sign in to the destination, Copy To offers to set it up. Only when you tap **Set Up and Copy Directly**, it creates a key on the source machine at `~/.ssh/unibrow_transfers_ed25519` (no passphrase, so it can run unattended) and adds its public half to `~/.ssh/authorized_keys` on the destination, with the comment `unibrow transfers from <machine>`. The private key never leaves the source machine and is never on the phone. To undo it, delete that line from `authorized_keys` (and the key files on the source).
+- **Keys.** If the source machine can't already sign in to the destination, Copy To offers to set it up. Only when you choose **Set Up and Copy Directly**, it creates a key on the source machine at `~/.ssh/unibrow_transfers_ed25519` (no passphrase, so it can run unattended) and adds its public half to `~/.ssh/authorized_keys` on the destination, with the comment `unibrow transfers from <machine>`. The private key never leaves the source machine and is never on the phone or the Mac. To undo it, delete that line from `authorized_keys` (and the key files on the source).
 - **What the key allows.** It's a normal SSH key for your user on the destination, not restricted to file copies, so anyone with access to your user on the source machine can also sign in to the destination. Only set it up between machines you trust equally.
 - **Host keys.** The first time the source machine connects to a destination, it accepts and remembers the destination's host key (`StrictHostKeyChecking=accept-new`). After that, a changed key stops the transfer. A destination with several addresses is tried at each in order, and each address's key is remembered separately on the source.
-- **Leftovers.** A transfer's log and status live in `~/.cache/unibrow-transfers` on the source machine, removed when the phone sees it finish and cleared after 7 days otherwise. Half-sent files and folders are hidden (`.name.unibrow-partial`) and deleted if the copy doesn't finish.
+- **Leftovers.** A transfer's log and status live in `~/.cache/unibrow-transfers` on the source machine, removed when the app sees it finish and cleared after 7 days otherwise. Half-sent files and folders are hidden (`.name.unibrow-partial`) and deleted if the copy doesn't finish.
 - **Replacing a folder.** Choosing Replace when copying a folder deletes the existing folder at the destination, and everything in it, once the new copy has fully arrived.
+- **A name that's taken.** A file takes the place of one that's there only when you chose Replace, and is never written into a folder of the same name. Without Replace, something that turned up at that name while the copy was on its way stops the copy and is left as it was.
+- **What runs on your machines.** Plain `sh` scripts, sent over the SSH login you saved and run as that user, using what the machines already have (`ssh`, `tar`, `cat`, `find` and the like). Nothing is installed, and nothing is left running once a copy has ended.
 
 ---
 
@@ -205,7 +207,7 @@ Quick actions can be run from the Shortcuts app and Siri (**Run Quick Action**).
 
 ## The Mac app
 
-Unibrow for the Mac browses the same machines over the same SMB and SSH code, so everything above about connections, host keys, several addresses, status checks and SMB3 encryption holds for it too. It has no terminal, quick actions, thumbnails, video player, AirPlay or Shortcuts yet, so the sections about those don't apply. What's different:
+Unibrow for the Mac browses the same machines over the same SMB and SSH code, so everything above about connections, host keys, several addresses, status checks and SMB3 encryption holds for it too. Its terminal and quick actions are the ones described above too, with what's different on a Mac under [The terminal](#the-terminal). It has no thumbnails, video player, AirPlay or Shortcuts yet, so the sections about those don't apply. What's different:
 
 ### The sandbox
 
@@ -249,6 +251,26 @@ Passwords are kept in your **login keychain** as application passwords under `co
 - **Names from the server.** Paths are built from names. A name with a slash in it, `.` or `..` is refused, so nothing a server sends can point a copy or a delete outside the folder it's working in.
 - **Names going to a share.** A share puts `\` between folders, so a file your Mac calls `..\..\x` would be written two folders above where you sent it. A name with any of `\ / : * ? " < > |` in it is refused before anything is sent (on a Windows server a colon would make a hidden stream inside another file), and every path sent to a share is checked for a backslash. Uploads to SMB and SFTP servers send accented letters as single characters, as Finder does.
 
+### Copying from one machine to another
+
+Copy To on the Mac goes **through the Mac** unless you choose otherwise. It reads from one machine and writes to the other over the Mac's own connections to each, a piece at a time in memory: nothing is written to the Mac's disk. That way runs nothing on your machines and sets up no keys between them.
+
+- **It arrives the way an upload does**: under a temporary name, whole or not at all, and a name that's already there asks first.
+- **The original is never changed.** It's a copy, not a move. Something copied into the folder it's already in gets a number in its name, and a folder can't be copied into itself.
+- **Both machines have to have been connected to first**, which the sheet that picks the folder does. A copy never accepts a server key that isn't already trusted.
+
+When the machine the things are on has SSH, the sheet also offers **Directly from** that machine. That's [Direct transfers](#direct-transfers-copy-to) above: the machine sends them to the other one itself, or copies them to another folder of its own. What's particular to the Mac:
+
+- **It's your choice, and the sheet remembers the last one.** It starts as Through This Mac.
+- **Nothing is set up without asking.** If the one machine can't sign in to the other, an alert says which key would be made, which file it would be added to and what that allows, and offers Set Up and Copy Directly, Copy Through This Mac and Cancel. A copy that stays on one machine needs no key.
+- **Getting ready runs commands on both machines** over SSH, as the user you saved: to see what kind of system each is, to check that the folders are where they're thought to be, and to try signing in from one to the other. They change nothing on either, with two exceptions: the sending machine remembers the other's host key the first time it tries to sign in (Host keys, above), and the key is set up if you agreed to it.
+- **A share's folder is checked, not assumed.** To send from or to a share, the machine is asked where the share is on its own disk (`sharing -l` on a Mac, `testparm` or `net usershare` for Samba). The app then looks in that folder for the names the share shows, and only goes ahead if they're there. Otherwise it asks you for the folder, and checks what you type the same way. A folder that checks out is remembered for the share. (An empty folder has nothing to be checked by but being there.)
+- **Replacing a folder deletes it**, where a copy through the Mac would merge. The question says so, and its button is Replace, not Merge.
+- **Stop means stopped, or it says otherwise.** Stop tells the sending machine to stop and the receiving one to delete what had arrived. If the sending machine can't be reached, the transfer doesn't say Stopped: it says the copy may still be going there.
+- **It carries on without the app.** Quitting leaves a copy that a machine has under way going, and says so first. It won't be in the Transfers list afterwards to say how it ended.
+- **Server keys.** Getting ready shows you a key that's new or has changed, as a window does. Once it's in the queue, a copy refuses one.
+- **Passwords.** Each machine's SSH password is used by the Mac to start and watch the copy, as for any transfer. It's never sent to the other machine or written on either: they sign in to each other with the key.
+
 ### Downloads
 
 - **Never replace.** A download whose name is taken gets a number, like "notes 2.txt". Download To… and drags to Finder go only where you say.
@@ -286,24 +308,43 @@ Anything left by a crash is deleted the next time the app starts, unless another
 - If the server's copy changed since you opened it, nothing is uploaded until you choose Replace Server Copy.
 - Quitting asks first, because a save made after that wouldn't be uploaded.
 
+### The terminal
+
+A terminal window is an SSH session as your user on one machine, signed in with the machine's SSH password from the Keychain, the same one SFTP uses. A window that has no password yet, or whose password is turned down, asks for it. A server whose key is new or has changed is asked about in the window, the same question a browser window asks.
+
+**What a machine can't do to your Mac through it.** Everything a terminal shows was sent by the machine, so it's treated as something to show and nothing more:
+
+- **The clipboard.** A program can't read your clipboard or put anything on it. The requests terminals have for that (OSC 52, and the newer one from Kitty) are refused.
+- **Links.** ⌘-click opens a web address in your browser, and only that: it has to start with `http` or `https`, and it has to be the text you can see. A link hidden behind other text (OSC 8) is never a link, so what you click is where you go. Links to files on your Mac or into other apps do nothing.
+- **The window.** A program can name the window. The name is shown as one line of at most 120 characters with control characters taken out, under the machine's own name, which it can't change. It can't move or resize the window.
+- **The screen.** A program can't ask for what's on the screen to be read back to it (DECRQCRA is off).
+- **Nothing is saved.** What's printed stays in memory, as many lines back as Settings → Terminal → Scrollback says, until the window closes. There's no log, and a program can't have a file written to your Mac.
+- **Starting in a folder.** Opening a terminal from a folder types `cd` and the folder's path. The path is quoted, so a folder named like a command is still only a folder.
+
+**Quick actions** run in a window that only shows. Nothing typed there reaches the machine, Paste is off, and clicks are never passed to the program: it gets the saved command and nothing else. Closing the window stops the command and closes its shell, as Stop does; the note above about commands that detach themselves holds here too. Copy Output puts what it printed on your clipboard when you press it. A quick action that's only typed, with Run Immediately off, opens a terminal and types the command at the prompt for you to finish.
+
+**Closing and quitting.** Closing a terminal window ends its shell without asking, and whatever was running in it gets the hang-up a closed terminal gives. Quitting asks first while a terminal has a shell open or a quick action is running. Terminal and quick action windows aren't opened again at the next launch.
+
+**Snippets** are kept as plain text in the app's settings, like on the iPhone, so don't put a password in one. Demo mode in debug builds has snippets of its own and never reads or changes yours.
+
 ### Transfers in the background
 
 Each transfer opens connections of its own, so closing a window doesn't stop it. A transfer has no window to show a fingerprint in, so it **refuses an SSH server key that's new or has changed**; the key is trusted when a window first connects. Settings → Trusted Servers lists the trusted keys and can forget them.
 
-Quitting while transfers run asks first, then stops them and waits a few seconds for each to delete its unfinished file.
+Quitting while transfers run asks first, then stops them and waits a few seconds for each to delete its unfinished file. A copy that a machine is doing by itself is left going.
 
 ### Other things it does
 
-- **Open in Terminal** opens an `ssh://` link with your username and the machine's address in the Mac's Terminal. No password is passed, and Terminal checks the server's key against its own list (`~/.ssh/known_hosts`), not Unibrow's.
-- **Import a Backup** reads the file you pick and adds its machines and favorites. Snippets and iPhone settings in it are ignored, and the file isn't kept.
+- **Open in the Mac's Terminal**, in a machine's menu, opens an `ssh://` link with your username and the machine's address in the Mac's own Terminal. No password is passed, and Terminal checks the server's key against its own list (`~/.ssh/known_hosts`), not Unibrow's.
+- **Import a Backup** reads the file you pick and adds its machines, favorites and snippets. A snippet is a command that runs when you choose it, so import backups you made yourself. iPhone settings in it are ignored, and the file isn't kept.
 - **Copy Path** puts the selected paths on the clipboard.
-- **Debug builds only:** made-up demo machines and a self-check that works the windows (`-UnibrowDemo`, `-UnibrowCheck`). Neither is in a Release build.
+- **Debug builds only:** made-up demo machines and a self-check that works the windows (`-UnibrowDemo`, `-UnibrowCheck`). For copies a machine does itself, the made-up machines run the real scripts with `sh` on this Mac, each in a home folder made up for it in the app's temporary space, with a stand-in for `ssh` that goes nowhere (`MadeUpMachines`). The made-up machines' addresses are never dialed, so their terminals have nothing to connect to unless the check is run with `make mac-check-servers`. That starts a copy of this Mac's own SSH server for the run, listening only on this Mac (`127.0.0.1`) at a spare port, taking one key made for the run and no passwords, with a home folder of its own. The key reaches the app in a file, never on a command line, and the server, its keys and the trust in its key are all removed at the end. The shell it gives is yours, and the check types only lines that print. None of it is in a Release build.
 
 ### Where the Mac app keeps things
 
 | Data | Location | Protection |
 |------|----------|------------|
-| Machines (no passwords), favorites, settings | UserDefaults, in the app's container | App Sandbox |
+| Machines (no passwords), favorites, snippets, settings | UserDefaults, in the app's container | App Sandbox |
 | SMB and SSH passwords | Login keychain (`com.joeyscarim.unibrow`) | Only Unibrow can read them without asking |
 | SSH host keys (public) | UserDefaults, in the app's container | App Sandbox |
 | Copies for Quick Look, other apps and drags | `tmp/Unibrow-<UUID>/` in the app's container | App Sandbox; deleted as above |
@@ -349,6 +390,7 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - Deleting files opened in Quick Look as soon as they close, and never rendering web content from a server
 - Running quick actions from Shortcuts only on an unlocked phone, only with saved commands, and only on machines whose key is already trusted
 - On the Mac: staying inside the App Sandbox, never leaving half a file under a real name, never replacing a download, keeping a replaced file's permissions over SFTP, and never following a link when deleting
+- Keeping what a terminal shows from reaching past the terminal: no clipboard access for programs on the machine, and on the Mac only web addresses you can see open on a click
 
 ### What it does not protect against
 
@@ -357,6 +399,9 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 - **Shoulder surfing** — no app-level PIN beyond the device passcode
 - **Server-side access** — anyone who can sign in to a machine, or open its share, sees the same files
 - **Secrets in snippets** — commands are plain text in the app's settings and in backup files
+- **What you run in a terminal** — a shell on a machine does what your account there can do, and a snippet or quick action runs as soon as it's chosen. A backup you import brings its snippets with it
+- **What a terminal shows** — a program on a machine can print anything, including text made to look like a prompt or a message from the app
+- **A key set up for direct copies** — it lets anyone who can use your account on the one machine sign in to the other, until you remove its line from `authorized_keys` there
 - **SMB encryption off** — LAN traffic may be readable on the network segment
 - **Deleting the wrong thing** — a delete on a server can't be undone, on either app. The Mac app asks first, and that's the only safeguard
 - **Files you open in other apps on the Mac** — once a file from a server is handed to another app, that app decides what happens with it
@@ -376,6 +421,8 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `Core/Security/KeychainService.swift` | SMB and SSH password Keychain access |
 | `Core/SSH/SSHKnownHostsStore.swift` | Trusted SSH host keys |
 | `Core/SSH/DirectTransferScripts.swift` | The scripts behind direct copying |
+| `Core/Transfers/DirectCopy.swift` | Starting, watching and stopping a copy a machine does itself on the Mac; checking a share's folder before using it |
+| `Core/Transfers/ShellConnector.swift` | Running those scripts on a machine, with a time limit; the made-up machines of debug builds |
 | `Core/SSH/QuickActionScript.swift` | The line a quick action types, and keeping it out of shell history |
 | `Core/SSH/ShellChannel.swift` | The shell a quick action runs in, and closing it |
 | `Core/SSH/MachineInfo.swift` | The Get Info script |
@@ -402,7 +449,11 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrowDockTile/DockTilePlugIn.swift` | The Dock tile plug-in, the one piece that runs outside the sandbox |
 | `unibrowMac/Support/TemporaryFiles.swift` | The Mac app's temporary copies and their cleanup |
 | `unibrowMac/Editing/EditSessions.swift` | Files open in other apps: uploading saves, checking the server's copy first |
-| `unibrowMac/Browser/BrowserModel.swift` | Asking before replacing and deleting; numbering downloads |
+| `unibrowMac/Browser/BrowserModel.swift` | Asking before replacing and deleting; numbering downloads; asking before a key is set up for direct copies |
+| `unibrowMac/Terminal/TerminalViewOptions.swift` | `lockDown()`: what a machine may not do to the Mac through its terminal |
+| `unibrowMac/Terminal/TerminalSurface.swift` | Which links open (`TerminalLinks`); the output view that passes nothing on (`OutputTerminalView`) |
+| `unibrowMac/Terminal/TerminalModel.swift` | A terminal window's sign-in, server-key question and window title |
+| `unibrowMac/Terminal/TerminalWindow.swift` | The `cd` typed when a terminal starts in a folder (`TerminalWindows.changeFolder`) |
 
 ---
 

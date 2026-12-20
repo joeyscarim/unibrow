@@ -6,7 +6,7 @@
 #   scripts/test.sh             # the tests that need nothing but this Mac's disk
 #   scripts/test.sh --servers   # also the ones that talk to a real SSH server
 #
-# With --servers the tests start their own copy of this Mac's SSH server. It
+# With --servers the tests start their own copies of this Mac's SSH server. Each
 # listens only on this Mac (127.0.0.1) at a spare port, with keys made for the
 # run, serves a temporary folder, and is stopped at the end. Your own SSH
 # settings and keys aren't read or changed.

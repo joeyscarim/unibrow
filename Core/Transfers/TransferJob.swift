@@ -6,6 +6,11 @@ import Foundation
 /// It opens its own connections, copies with `CopyEngine`, and closes them
 /// again. Trying again after a failure or a cancel carries on with whatever
 /// wasn't copied.
+///
+/// A copy can instead be one that a machine does by itself (`DirectCopy`),
+/// which this only starts and watches. The request still says where it's
+/// from and where it's going, for the list and for telling which copies
+/// would get in each other's way.
 @MainActor
 final class TransferJob: ObservableObject, Identifiable {
     enum State: Equatable {
@@ -50,6 +55,9 @@ final class TransferJob: ObservableObject, Identifiable {
     let name: String
     /// Where it ends up on this device, for Show in Finder. nil for an upload.
     let localURL: URL?
+    /// Set when the machine it's on does the copy itself, rather than the
+    /// copy passing through this device.
+    let direct: DirectCopy?
 
     @Published private(set) var state: State = .waiting
     @Published private(set) var progress = TransferProgress.Snapshot()
@@ -71,11 +79,24 @@ final class TransferJob: ObservableObject, Identifiable {
     private var task: Task<Void, Never>?
     private var endWaiters: [CheckedContinuation<State, Never>] = []
 
-    init(request: Request, direction: Direction, localURL: URL? = nil) {
+    init(request: Request, direction: Direction, localURL: URL? = nil, direct: DirectCopy.Request? = nil) {
         self.request = request
         self.direction = direction
         self.name = RemotePath.name(of: request.destinationPath)
         self.localURL = localURL
+        self.direct = direct.map { DirectCopy($0) }
+    }
+
+    /// One machine is doing the copy itself. It carries on without this
+    /// device, and nothing of it is kept if it's stopped.
+    var isDirect: Bool {
+        direct != nil
+    }
+
+    /// A machine has this copy under way by itself, so it would carry on
+    /// if this app closed now. Not yet true of one still getting ready.
+    var carriesOnAlone: Bool {
+        state == .running && direct?.isUnderWay == true
     }
 
     /// 0…1, or nil while the files are still being counted.
@@ -148,27 +169,32 @@ final class TransferJob: ObservableObject, Identifiable {
         var failure: Error?
 
         do {
-            let openedSource = try await Self.open(request.source)
-            source = openedSource
-            let openedDestination = try await Self.open(request.destination)
-            destination = openedDestination
+            if let direct {
+                isFolder = direct.request.isFolder
+                try await direct.run(progress: tracker)
+            } else {
+                let openedSource = try await Self.open(request.source)
+                source = openedSource
+                let openedDestination = try await Self.open(request.destination)
+                destination = openedDestination
 
-            // As it is now, not as a window last listed it.
-            guard let entry = try await openedSource.entry(at: request.sourcePath) else {
-                throw CopyError.sourceMissing(RemotePath.name(of: request.sourcePath))
+                // As it is now, not as a window last listed it.
+                guard let entry = try await openedSource.entry(at: request.sourcePath) else {
+                    throw CopyError.sourceMissing(RemotePath.name(of: request.sourcePath))
+                }
+                isFolder = entry.isDirectory
+
+                try await CopyEngine.run(
+                    CopyEngine.Request(
+                        source: openedSource,
+                        sourceEntry: entry,
+                        destination: openedDestination,
+                        destinationPath: request.destinationPath,
+                        replaceExisting: request.replaceExisting
+                    ),
+                    progress: tracker
+                )
             }
-            isFolder = entry.isDirectory
-
-            try await CopyEngine.run(
-                CopyEngine.Request(
-                    source: openedSource,
-                    sourceEntry: entry,
-                    destination: openedDestination,
-                    destinationPath: request.destinationPath,
-                    replaceExisting: request.replaceExisting
-                ),
-                progress: tracker
-            )
         } catch {
             failure = error
         }
@@ -187,7 +213,10 @@ final class TransferJob: ObservableObject, Identifiable {
         }
 
         if let failure {
-            let wasCancelled = isStopping || failure is CancellationError
+            // A copy on a machine that couldn't be reached to be stopped
+            // wasn't stopped, whatever was asked for.
+            let mayStillBeGoing = (failure as? DirectCopyError)?.mayStillBeGoing == true
+            let wasCancelled = (isStopping || failure is CancellationError) && !mayStillBeGoing
             end(wasCancelled ? .cancelled : .failed(FileErrorMessage.describe(failure)))
         } else if progress.problemCount > 0 {
             end(.failed(Self.summary(of: progress)))
@@ -220,6 +249,10 @@ final class TransferJob: ObservableObject, Identifiable {
             let now = ContinuousClock.now
             if let last {
                 let seconds = (now - last.date) / .seconds(1)
+                // A copy this device only watches hears how far it's got
+                // every second or so, or less often. No news for a while
+                // isn't a stall: wait for the count to move.
+                if isDirect, snapshot.bytesDone == last.bytes, seconds < 20 { continue }
                 if seconds > 0 {
                     let sample = Double(max(0, snapshot.bytesDone - last.bytes)) / seconds
                     // Smoothed, so the time left doesn't jump about.

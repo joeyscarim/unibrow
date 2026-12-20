@@ -2,23 +2,29 @@ import Foundation
 import Combine
 import SwiftUI
 
+/// The saved snippets and their folders, kept in UserDefaults. Both apps have
+/// one; they don't sync, but a backup from the iPhone brings its snippets to
+/// the Mac.
 @MainActor
 final class SSHSnippetsStore: ObservableObject {
     @Published private(set) var snippets: [SSHSnippet] = [] {
         didSet {
             save(snippets, forKey: snippetsKey)
-            // Siri and Shortcuts suggest quick actions by name.
-            UnibrowShortcuts.refreshQuickActionNames()
+            didSave()
         }
     }
 
     @Published private(set) var folders: [SnippetFolder] = [] {
         didSet {
             save(folders, forKey: foldersKey)
-            UnibrowShortcuts.refreshQuickActionNames()
+            didSave()
         }
     }
 
+    private let defaults: UserDefaults
+    /// Called after every save. The iPhone tells Siri and Shortcuts, which
+    /// suggest quick actions by name.
+    private let didSave: @MainActor () -> Void
     private let snippetsKey = SSHSnippetsStore.snippetsStorageKey
     private let foldersKey = SSHSnippetsStore.foldersStorageKey
     private nonisolated static let snippetsStorageKey = "ssh_snippets"
@@ -35,10 +41,13 @@ final class SSHSnippetsStore: ObservableObject {
         return (load(snippetsStorageKey), load(foldersStorageKey))
     }
 
-    init() {
+    /// - Parameter defaults: Where they're kept. The tests hand it a store of their own.
+    init(defaults: UserDefaults = .standard, didSave: @escaping @MainActor () -> Void = {}) {
+        self.defaults = defaults
+        self.didSave = didSave
         // Read before loading: assigning `snippets` saves them, which drops
         // the old per-snippet machines.
-        let oldScopes = Self.oldSnippetScopes(forKey: snippetsKey)
+        let oldScopes = Self.oldSnippetScopes(forKey: snippetsKey, in: defaults)
         snippets = load(forKey: snippetsKey)
         folders = load(forKey: foldersKey)
         moveMachineFromSnippetsToFolders(oldScopes)
@@ -53,8 +62,8 @@ final class SSHSnippetsStore: ObservableObject {
         let machineID: UUID?
     }
 
-    private static func oldSnippetScopes(forKey key: String) -> [OldScope] {
-        guard let data = UserDefaults.standard.data(forKey: key),
+    private static func oldSnippetScopes(forKey key: String, in defaults: UserDefaults) -> [OldScope] {
+        guard let data = defaults.data(forKey: key),
               let old = try? JSONDecoder().decode([OldScope].self, from: data),
               old.contains(where: { $0.machineID != nil })
         else { return [] }
@@ -183,12 +192,12 @@ final class SSHSnippetsStore: ObservableObject {
 
     private func save<T: Encodable>(_ value: T, forKey key: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
     }
 
     private func load<T: Decodable>(forKey key: String) -> [T] {
         guard
-            let data = UserDefaults.standard.data(forKey: key),
+            let data = defaults.data(forKey: key),
             let decoded = try? JSONDecoder().decode([T].self, from: data)
         else { return [] }
         return decoded

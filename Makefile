@@ -1,7 +1,7 @@
-.PHONY: help debug release mac mac-install mac-check mac-icon test test-servers
+.PHONY: help debug release mac mac-install mac-check mac-check-servers mac-icon test test-servers
 
 help: ## Show available commands
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  make %-13s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  make %-18s %s\n", $$1, $$2 }'
 
 debug: ## Build, install, and launch a Debug build on your iPhone
 	@scripts/install-device.sh
@@ -17,6 +17,9 @@ mac-install: ## Build a Release Mac app, put it in /Applications, and open it
 
 mac-check: ## Have the Mac app work its own windows against made-up machines
 	@scripts/mac.sh --check
+
+mac-check-servers: ## The same, and its terminal against a shell on an SSH server started on this Mac
+	@scripts/mac.sh --check --servers
 
 # The icons to choose from in the Mac app's Settings, besides the app's own.
 # Each is one of the iPhone app's: add a name here, and a case in

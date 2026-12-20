@@ -1,7 +1,10 @@
 #if DEBUG
 import AppKit
+import Citadel
 import Combine
+import CryptoKit
 import Foundation
+import SwiftTerm
 import SwiftUI
 
 /// Launch switches for debug builds.
@@ -20,15 +23,76 @@ import SwiftUI
 /// - `-UnibrowCheckSystem YES`, with the check: also tries the Downloads
 ///   folder and the Keychain, with a file and an item made for the purpose
 ///   and removed again.
+/// - `-UnibrowCheckServer YES`, with the check: an SSH server was started
+///   for it, so the terminal is tried against a real shell (see below).
 ///
 /// Files the app is launched with (`open -a Unibrow.app file…`) are uploaded
 /// by the check, and a folder among them is downloaded into. The Mac lets a
 /// sandboxed app into those and nothing around them, which is also what it
 /// does for files picked in a panel or dropped from Finder.
+///
+/// A folder among them called "Unibrow check server" isn't uploaded: it says
+/// where an SSH server is that the check's script started on this Mac for
+/// the terminal to be tried against (`scripts/mac.sh --check --servers`).
 @MainActor
 enum DemoMode {
-    /// The files and folders the app was launched with.
+    /// The files and folders the app was launched with, to upload.
     static var handedFiles: [URL] = []
+    /// The SSH server started for the check, when there is one. The demo
+    /// machines' terminals connect to it; their made-up addresses are never
+    /// dialed.
+    private(set) static var terminalServer: TerminalServer?
+
+    /// An SSH server on this Mac that takes one key, both made for the check
+    /// and thrown away after it.
+    struct TerminalServer {
+        static let folderName = "Unibrow check server"
+
+        let port: Int
+        let username = NSUserName()
+        /// The fingerprint of the server's own key, as its "Unknown Host"
+        /// alert should show it.
+        let fingerprint: String
+        private let privateKey: Curve25519.Signing.PrivateKey
+
+        /// Reads what the script left in `folder`: the port, the key to
+        /// sign in with and the server's fingerprint, each in a file.
+        init?(folder: URL) {
+            func read(_ name: String) -> String? {
+                try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+            }
+            guard let port = read("port").flatMap({ Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
+                  let fingerprint = read("fingerprint")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let key = read("client_key").flatMap({ try? Curve25519.Signing.PrivateKey(sshEd25519: $0) })
+            else { return nil }
+            self.port = port
+            self.fingerprint = fingerprint
+            privateKey = key
+        }
+
+        /// The machine's login, pointed at the server.
+        func connection(for machine: Machine) -> SavedSSHConnection {
+            SavedSSHConnection(
+                id: machine.id, name: machine.name, host: "127.0.0.1", port: port, username: username,
+                icon: machine.icon, location: machine.location, addresses: ["127.0.0.1"]
+            )
+        }
+
+        var authentication: SSHAuthenticationMethod {
+            .ed25519(username: username, privateKey: privateKey)
+        }
+    }
+
+    /// Takes the files the app was launched with.
+    static func take(_ urls: [URL]) {
+        for url in urls {
+            if url.lastPathComponent == TerminalServer.folderName {
+                terminalServer = TerminalServer(folder: url)
+            } else {
+                handedFiles.append(url)
+            }
+        }
+    }
 
     static var checkFolder: URL? {
         UserDefaults.standard.string(forKey: "UnibrowCheck").map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -72,7 +136,7 @@ final class WindowCheck {
         }
         // Whatever goes wrong, don't sit there for ever.
         let watchdog = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(300))
+            try? await Task.sleep(for: .seconds(420))
             guard !Task.isCancelled, let self else { return }
             self.check("the check finished in time", false)
             self.finish()
@@ -110,11 +174,14 @@ final class WindowCheck {
         picture("start")
         await browsing(model, demo)
         await transfers(model, demo)
+        await copies(model, demo)
+        await direct(model, demo)
         await changes(model, demo)
         await handedFiles(model, demo)
         await opening(model, demo)
         await sheets(model, demo)
         await sidebar(model)
+        await terminal(model, demo)
         await otherWindows()
         await icons()
         if UserDefaults.standard.bool(forKey: "UnibrowCheckSystem") { systemAccess() }
@@ -299,6 +366,469 @@ final class WindowCheck {
         check("Skip uploads nothing", skipped && app.queue.jobs.count == jobsBefore)
         await settle(500)
         picture("transfers")
+    }
+
+    /// Copy To…: from one machine to another, to a folder picked in its sheet.
+    private func copies(_ model: BrowserModel, _ demo: DemoContent) async {
+        let nas = demo.machines[0], web = demo.machines[1], mini = demo.machines[2]
+        guard let media = demo.folder(for: nas.places[0], on: nas),
+              let webDisk = demo.folder(for: web.places[0], on: web),
+              let miniHome = demo.folder(for: mini.places[0], on: mini) else {
+            return check("the machines to copy between have folders", false)
+        }
+        let notes = media.appendingPathComponent("Photos/Trip notes.txt")
+        let arrived = miniHome.appendingPathComponent("Documents/From the NAS")
+
+        // Two files to another machine, into a folder made on the way.
+        await go("/Photos", model)
+        model.selection = model.entries.filter { ["IMG_2041.png", "Trip notes.txt"].contains($0.name) }
+        guard let chooser = await openCopySheet(model) else { return }
+        await settle(700)
+        picture("copy-to")
+        check(
+            "Copy To opens a sheet with nowhere chosen yet",
+            chooser.phase == .empty && model.copyRequest?.destination == nil, "\(chooser.phase)"
+        )
+
+        chooser.sidebarSelection = .place(machineID: mini.id, placeID: mini.placeID(of: mini.places[0]))
+        let listed = await wait(until: { chooser.phase == .loaded && chooser.location?.path == "/" && !chooser.isListing })
+        check(
+            "choosing a machine in the sheet lists its folders",
+            listed && chooser.entries.map(\.name) == ["Desktop", "Documents", "Downloads", "Pictures"], names(chooser)
+        )
+        chooser.selection = chooser.entries.filter { $0.name == "Pictures" }
+        check(
+            "a folder selected in the sheet is where the copy would go",
+            model.copyRequest?.destination?.location.path == "/Pictures", model.copyRequest?.destination?.location.path ?? "nowhere"
+        )
+
+        chooser.goInto("/Documents")
+        _ = await wait(until: { chooser.location?.path == "/Documents" && chooser.phase == .loaded && !chooser.isListing })
+        check(
+            "with nothing selected, it's the folder that's open",
+            model.copyRequest?.destination?.location.path == "/Documents", model.copyRequest?.destination?.location.path ?? "nowhere"
+        )
+        chooser.isNamingNewFolder = true
+        await settle(900)
+        picture("copy-to-new-folder")
+        chooser.isNamingNewFolder = false
+        await settle(600)
+        chooser.makeFolder(named: "From the NAS")
+        let made = await wait(until: { model.copyRequest?.destination?.location.path == "/Documents/From the NAS" })
+        check("New Folder in the sheet makes one and selects it", made && exists(arrived), names(chooser))
+        await settle(500)
+        picture("copy-to-folder")
+
+        // Return is the Copy Here button.
+        var jobsBefore = app.queue.jobs.count
+        await typeKey("\r", code: 36, in: model.window?.attachedSheet)
+        var done = await wait(30, until: { model.copyRequest == nil && self.isIdle && self.app.queue.jobs.count == jobsBefore + 2 })
+        let copied = app.queue.jobs.suffix(2)
+        check(
+            "Copy Here, pressed with Return, closes the sheet and copies to the other machine",
+            done && copied.allSatisfy { $0.direction == .copy && $0.state == .finished }, states
+        )
+        check(
+            "the copies match the originals, which are still there",
+            same(arrived.appendingPathComponent("Trip notes.txt"), notes)
+                && same(arrived.appendingPathComponent("IMG_2041.png"), media.appendingPathComponent("Photos/IMG_2041.png"))
+        )
+        check("and the sheet's connection is closed", chooser.session == nil)
+        await settle(700)
+        picture("copied")
+
+        // The same file again: the sheet opens where the last copy went, and
+        // the name that's taken is asked about.
+        model.selection = model.entries.filter { $0.name == "Trip notes.txt" }
+        guard let again = await openCopySheet(model) else { return }
+        let remembered = await wait(until: { again.phase == .loaded && again.location?.path == "/Documents/From the NAS" })
+        check("the sheet opens where the last copy went", remembered, again.location?.path ?? "nowhere")
+        model.copyToChosenFolder()
+        let asked = await alertShows("Keep Both", model)
+        await settle(400)
+        picture("copy-name-taken")
+        check("copying a name that's taken there asks first", asked)
+        let keptBoth = await press("Keep Both", model)
+        _ = await wait(30, until: { self.isIdle && self.exists(arrived.appendingPathComponent("Trip notes 2.txt")) })
+        check(
+            "Keep Both copies it under a new name",
+            keptBoth && same(arrived.appendingPathComponent("Trip notes 2.txt"), notes), listing(arrived).joined(separator: ", ")
+        )
+
+        try? Data("an older copy\n".utf8).write(to: arrived.appendingPathComponent("Trip notes.txt"))
+        _ = await openCopySheet(model, at: "/Documents/From the NAS")
+        model.copyToChosenFolder()
+        let replaced = await alertShows("Replace", model) ? await press("Replace", model) : false
+        _ = await wait(30, until: { self.isIdle && self.same(arrived.appendingPathComponent("Trip notes.txt"), notes) })
+        check("Replace puts the copy in the old one's place", replaced && same(arrived.appendingPathComponent("Trip notes.txt"), notes))
+
+        jobsBefore = app.queue.jobs.count
+        _ = await openCopySheet(model, at: "/Documents/From the NAS")
+        model.copyToChosenFolder()
+        let skipped = await alertShows("Skip", model) ? await press("Skip", model) : false
+        await settle(300)
+        check("Skip copies nothing", skipped && app.queue.jobs.count == jobsBefore)
+
+        // A folder, to a machine reached over SFTP.
+        await go("/", model)
+        model.selection = model.entries.filter { $0.name == "Music" }
+        if let sheet = await openCopySheet(model, at: "/Documents/From the NAS") {
+            sheet.sidebarSelection = .place(machineID: web.id, placeID: web.placeID(of: web.places[0]))
+            let there = await wait(until: { sheet.phase == .loaded && sheet.location?.path == "/var/www" && !sheet.isListing })
+            check("an SFTP place opens in the sheet at its start folder", there, sheet.location?.path ?? "nowhere")
+            model.copyToChosenFolder()
+            done = await wait(30, until: { model.copyRequest == nil && self.isIdle && self.exists(webDisk.appendingPathComponent("var/www/Music")) })
+            check(
+                "a folder copies with everything in it",
+                done && sameTree(webDisk.appendingPathComponent("var/www/Music"), media.appendingPathComponent("Music")),
+                "\(listing(webDisk.appendingPathComponent("var/www/Music")).joined(separator: ", ")) — \(states)"
+            )
+        }
+
+        // Into the folder it's already in: a second copy, without asking,
+        // and the window showing that folder reloads.
+        await go("/Photos", model)
+        model.selection = model.entries.filter { $0.name == "Trip notes.txt" }
+        if let sheet = await openCopySheet(model, at: "/var/www") {
+            sheet.sidebarSelection = .place(machineID: nas.id, placeID: nas.placeID(of: nas.places[0]))
+            _ = await wait(until: { sheet.phase == .loaded && sheet.location?.path == "/" && sheet.session?.isShare == true && !sheet.isListing })
+            sheet.goInto("/Photos")
+            _ = await wait(until: { sheet.location?.path == "/Photos" && sheet.phase == .loaded && !sheet.isListing })
+            model.copyToChosenFolder()
+            let doubled = await wait(30, until: { self.isIdle && model.entries.contains { $0.name == "Trip notes 2.txt" } })
+            check(
+                "copying into the folder it's in makes a second copy without asking, and the window shows it",
+                doubled && model.window?.attachedSheet == nil && same(media.appendingPathComponent("Photos/Trip notes 2.txt"), notes),
+                names(model)
+            )
+            try? FileManager.default.removeItem(at: media.appendingPathComponent("Photos/Trip notes 2.txt"))
+            model.reload()
+            _ = await wait(until: { !model.entries.contains { $0.name == "Trip notes 2.txt" } && !model.isListing })
+        }
+
+        // A folder into itself.
+        await go("/", model)
+        model.selection = model.entries.filter { $0.name == "Photos" }
+        if let sheet = await openCopySheet(model, at: "/Photos") {
+            sheet.goInto("/Photos/To sort")
+            _ = await wait(until: { sheet.location?.path == "/Photos/To sort" && sheet.phase == .loaded && !sheet.isListing })
+            jobsBefore = app.queue.jobs.count
+            model.copyToChosenFolder()
+            let refused = await wait(until: { sheet.notice != nil })
+            await settle(600)
+            picture("copy-into-itself")
+            check(
+                "a folder can't be copied into itself, and the sheet stays up for another choice",
+                refused && model.copyRequest != nil && app.queue.jobs.count == jobsBefore, sheet.notice?.title ?? "nothing was said"
+            )
+            sheet.notice = nil
+            await settle(500)
+            // Escape is the Cancel button.
+            await typeKey("\u{1B}", code: 53, in: model.window?.attachedSheet)
+            let closed = await wait(until: { model.copyRequest == nil && model.window?.attachedSheet == nil })
+            check(
+                "Cancel, pressed with Escape, closes the sheet and its connection, copying nothing",
+                closed && sheet.session == nil && app.queue.jobs.count == jobsBefore
+            )
+            if !closed { model.copyRequest = nil }
+        }
+        check("nothing was left half-copied", !(listing(miniHome) + listing(webDisk)).contains { $0.contains("unibrow-partial") })
+        await settle(400)
+    }
+
+    /// Copy To…, with the machine the things are on sending them itself.
+    /// The made-up machines each have a shell and a stand-in for `ssh`, so
+    /// the real scripts run, and nothing leaves this Mac.
+    private func direct(_ model: BrowserModel, _ demo: DemoContent) async {
+        let nas = demo.machines[0], web = demo.machines[1], mini = demo.machines[2]
+        guard nas.places.count > 1,
+              let media = demo.folder(for: nas.places[0], on: nas),
+              let documents = demo.folder(for: nas.places[1], on: nas),
+              let www = demo.folder(for: web.places[0], on: web)?.appendingPathComponent("var/www"),
+              let miniHome = demo.folder(for: mini.places[0], on: mini) else {
+            return check("the machines to copy directly between have folders", false)
+        }
+        let key = demo.home(of: nas).appendingPathComponent(".ssh/unibrow_transfers_ed25519")
+        let allowed = demo.home(of: web).appendingPathComponent(".ssh/authorized_keys")
+        let jobFiles = demo.home(of: nas).appendingPathComponent(".cache/unibrow-transfers")
+        let notes = media.appendingPathComponent("Photos/Trip notes.txt")
+        let webPlace = SidebarItem.place(machineID: web.id, placeID: web.placeID(of: web.places[0]))
+        var added: [URL] = []
+        defer { for url in added { try? FileManager.default.removeItem(at: url) } }
+
+        // The sheet starts with the way last used. Here that's "Directly".
+        let preferred = UserDefaults.standard.object(forKey: BrowserModel.copiesDirectlyKey)
+        cleanups.append { UserDefaults.standard.set(preferred, forKey: BrowserModel.copiesDirectlyKey) }
+        UserDefaults.standard.set(true, forKey: BrowserModel.copiesDirectlyKey)
+
+        /// Why the folder chosen in the sheet can't be sent to directly.
+        func obstacle() -> String? {
+            model.copyRequest?.destination.flatMap { model.whyNotDirectly(to: $0) }
+        }
+        /// Selects `name` in `folder` and opens the sheet, which starts in
+        /// `last`, where the copy before went. Then to the web server's
+        /// folder, if it isn't there already.
+        func chooseWebServer(for name: String, in folder: String, last: String) async -> Bool {
+            await go(folder, model)
+            model.selection = model.entries.filter { $0.name == name }
+            guard let sheet = await openCopySheet(model, at: last) else { return false }
+            if sheet.session?.machineID != web.id { sheet.sidebarSelection = webPlace }
+            return await wait(until: {
+                sheet.session?.machineID == web.id && sheet.phase == .loaded && sheet.location?.path == "/var/www" && !sheet.isListing
+            })
+        }
+        /// Presses Return in the sheet, which is its Copy Here button,
+        /// once the sheet has caught up with where it is and the button
+        /// can be pressed.
+        func copyHere() async {
+            _ = await wait(until: { model.copyRequest?.destination != nil })
+            await settle(500)
+            await typeKey("\r", code: 36, in: model.window?.attachedSheet)
+        }
+
+        // What the sheet offers, and where it can't.
+        var ready = await chooseWebServer(for: "Trip notes.txt", in: "/Photos", last: "/Photos")
+        await settle(700)
+        picture("copy-directly")
+        check(
+            "a machine with SSH can be asked to send to another with SSH",
+            ready && model.canSendDirectly && obstacle() == nil, obstacle() ?? "\(model.canSendDirectly)"
+        )
+        if let sheet = model.copyRequest?.chooser {
+            sheet.sidebarSelection = .place(machineID: mini.id, placeID: mini.placeID(of: mini.places[0]))
+            _ = await wait(until: { sheet.session?.machineID == mini.id && sheet.phase == .loaded && !sheet.isListing })
+            await settle(700)
+            picture("copy-directly-no-ssh")
+            check(
+                "but not to one without SSH, and the sheet says why",
+                obstacle()?.contains("Mac mini isn't set up for SSH") == true, obstacle() ?? "no reason given"
+            )
+        }
+        var jobsBefore = app.queue.jobs.count
+        await copyHere()
+        var done = await wait(30, until: { model.copyRequest == nil && self.isIdle && self.app.queue.jobs.count == jobsBefore + 1 })
+        added.append(miniHome.appendingPathComponent("Trip notes.txt"))
+        check(
+            "copying there anyway goes through this Mac",
+            done && app.queue.jobs.last?.isDirect == false && same(miniHome.appendingPathComponent("Trip notes.txt"), notes), states
+        )
+
+        // To a machine it has never signed in to: it asks first.
+        jobsBefore = app.queue.jobs.count
+        ready = await chooseWebServer(for: "Trip notes.txt", in: "/Photos", last: "/")
+        await copyHere()
+        var asked = await alertShows("Set Up and Copy Directly", model)
+        var said = alertText(model)
+        await settle(400)
+        picture("copy-directly-consent")
+        check(
+            "sending to a machine it has never signed in to asks first, saying what would change",
+            ready && asked && said.contains("Let Attic NAS sign in to Web Server?") && said.contains("~/.ssh/authorized_keys on Web Server")
+                && said.contains("“deploy”"),
+            said
+        )
+        check("nothing is set up before the answer", !exists(key) && !exists(allowed))
+        let backedOut = await press("Cancel", model)
+        _ = await wait(until: { model.activity == nil })
+        check(
+            "Cancel copies nothing and sets up nothing",
+            backedOut && app.queue.jobs.count == jobsBefore && !exists(key) && !exists(allowed)
+                && !exists(www.appendingPathComponent("Trip notes.txt")) && model.notice == nil,
+            model.notice?.title ?? states
+        )
+
+        ready = await chooseWebServer(for: "Trip notes.txt", in: "/Photos", last: "/var/www")
+        await copyHere()
+        asked = await alertShows("Copy Through This Mac", model)
+        let detoured = await press("Copy Through This Mac", model)
+        done = await wait(30, until: { self.isIdle && self.app.queue.jobs.count == jobsBefore + 1 && model.activity == nil })
+        added.append(www.appendingPathComponent("Trip notes.txt"))
+        check(
+            "Copy Through This Mac copies it the usual way, still setting up nothing",
+            ready && asked && detoured && done && app.queue.jobs.last?.isDirect == false && app.queue.jobs.last?.state == .finished
+                && same(www.appendingPathComponent("Trip notes.txt"), notes) && !exists(key) && !exists(allowed),
+            states
+        )
+
+        jobsBefore = app.queue.jobs.count
+        ready = await chooseWebServer(for: "IMG_2042.png", in: "/Photos", last: "/var/www")
+        await copyHere()
+        asked = await alertShows("Set Up and Copy Directly", model)
+        let agreed = await press("Set Up and Copy Directly", model)
+        done = await wait(30, until: { self.isIdle && self.app.queue.jobs.count == jobsBefore + 1 && model.activity == nil })
+        let photo = media.appendingPathComponent("Photos/IMG_2042.png")
+        let sent = www.appendingPathComponent("IMG_2042.png")
+        added.append(sent)
+        check(
+            "Set Up makes a key on the one machine and lets it in to the other",
+            ready && asked && agreed && exists(key) && text(allowed).hasPrefix("ssh-ed25519 ")
+                && text(allowed) == text(key.appendingPathExtension("pub")) && text(allowed).contains("unibrow transfers from Attic NAS"),
+            text(allowed)
+        )
+        check(
+            "and the machine sends the file itself, dated like the original",
+            done && app.queue.jobs.last?.isDirect == true && app.queue.jobs.last?.state == .finished && same(sent, photo)
+                && abs(modified(sent).timeIntervalSince(modified(photo))) < 1,
+            "\(states) — \(modified(sent)) / \(modified(photo))"
+        )
+        check("its own log of the copy is cleared away", listing(jobFiles).isEmpty, listing(jobFiles).joined(separator: ", "))
+        await settle(700)
+        picture("copied-directly")
+
+        // A folder that's there already: deleted and replaced, not merged,
+        // and this time with nothing to ask about signing in.
+        try? Data("from before\n".utf8).write(to: www.appendingPathComponent("Music/old.txt"))
+        jobsBefore = app.queue.jobs.count
+        ready = await chooseWebServer(for: "Music", in: "/", last: "/var/www")
+        await copyHere()
+        let replacing = await alertShows("Replace", model)
+        said = alertText(model)
+        let offersMerge = Self.buttons(in: model.window?.attachedSheet?.contentView).contains { $0.title == "Merge" }
+        await settle(400)
+        picture("copy-directly-replace")
+        check(
+            "a folder that's there would be replaced, not merged, and the question says so",
+            ready && replacing && !offersMerge && said.contains("Replacing deletes the folder that's there"), said
+        )
+        let replaced = replacing ? await press("Replace", model) : false
+        done = await wait(60, until: { self.isIdle && self.app.queue.jobs.count == jobsBefore + 1 && model.activity == nil })
+        check(
+            "Replace swaps the folder for the one sent, with no asking about the key again",
+            replaced && done && app.queue.jobs.last?.isDirect == true && app.queue.jobs.last?.state == .finished
+                && sameTree(www.appendingPathComponent("Music"), media.appendingPathComponent("Music"))
+                && !exists(www.appendingPathComponent("Music/old.txt")),
+            "\(listing(www.appendingPathComponent("Music")).joined(separator: ", ")) — \(states)"
+        )
+
+        // To another place on the same machine: no key comes into it.
+        jobsBefore = app.queue.jobs.count
+        await go("/Photos", model)
+        model.selection = model.entries.filter { $0.name == "Trip notes.txt" }
+        if let sheet = await openCopySheet(model, at: "/var/www") {
+            let place = nas.placeID(of: nas.places[1])
+            sheet.sidebarSelection = .place(machineID: nas.id, placeID: place)
+            ready = await wait(until: { sheet.session?.placeID == place && sheet.phase == .loaded && sheet.location?.path == "/" && !sheet.isListing })
+            await settle(700)
+            picture("copy-directly-one-machine")
+            await copyHere()
+            done = await wait(30, until: { model.copyRequest == nil && self.isIdle && self.app.queue.jobs.count == jobsBefore + 1 && model.activity == nil })
+            added.append(documents.appendingPathComponent("Trip notes.txt"))
+            check(
+                "a copy that stays on one machine is done by that machine, with nothing asked",
+                ready && done && model.window?.attachedSheet == nil && app.queue.jobs.last?.isDirect == true
+                    && app.queue.jobs.last?.state == .finished && same(documents.appendingPathComponent("Trip notes.txt"), notes)
+                    && !exists(demo.home(of: nas).appendingPathComponent(".ssh/authorized_keys")),
+                states
+            )
+        }
+
+        // A big one, slowed down so it can be caught half-way and stopped.
+        demo.setSlow(true)
+        jobsBefore = app.queue.jobs.count
+        ready = await chooseWebServer(for: "Big Buck Bunny.mp4", in: "/Movies", last: "/")
+        await copyHere()
+        _ = await wait(30, until: { self.app.queue.jobs.count == jobsBefore + 1 })
+        if ready, app.queue.jobs.count == jobsBefore + 1, let job = app.queue.jobs.last {
+            let moving = await wait(30, until: { job.progress.bytesDone > 0 || job.state.isOver })
+            await settle(1_500)
+            picture("transferring-directly")
+            check(
+                "a big one shows how far it's got while the machine sends it",
+                moving && job.state == .running && job.carriesOnAlone && job.progress.bytesTotal == 165_989_580,
+                "\(states) — \(job.progress.bytesDone) of \(job.progress.bytesTotal ?? -1)"
+            )
+            app.queue.cancel(job)
+            _ = await wait(30, until: { job.state.isOver })
+            check("stopping it stops the machine, ending as cancelled", job.state == .cancelled, "\(job.state)")
+            await settle(800)
+            let leftovers = listing(www).filter { $0.contains("Big Buck") || $0.contains("unibrow-partial") }
+            check("and leaves nothing half-written there", leftovers.isEmpty, leftovers.joined(separator: ", "))
+            check("or among the machine's own files", listing(jobFiles).isEmpty, listing(jobFiles).joined(separator: ", "))
+            picture("stopped-directly")
+        } else {
+            check("a big file starts copying directly", false, states)
+        }
+        demo.setSlow(false)
+
+        // A machine whose SSH password isn't known is asked for it as the
+        // copy starts, which is just as the Copy To sheet closes. The
+        // made-up machines never need one, so it's asked for here.
+        await go("/Photos", model)
+        model.selection = model.entries.filter { $0.name == "Trip notes.txt" }
+        if await openCopySheet(model, at: "/var/www") != nil {
+            await settle(500)
+            model.copyRequest = nil
+            let answer = Task { await model.askForSSHPassword(of: nas) }
+            var asking = await wait(until: { model.passwordRequest != nil && self.isPasswordSheet(model.window?.attachedSheet) })
+            await settle(500)
+            picture("copy-directly-password")
+            check("a password needed as the Copy To sheet closes is asked for in a sheet of its own", asking, "\(model.passwordRequest != nil)")
+            await typeKey("\u{1B}", code: 53, in: model.window?.attachedSheet)
+            let none = await answer.value
+            check("Cancel there gives no password, and the copy would go no further", asking && none == nil && model.passwordRequest == nil)
+
+            let again = Task { await model.askForSSHPassword(of: nas) }
+            asking = await wait(until: { model.passwordRequest != nil && self.isPasswordSheet(model.window?.attachedSheet) })
+            if let request = model.passwordRequest { model.submitPassword("made up", remember: false, for: request) }
+            let given = await again.value
+            let closed = await wait(until: { model.window?.attachedSheet == nil })
+            check("a password typed there is handed to what asked", asking && given == "made up" && closed, given ?? "nothing")
+        }
+
+        // Whatever went wrong above, no sheet is left up for the steps after.
+        if let sheet = model.window?.attachedSheet {
+            check("the direct copies left no question unanswered", false, alertText(model))
+            model.window?.endSheet(sheet, returnCode: .cancel)
+        }
+        model.copyRequest = nil
+        await go("/Photos", model)
+    }
+
+    /// What the alert on the window says, title and all.
+    private func alertText(_ model: BrowserModel) -> String {
+        Self.texts(in: model.window?.attachedSheet?.contentView).joined(separator: "\n")
+    }
+
+    private static func texts(in view: NSView?) -> [String] {
+        guard let view else { return [] }
+        return view.subviews.flatMap { subview in
+            ((subview as? NSTextField).map { [$0.stringValue] } ?? []) + texts(in: subview)
+        }
+    }
+
+    /// Whether a sheet is the one that asks for a password.
+    private func isPasswordSheet(_ sheet: NSWindow?) -> Bool {
+        func hasPasswordField(_ view: NSView?) -> Bool {
+            guard let view else { return false }
+            return view is NSSecureTextField || view.subviews.contains { hasPasswordField($0) }
+        }
+        return hasPasswordField(sheet?.contentView)
+    }
+
+    private func modified(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+
+    /// Chooses Copy To… for what's selected and waits for its sheet. With
+    /// `path`, also for the sheet to have opened that folder, which is where
+    /// the last copy went.
+    private func openCopySheet(_ model: BrowserModel, at path: String? = nil) async -> BrowserModel? {
+        model.chooseWhereToCopy()
+        guard let chooser = model.copyRequest?.chooser, await wait(until: { model.window?.attachedSheet != nil }) else {
+            check("Copy To opens its sheet", false, "\(model.selection.count) selected")
+            return nil
+        }
+        if let path {
+            let there = await wait(until: { chooser.phase == .loaded && chooser.location?.path == path && !chooser.isListing })
+            if !there { check("the Copy To sheet opened \(path)", false, "\(chooser.phase) at \(chooser.location?.path ?? "nowhere")") }
+        }
+        return chooser
+    }
+
+    /// Waits for an alert on the window with a button called `title`. A
+    /// sheet that's on its way out isn't one.
+    private func alertShows(_ title: String, _ model: BrowserModel) async -> Bool {
+        await wait(until: { Self.buttons(in: model.window?.attachedSheet?.contentView).contains { $0.title == title } })
     }
 
     private func changes(_ model: BrowserModel, _ demo: DemoContent) async {
@@ -653,6 +1183,441 @@ final class WindowCheck {
         if !wasFavorite { model.toggleFavorite() }
     }
 
+    // MARK: Terminal
+
+    /// The terminal and quick action windows. With an SSH server started for
+    /// the check they're tried against a real shell on it; without one, only
+    /// what they say when there's nothing to connect to.
+    private func terminal(_ browser: BrowserModel, _ demo: DemoContent) async {
+        let nas = demo.machines[0]
+
+        check(
+            "a terminal is offered on the machines with SSH, and no others",
+            app.terminalMachines.map(\.name) == ["Attic NAS", "Web Server"], app.terminalMachines.map(\.name).joined(separator: ", ")
+        )
+        check(
+            "the way to a folder is typed so that nothing in its name is read as a command",
+            TerminalWindows.changeFolder(to: "/srv/it's here; rm -rf ~") == "cd '/srv/it'\\''s here; rm -rf ~'\r"
+        )
+        let opens = ["https://example.com/a?b=c", "  http://example.com/x  "]
+        let stays = ["file:///etc/passwd", "ssh://example.com", "javascript:alert(1)", "x-apple.systempreferences:", "https://", "example.com", ""]
+        check(
+            "a link in a terminal opens only if it's a web address",
+            opens.allSatisfy { TerminalLinks.webAddress($0) != nil } && stays.allSatisfy { TerminalLinks.webAddress($0) == nil }
+        )
+        let summary = AppModel.importSummary(machines: 2, favorites: 1, snippets: 3)
+        check("a backup's summary counts what it added", summary.hasPrefix("Added 2 machines, 1 favorite, and 3 snippets."), summary)
+
+        let menus = NSApp.mainMenu?.items ?? []
+        let terminalMenu = menus.first { $0.title == "Terminal" }?.submenu?.items.map(\.title) ?? []
+        let wanted = ["New Terminal On", "Snippets", "Quick Actions", "Edit Snippets…", "Clear Scrollback", "Find…", "Find Next", "Bigger Text"]
+        check("the Terminal menu is in the menu bar", wanted.allSatisfy(terminalMenu.contains), terminalMenu.joined(separator: ", "))
+        let fileMenu = menus.first { $0.title == "File" }?.submenu?.items.map(\.title) ?? []
+        check(
+            "terminals and quick actions have no New Window of their own in the File menu",
+            fileMenu.filter { $0.hasPrefix("New") } == ["New Window", "New Folder…"], fileMenu.joined(separator: ", ")
+        )
+
+        await snippetWindows(nas)
+
+        let expectsServer = UserDefaults.standard.bool(forKey: "UnibrowCheckServer")
+        if expectsServer { _ = await wait(until: { DemoMode.terminalServer != nil }) }
+        if let server = DemoMode.terminalServer {
+            await shells(on: server, browser, demo)
+        } else {
+            if expectsServer { check("the SSH server started for the check was handed over", false) }
+            await nothingToConnectTo(nas)
+        }
+        let left = app.terminals.allObjects.map { "terminal “\($0.title)” (\($0.phase), \($0.window == nil ? "no window" : "in a window"))" }
+            + app.quickActions.allObjects.map { "quick action “\($0.title)” (\($0.window == nil ? "no window" : "in a window"))" }
+        check(
+            "no terminal or quick action window is left open", left.isEmpty,
+            left.joined(separator: "; ") + " — windows up: " + NSApp.windows.filter(\.isVisible).map(\.title).joined(separator: ", ")
+        )
+        for window in app.terminals.allObjects.map(\.window) + app.quickActions.allObjects.map(\.window) { window?.close() }
+    }
+
+    /// Settings → Terminal and → Snippets, the two editors, and a backup's
+    /// snippets arriving. None of it needs a shell.
+    private func snippetWindows(_ nas: Machine) async {
+        let snippets = app.snippets
+        check(
+            "the demo has snippets of its own, apart from the real ones",
+            snippets.snippets.count == 8 && snippets.folders.map(\.name) == ["Attic NAS", "Docker", "Web Server"],
+            "\(snippets.snippets.count) snippets in \(snippets.folders.map(\.name))"
+        )
+        check(
+            "a machine's terminal offers its own folders and the ones for every machine",
+            snippets.folders(onMachine: nas.id).map(\.name) == ["Attic NAS", "Docker"]
+        )
+
+        // A backup from the iPhone brings its snippets and their folders.
+        let folder = SnippetFolder(name: "From the iPhone", emoji: "📱")
+        let backup = AppBackup(
+            machines: [],
+            snippetFolders: [folder],
+            snippets: [
+                SSHSnippet(name: "Brought over", command: "uptime", folderID: folder.id, isQuickAction: true),
+                SSHSnippet(name: "Brought over too", command: "who"),
+            ]
+        )
+        let file = work.appendingPathComponent("Check backup.json")
+        let machinesBefore = app.machines.machines
+        let favoritesBefore = app.favorites.favorites
+        if let data = try? backup.encoded(), (try? data.write(to: file)) != nil {
+            let first = try? app.importBackup(from: file).get()
+            check(
+                "importing a backup adds its snippets and their folders",
+                first?.hasPrefix("Added 2 snippets.") == true && snippets.snippets.count == 10
+                    && snippets.snippets(in: folder.id).map(\.name) == ["Brought over"] && snippets.folder(withID: folder.id)?.emoji == "📱",
+                first ?? "couldn't be read"
+            )
+            let second = try? app.importBackup(from: file).get()
+            check("importing it again adds nothing", second == "Everything in this backup is already here." && snippets.snippets.count == 10, second ?? "")
+            check("…and it left the machines and favorites alone", app.machines.machines == machinesBefore && app.favorites.favorites == favoritesBefore)
+        } else {
+            check("a backup file was made to import", false)
+        }
+
+        // The two tabs in Settings. Which tab is open is remembered, so put it back.
+        let defaults = UserDefaults.standard
+        let tabBefore = defaults.object(forKey: SettingsView.tabKey)
+        cleanups.append { defaults.set(tabBefore, forKey: SettingsView.tabKey) }
+        for tab in [SettingsView.Tab.terminal, .snippets] {
+            defaults.set(tab.rawValue, forKey: SettingsView.tabKey)
+            app.windowRequests.send(.settings)
+            await settle(1_000)
+            picture("settings-\(tab.rawValue)")
+        }
+        defaults.set(tabBefore, forKey: SettingsView.tabKey)
+
+        guard canSavePictures, let example = snippets.snippets.first(where: { $0.folderID != nil }),
+              let itsFolder = snippets.folder(withID: example.folderID) else { return }
+        await pictureAlone(SnippetEditor(draft: SnippetDraft(editing: example)), named: "snippet-editor", width: 480, height: 600)
+        await pictureAlone(SnippetFolderEditor(draft: SnippetFolderDraft(editing: itsFolder)), named: "folder-editor", width: 480, height: 420)
+    }
+
+    /// Without a server: the windows say there's nothing to connect to, and
+    /// the made-up addresses are never dialed.
+    private func nothingToConnectTo(_ nas: Machine) async {
+        note("     (no SSH server was started for the check, so no shell was opened: scripts/mac.sh --check --servers does that)")
+        guard let terminal = await openTerminal(TerminalRequest(machineID: nas.id)) else { return check("a terminal window opened", false) }
+        await settle(600)
+        let said = if case .unavailable(let message) = terminal.phase { message.contains("demo machines") } else { false }
+        check(
+            "with nothing to connect to, a terminal says so and dials nothing",
+            said && terminal.session == nil && app.pool.openConnectionCount == 0, "\(terminal.phase)"
+        )
+        picture("terminal-nothing-to-connect-to")
+        await close(terminal.window)
+
+        guard let snippet = app.snippets.quickActions.first else { return check("the demo has a quick action", false) }
+        guard case .output(let request) = TerminalWindows.window(toRun: snippet, on: nas),
+              let action = await openQuickAction(request) else { return check("a quick action window opened", false) }
+        await settle(600)
+        check(
+            "…and so does a quick action",
+            action.problem?.contains("demo machines") == true && action.run == nil && app.pool.openConnectionCount == 0, action.problem ?? "no problem said"
+        )
+        picture("quick-action-nothing-to-connect-to")
+        await close(action.window)
+    }
+
+    /// With a server: a shell in a terminal window, and quick actions.
+    private func shells(on server: DemoMode.TerminalServer, _ browser: BrowserModel, _ demo: DemoContent) async {
+        let nas = demo.machines[0], web = demo.machines[1]
+        let defaults = UserDefaults.standard
+        // The server's key is trusted by the check, and forgotten after it.
+        SSHKnownHostsStore.forget(host: "127.0.0.1", port: server.port)
+        cleanups.append { SSHKnownHostsStore.forget(host: "127.0.0.1", port: server.port) }
+
+        // A shell, on a server that hasn't been seen before.
+        guard let terminal = await openTerminal(TerminalRequest(machineID: nas.id)) else { return check("a terminal window opened", false) }
+        let asked = await wait(until: { terminal.hostKeyChallenge != nil })
+        check(
+            "a server seen for the first time shows its key and asks",
+            asked && terminal.hostKeyChallenge?.fingerprint == server.fingerprint && terminal.phase == .connecting, "\(terminal.phase)"
+        )
+        await settle(700)
+        picture("terminal-unknown-server")
+        let trusted = await press("Trust", in: terminal.window)
+        let connected = await wait(15, until: { terminal.phase == .connected })
+        check("trusting it opens a shell", trusted && connected, "\(terminal.phase)")
+        guard connected, await wait(until: { terminal.view != nil }), let view = terminal.view else {
+            await close(terminal.window)
+            return
+        }
+        check(
+            "the window is named for the machine and says who's signed in where",
+            terminal.window?.title == "Attic NAS" && terminal.window?.subtitle == "sam@nas.local",
+            "\(terminal.window?.title ?? "") / \(terminal.window?.subtitle ?? "")"
+        )
+        check("a terminal with a shell open counts when quitting asks", app.busyTerminalCount == 1, "\(app.busyTerminalCount)")
+
+        // The keyboard.
+        _ = await wait(3, until: { terminal.window?.firstResponder === view })
+        check("the terminal has the keyboard as soon as it opens", terminal.window?.firstResponder === view)
+        await settle(1_200)
+        await typeLine("printf 'uni%sbrow\\n' X", into: view)
+        check("what's typed reaches the shell, and what it prints is on the screen", await shows("uniXbrow", view), screen(view))
+
+        // Snippets.
+        let runs = SSHSnippet(name: "Check: runs", command: "printf 'snip%spet\\n' -")
+        let waits = SSHSnippet(name: "Check: waits", command: "printf 'ty%sped\\n' -", runImmediately: false)
+        terminal.type(runs)
+        check("choosing a snippet types it and presses Return", await shows("snip-pet", view), screen(view))
+        terminal.type(waits)
+        let atPrompt = await shows(waits.command, view)
+        await settle(500)
+        check("a snippet that's only typed waits at the prompt", atPrompt && !view.text.contains("ty-ped"), screen(view))
+        await typeKey("\r", code: 36, in: terminal.window)
+        check("…until Return is pressed", await shows("ty-ped", view), screen(view))
+
+        // What a program on the machine may do to this Mac.
+        await typeLine("printf '\\033]0;%s\\007' 'check title'", into: view)
+        let named = await wait(until: { terminal.window?.subtitle == "check title" })
+        check("a program can name the window", named, terminal.remoteTitle)
+        await typeLine("printf '\\033]0;%0300d\\007' 7", into: view)
+        let long = await wait(until: { terminal.remoteTitle.count == 120 })
+        terminal.setRemoteTitle("two\nlines \u{1B}[31mred")
+        check("…but only one short line of it is used", long && terminal.remoteTitle == "twolines [31mred", "\(terminal.remoteTitle.count) characters")
+
+        let clipboard = NSPasteboard.general.changeCount
+        await typeLine("printf '\\033]52;c;dW5pYnJvdy1jaGVjaw==\\007\\033]52;c;?\\007'; printf 'as%sked\\n' -", into: view)
+        let askedForClipboard = await shows("as-ked", view)
+        await settle(500)
+        // An answer would arrive as if typed, after what the line printed.
+        // (Never the screen in the report here: a failure would have the clipboard on it.)
+        let answered = view.text.components(separatedBy: "as-ked").last?.contains("52;c") != false
+        let changed = NSPasteboard.general.changeCount != clipboard
+        check(
+            "a program on the machine can't set this Mac's clipboard or read it", askedForClipboard && !changed && !answered,
+            !askedForClipboard ? "the line asking didn't run" : changed
+                ? "the clipboard changed (by this, unless something was copied on this Mac just then)" : "it was answered"
+        )
+        check("links hidden behind other text and reading the screen back are off", !view.enableOsc8Hyperlinks && !view.enableRectangularAreaChecksum)
+
+        // Settings reach a terminal that's open. They're the real settings, so put them back.
+        let themeBefore = defaults.object(forKey: AppTheme.terminalStorageKey)
+        let sizeBefore = defaults.object(forKey: StoredTerminalPreferences.fontSizeKey)
+        let putBack = {
+            defaults.set(themeBefore, forKey: AppTheme.terminalStorageKey)
+            defaults.set(sizeBefore, forKey: StoredTerminalPreferences.fontSizeKey)
+        }
+        cleanups.append(putBack)
+        defaults.set(AppTheme.paper.rawValue, forKey: AppTheme.terminalStorageKey)
+        defaults.set(17, forKey: StoredTerminalPreferences.fontSizeKey)
+        let restyled = await wait(until: { view.nativeBackgroundColor == AppTheme.paper.terminalBackgroundNSColor && view.font.pointSize == 17 })
+        check("a theme and a text size chosen in Settings reach an open terminal", restyled, "\(view.font.pointSize) pt")
+        await settle(500)
+        picture("terminal-paper")
+        putBack()
+        _ = await wait(until: { view.font.pointSize != 17 })
+
+        // Find. Not pictured: the bar starts with whatever was last searched for on this Mac.
+        view.find(.showFindInterface)
+        await settle(400)
+        let bar = view.subviews.first { String(describing: type(of: $0)).contains("FindBar") }
+        check("Find… shows a find bar in the terminal", bar?.isHidden == false)
+        view.find(.hideFindInterface)
+        await settle(300)
+        check("…and it goes away again, back to the keyboard", bar?.isHidden == true && terminal.window?.firstResponder === view)
+        picture("terminal")
+
+        // Ending a shell, and opening another in the same window.
+        terminal.disconnect()
+        check("Disconnect ends the shell and doesn't call it a failure", terminal.phase == .ended(nil) && terminal.canReconnect, "\(terminal.phase)")
+        await settle(600)
+        picture("terminal-disconnected")
+        terminal.connect()
+        check("Reconnect opens another", await wait(15, until: { terminal.phase == .connected }), "\(terminal.phase)")
+        await settle(1_200)
+        await typeLine("exit", into: view)
+        check("a shell told to exit ends the same way", await wait(until: { terminal.phase == .ended(nil) }), "\(terminal.phase)")
+
+        // Open Terminal Here.
+        let sftp = nas.placeID(of: .sftp(startFolder: nil))
+        check("in a share, where the folder is on the machine's own disk isn't known", browser.isBrowsing && browser.terminalFolder == nil, browser.terminalFolder ?? "")
+        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
+        _ = await wait(until: { browser.phase == .loaded && browser.location?.placeID == sftp && !browser.isListing })
+        await go("/home/sam/docker", browser)
+        check("over SFTP it's the folder that's open", browser.terminalFolder == "/home/sam/docker", browser.terminalFolder ?? "nil")
+        if let here = await openTerminal(TerminalWindows.request(for: nas, in: "/home/sam/docker")) {
+            let went = await wait(20, until: { here.view?.text.contains("cd '/home/sam/docker'") == true })
+            check(
+                "a terminal opened from a folder types the way there once the shell is ready",
+                went && here.phase == .connected && here.hostKeyChallenge == nil, here.view.map(screen) ?? "no view"
+            )
+            check("a machine can have more than one terminal window", app.terminals.allObjects.filter { $0.window != nil }.count == 2)
+            await close(here.window)
+        } else {
+            check("a second terminal window opened", false)
+        }
+
+        // A quick action: what it printed and how it ended.
+        let quick = SSHSnippet(name: "Check: quick", command: "printf 'quick %s\\n' action; sh -c 'exit 3'", isQuickAction: true)
+        app.snippets.add(quick)
+        if case .output(let request) = TerminalWindows.window(toRun: quick, on: web), let action = await openQuickAction(request) {
+            let finished = await wait(40, until: { action.run?.state == .finished(exitCode: 3) })
+            check(
+                "a quick action runs on its machine and says how it ended",
+                finished && action.run?.output == "quick action\n", "\(String(describing: action.run?.state))"
+            )
+            check(
+                "its window is named for it and its machine",
+                action.window?.title == "Check: quick" && action.window?.subtitle == "Web Server",
+                "\(action.window?.title ?? "") / \(action.window?.subtitle ?? "")"
+            )
+            _ = await wait(until: { action.view?.screenText.contains("quick action") == true })
+            check(
+                "it shows what the command printed and none of how it was run",
+                action.view?.screenText.hasPrefix("quick action") == true && action.view?.text.contains("UNIBROW_") == false
+            )
+            await settle(500)
+            picture("quick-action")
+
+            // Open in Terminal carries on in the same shell.
+            if let request = action.terminalRequest() {
+                app.windowRequests.send(.terminal(request))
+                action.window?.close()
+                let carried = await terminalModel(for: request)
+                _ = await wait(until: { carried?.view?.text.contains("quick action") == true })
+                check(
+                    "Open in Terminal carries on in the command's shell, with the command and what it printed on screen",
+                    carried?.phase == .connected && carried?.view?.text.contains(quick.command) == true, carried?.view.map(screen) ?? "no view"
+                )
+                if let view = carried?.view {
+                    await settle(600)
+                    await typeLine("printf 'car%sied\\n' r", into: view)
+                    check("…and takes what's typed next", await shows("carried", view), screen(view))
+                }
+                await close(carried?.window)
+            } else {
+                check("a finished quick action can be carried on in a terminal", false)
+                await close(action.window)
+            }
+        } else {
+            check("a quick action window opened", false)
+        }
+
+        // A quick action's window only shows: nothing typed there goes to the machine.
+        let echoes = SSHSnippet(name: "Check: echoes", command: "printf 'rea%sy\\n' d; cat", isQuickAction: true)
+        app.snippets.add(echoes)
+        if case .output(let request) = TerminalWindows.window(toRun: echoes, on: nas), let action = await openQuickAction(request) {
+            let ready = await wait(40, until: { action.view?.text.contains("ready") == true })
+            if ready, let view = action.view {
+                check("a quick action that's still running counts when quitting asks", app.busyTerminalCount == 1, "\(app.busyTerminalCount)")
+                action.window?.makeFirstResponder(view)
+                let before = view.text
+                // Keys, then text as an input method or the emoji picker hands it over.
+                for key in ["z", "q", "x"] { await typeKey(key, code: 6, in: action.window) }
+                await typeKey("\r", code: 36, in: action.window)
+                view.insertText("zqx", replacementRange: NSRange(location: NSNotFound, length: 0))
+                await settle(700)
+                check("nothing typed into a quick action's output reaches the machine", view.text == before)
+                // Asked, not tried: trying would read the clipboard.
+                let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+                check("…and Paste is off there", !view.validateUserInterfaceItem(paste))
+                action.run?.stop()
+                check("Stop ends a command that's still running", action.run?.state == .stopped, "\(String(describing: action.run?.state))")
+            } else {
+                check("a quick action that waits got as far as waiting", false)
+            }
+            await close(action.window)
+        } else {
+            check("a second quick action window opened", false)
+        }
+
+        // One that's only typed opens a terminal and types it there.
+        let typed = SSHSnippet(name: "Check: only typed", command: "printf 'by %s\\n' hand", runImmediately: false, isQuickAction: true)
+        if case .terminal(let request) = TerminalWindows.window(toRun: typed, on: web), let window = await openTerminal(request) {
+            let atPrompt = await wait(20, until: { window.view?.text.contains(typed.command) == true })
+            await settle(500)
+            check(
+                "a quick action that's only typed opens a terminal with it at the prompt",
+                atPrompt && window.view?.text.contains("by hand") == false, window.view.map(screen) ?? "no view"
+            )
+            await typeKey("\r", code: 36, in: window.window)
+            check("…for Return to run", await wait(until: { window.view?.text.contains("by hand") == true }))
+            await close(window.window)
+        } else {
+            check("a quick action that's only typed opens a terminal", false)
+        }
+
+        await close(terminal.window)
+        // A connection is kept for a while after its last use, in case it's wanted again.
+        let closed = await wait(40, until: { self.app.pool.openConnectionCount == 0 })
+        check("with the windows closed, their connections close too", closed, "\(app.pool.openConnectionCount) still open")
+    }
+
+    // MARK: Terminal helpers
+
+    /// Asks for a terminal window and waits for it.
+    private func openTerminal(_ request: TerminalRequest) async -> TerminalModel? {
+        app.windowRequests.send(.terminal(request))
+        return await terminalModel(for: request)
+    }
+
+    private func terminalModel(for request: TerminalRequest) async -> TerminalModel? {
+        var found: TerminalModel?
+        _ = await wait(until: {
+            found = self.app.terminals.allObjects.first { $0.request == request && $0.window != nil }
+            return found != nil
+        })
+        return found
+    }
+
+    private func openQuickAction(_ request: QuickActionRequest) async -> QuickActionModel? {
+        app.windowRequests.send(.quickAction(request))
+        var found: QuickActionModel?
+        _ = await wait(until: {
+            found = self.app.quickActions.allObjects.first { $0.request == request && $0.window != nil }
+            return found != nil
+        })
+        return found
+    }
+
+    private func close(_ window: NSWindow?) async {
+        window?.close()
+        await settle(400)
+    }
+
+    /// Types a line at the terminal's prompt: the text the way the keyboard
+    /// hands it over once a key has been worked out, then a real Return.
+    private func typeLine(_ line: String, into view: TerminalView) async {
+        view.insertText(line, replacementRange: NSRange(location: NSNotFound, length: 0))
+        await typeKey("\r", code: 36, in: view.window)
+    }
+
+    private func shows(_ text: String, _ view: TerminalView) async -> Bool {
+        await wait(until: { view.text.contains(text) })
+    }
+
+    /// The end of what's on a terminal's screen, for a failed check. The
+    /// prompt has this Mac's name and whose account it is, which are left out.
+    private func screen(_ view: TerminalView) -> String {
+        var text = view.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = ProcessInfo.processInfo.hostName.components(separatedBy: ".").first ?? ""
+        for name in [NSUserName(), host] where !name.isEmpty {
+            text = text.replacingOccurrences(of: name, with: "…")
+        }
+        return "…" + String(text.suffix(300)).replacingOccurrences(of: "\n", with: " ⏎ ")
+    }
+
+    /// A picture of a view in a window of its own, for one that only ever
+    /// appears as a sheet.
+    private func pictureAlone(_ view: some View, named name: String, width: CGFloat, height: CGFloat) async {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = name
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.stores(app))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        await settle(900)
+        picture(name)
+        window.orderOut(nil)
+    }
+
     private func otherWindows() async {
         app.windowRequests.send(.settings)
         await settle(1_000)
@@ -744,15 +1709,33 @@ final class WindowCheck {
 
     /// Presses a button in the alert on the window.
     private func press(_ title: String, _ model: BrowserModel) async -> Bool {
-        guard await wait(until: { model.window?.attachedSheet != nil }), let sheet = model.window?.attachedSheet else { return false }
+        await press(title, in: model.window)
+    }
+
+    private func press(_ title: String, in window: NSWindow?) async -> Bool {
+        guard await wait(until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else { return false }
         await settle(250)
         guard let button = Self.buttons(in: sheet.contentView).first(where: { $0.title == title }) else {
             note("     (no “\(title)” button: \(Self.buttons(in: sheet.contentView).map(\.title)))")
-            model.window?.endSheet(sheet, returnCode: .cancel)
+            window?.endSheet(sheet, returnCode: .cancel)
             return false
         }
         button.performClick(nil)
-        return await wait(until: { model.window?.attachedSheet == nil })
+        return await wait(until: { window?.attachedSheet == nil })
+    }
+
+    /// Types a key into a window, as the keyboard would: by way of the app,
+    /// so whatever watches the keys on their way to a window sees these too.
+    private func typeKey(_ characters: String, code: UInt16, in window: NSWindow?) async {
+        guard let window else { return }
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ) else { return }
+            NSApp.sendEvent(event)
+        }
     }
 
     private static func buttons(in view: NSView?) -> [NSButton] {
@@ -829,11 +1812,14 @@ final class WindowCheck {
     // MARK: - Windows
 
     /// Keeps the app's windows out of sight, and from taking clicks, while
-    /// the check runs. They're still drawn, so pictures of them work.
+    /// the check runs. They're still drawn, so pictures of them work. They
+    /// float above other apps' windows, unseen: a terminal stops drawing in a
+    /// window the Mac counts as covered, and its picture would be of old text.
     private func hideWindows() {
         for window in NSApp.windows where window.alphaValue != 0 {
             window.alphaValue = 0
             window.ignoresMouseEvents = true
+            if window.level == .normal { window.level = .floating }
         }
     }
 
@@ -846,12 +1832,35 @@ final class WindowCheck {
             guard let view = window.contentView?.superview ?? window.contentView,
                   let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: bitmap)
+            fillBehindTerminals(in: view, on: bitmap)
             var title = window.sheetParent != nil ? "sheet" : (window.title.isEmpty ? "window" : window.title)
             title = title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
             taken[title, default: 0] += 1
             let suffix = taken[title] == 1 ? "" : "-\(taken[title] ?? 0)"
             let file = String(format: "%02d-%@-%@%@.png", pictures, name, title, suffix)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(file))
+        }
+    }
+
+    /// A terminal's background is its layer's color, which a picture taken
+    /// this way leaves out: the text would be on nothing. Paints it in behind.
+    private func fillBehindTerminals(in view: NSView, on bitmap: NSBitmapImageRep) {
+        let terminals = Self.terminals(in: view)
+        guard !terminals.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        for terminal in terminals {
+            var frame = terminal.convert(terminal.bounds, to: view)
+            if view.isFlipped { frame.origin.y = view.bounds.height - frame.maxY }
+            terminal.nativeBackgroundColor.setFill()
+            frame.fill(using: .destinationOver)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func terminals(in view: NSView) -> [TerminalView] {
+        view.subviews.flatMap { subview in
+            (subview as? TerminalView).map { [$0] } ?? terminals(in: subview)
         }
     }
 

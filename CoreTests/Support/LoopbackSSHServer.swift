@@ -11,6 +11,11 @@ import NIOSSH
 /// login: a key made for the test and thrown away with it. Nothing in `~/.ssh`
 /// is read or changed. It runs as whoever runs the tests, so everything it's
 /// asked to do stays inside `root`, a temporary folder.
+///
+/// Commands run over it get a home folder of their own (`home`) and an `ssh`
+/// that's kept away from the real one's settings, keys and known hosts. So a
+/// test can have this server sign in to another one, set up a key for that
+/// and all, and still leave `~/.ssh` alone.
 nonisolated final class LoopbackSSHServer: @unchecked Sendable {
     static let environmentKey = "UNIBROW_SFTP_SERVER_TESTS"
 
@@ -23,6 +28,8 @@ nonisolated final class LoopbackSSHServer: @unchecked Sendable {
     let username = NSUserName()
     /// Where the tests keep their files. Paths given to SFTP start here.
     let root: URL
+    /// What commands run over the server see as the home folder.
+    let home: URL
     /// The server's key as OpenSSH writes it: "ssh-ed25519 AAAA…".
     let hostKey: String
     let privateKey: Curve25519.Signing.PrivateKey
@@ -36,8 +43,14 @@ nonisolated final class LoopbackSSHServer: @unchecked Sendable {
             .appendingPathComponent("sshd-\(UUID().uuidString)", isDirectory: true)
             .resolvingSymlinksInPath()
         root = folder.appendingPathComponent("files", isDirectory: true)
+        home = folder.appendingPathComponent("home", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        let bin = folder.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Self.ssh(in: folder).write(to: bin.appendingPathComponent("ssh"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("ssh").path)
 
         let hostKeyFile = folder.appendingPathComponent("host_key")
         let clientKeyFile = folder.appendingPathComponent("client_key")
@@ -58,12 +71,14 @@ nonisolated final class LoopbackSSHServer: @unchecked Sendable {
         ListenAddress 127.0.0.1
         HostKey \(hostKeyFile.path)
         PidFile \(folder.appendingPathComponent("sshd.pid").path)
-        AuthorizedKeysFile \(authorizedKeys.path)
+        AuthorizedKeysFile \(authorizedKeys.path) \(home.appendingPathComponent(".ssh/authorized_keys").path)
         AuthenticationMethods publickey
         PasswordAuthentication no
         KbdInteractiveAuthentication no
         UsePAM no
         StrictModes no
+        PermitUserRC no
+        SetEnv HOME=\(home.path) PATH=\(bin.path):/usr/bin:/bin:/usr/sbin:/sbin
         Subsystem sftp /usr/libexec/sftp-server
         LogLevel ERROR
         """.write(to: config, atomically: true, encoding: .utf8)
@@ -94,6 +109,47 @@ nonisolated final class LoopbackSSHServer: @unchecked Sendable {
             for _ in 0..<250 where process.isRunning { usleep(20_000) }
         }
         try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Makes what this server sends to another over `ssh` crawl, so a copy
+    /// can be caught half-way.
+    func setSlow(_ slow: Bool) {
+        let flag = folder.appendingPathComponent("slow")
+        if slow {
+            FileManager.default.createFile(atPath: flag.path, contents: nil)
+        } else {
+            try? FileManager.default.removeItem(at: flag)
+        }
+    }
+
+    /// The keys of servers this one has signed in to, as its `ssh` wrote
+    /// them down.
+    var knownHosts: String {
+        (try? String(contentsOf: folder.appendingPathComponent("known_hosts"), encoding: .utf8)) ?? ""
+    }
+
+    /// The `ssh` that commands on the server get: the real one, told to keep
+    /// to this folder. No settings file, no keys but the ones it's handed,
+    /// no agent, and its own list of known hosts.
+    private static func ssh(in folder: URL) -> String {
+        let options = [
+            "-F", "/dev/null",
+            "-o", "UserKnownHostsFile=\(folder.appendingPathComponent("known_hosts").path)",
+            "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", "IdentityAgent=none",
+            "-o", "IdentitiesOnly=yes",
+            // Naming one stops it trying the keys in the real ~/.ssh.
+            "-o", "IdentityFile=\(folder.appendingPathComponent("no-such-key").path)",
+        ].joined(separator: " ")
+        return """
+        #!/bin/sh
+        if [ -f \(folder.appendingPathComponent("slow").path) ]; then
+          /usr/bin/perl -e '$| = 1; while (sysread(STDIN, $b, 65536)) { print $b; select(undef, undef, undef, 0.05) }' | /usr/bin/ssh \(options) "$@"
+        else
+          exec /usr/bin/ssh \(options) "$@"
+        fi
+
+        """
     }
 
     // MARK: Connecting

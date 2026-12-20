@@ -79,6 +79,17 @@ nonisolated final class TransferProgress: @unchecked Sendable {
         }
     }
 
+    /// For a copy this device only watches (see `DirectCopy`): how big it
+    /// is, once the machine doing it has said.
+    func setTotal(bytes: Int64) {
+        state.withLock { $0.snapshot.bytesTotal = bytes }
+    }
+
+    /// For a copy this device only watches: how much has arrived so far.
+    func setBytesDone(_ bytes: Int64) {
+        state.withLock { $0.snapshot.bytesDone = max(0, bytes) }
+    }
+
     func madeDestinationFolder() {
         state.withLock { $0.isDestinationFolderMade = true }
     }

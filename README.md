@@ -39,15 +39,18 @@
 
 ## On the Mac
 
-A Mac app for moving files to and from the same machines, built on the same code. It has no terminal, gallery or video player yet.
+A Mac app for the same machines, built on the same code: it moves files to and from them and opens terminals on them. It has no gallery or video player yet.
 
 - **Browse**: SMB shares and SFTP folders, in as many windows as you like, with favorites in the sidebar.
 - **Transfers**: upload and download files and folders, with progress, cancel and retry in a Transfers window.
+- **Copy To**: copy files and folders from one machine to another, or to another folder on the same machine. They pass through the Mac on the way, or, where the machines have SSH, the one they're on sends them straight to the other and carries on if the Mac sleeps or Unibrow closes.
 - **Finder**: drag files in from Finder and out to it.
 - **Organize**: rename, move, delete and make folders.
 - **Quick Look**: press Space to preview a file.
 - **Open With**: open a file in another app, and saving there uploads it back.
-- **Your machines**: add them on the Mac, or import a backup from the iPhone. Backups leave passwords out, so each is typed once.
+- **Terminal**: an SSH session in a window of its own on any machine with SSH, as many as you like, starting in the folder you're browsing. Find, themes, fonts and text size.
+- **Snippets and quick actions**: the same saved commands as on the iPhone, in folders, from a menu. A quick action runs in a window that shows what it printed, and can carry on in a terminal.
+- **Your machines**: add them on the Mac, or import a backup from the iPhone, which brings its snippets too. Backups leave passwords out, so each is typed once.
 - **App icon**: Forest, Ember, Violet or the Cyclops in the Dock, where it stays while the app is closed.
 
 ## Privacy and security
@@ -82,7 +85,7 @@ make mac-install    # Release build, copied to /Applications
 make test           # tests for the code both apps share
 ```
 
-`make help` lists the rest, including `make test-servers`, which also tests against an SSH server started on your Mac for the run, and `make mac-check`, where a Debug build works its own windows against made-up machines.
+`make help` lists the rest, including `make test-servers`, which also tests against an SSH server started on your Mac for the run, and `make mac-check`, where a Debug build works its own windows against made-up machines. `make mac-check-servers` also tries its terminal against a shell on an SSH server started the same way.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's built and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for how it's kept fast.
 

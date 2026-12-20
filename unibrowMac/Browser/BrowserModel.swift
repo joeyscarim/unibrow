@@ -69,7 +69,9 @@ final class BrowserModel: ObservableObject {
         let kind: MachinesStore.PasswordKind
         /// Why it's being asked for again, if it is.
         let message: String?
-        let location: Location
+        /// Where to go once it's given. nil when it wasn't asked for to
+        /// open a place: whatever asked is waiting for the answer.
+        let location: Location?
     }
 
     /// Something that takes a while, shown at the bottom of the window.
@@ -83,6 +85,34 @@ final class BrowserModel: ObservableObject {
         let id = UUID()
         let title: String
         let message: String
+    }
+
+    /// What Copy To… is about to copy, and the small browser its sheet picks
+    /// a folder with.
+    struct CopyRequest: Identifiable {
+        let id = UUID()
+        let entries: [RemoteFileEntry]
+        let chooser: BrowserModel
+
+        /// Where Copy Here would put them: the folder selected in the
+        /// chooser's list, or else the one it has open.
+        var destination: CopyDestination? {
+            guard chooser.isBrowsing, let session = chooser.session, var folder = chooser.location else { return nil }
+            var name = chooser.title
+            if chooser.selection.count == 1, let selected = chooser.selection.first, selected.isDirectory {
+                folder.path = selected.path
+                name = selected.name
+            }
+            return CopyDestination(location: folder, folderName: name, machineName: session.machineName, connector: session.connector)
+        }
+    }
+
+    /// A folder to copy things into, in any place.
+    struct CopyDestination {
+        let location: Location
+        let folderName: String
+        let machineName: String
+        let connector: PlaceConnector
     }
 
     static let hiddenFilesKey = "mac_show_hidden_files"
@@ -115,12 +145,27 @@ final class BrowserModel: ObservableObject {
     }
 
     @Published var hostKeyChallenge: SSHHostKeyChallenge?
-    @Published var passwordRequest: PasswordRequest?
+    @Published var passwordRequest: PasswordRequest? {
+        didSet {
+            // The sheet went without a password being given.
+            if let waiter = passwordWaiter, waiter.request != passwordRequest?.id {
+                passwordWaiter = nil
+                waiter.continuation.resume(returning: nil)
+            }
+        }
+    }
     @Published var notice: Notice?
     @Published private(set) var activity: Activity?
     @Published var isNamingNewFolder = false
     /// The machine form, when it's showing: for a new machine or an edit.
     @Published var machineForm: MachineFormRequest?
+    /// The Copy To sheet, when it's showing. Its chooser's connection is
+    /// closed when the sheet goes.
+    @Published var copyRequest: CopyRequest? {
+        didSet {
+            if let oldValue, oldValue.id != copyRequest?.id { oldValue.chooser.shutDown() }
+        }
+    }
     @Published var previewURL: URL? {
         didSet {
             if let oldValue, oldValue != previewURL { TemporaryFiles.removeCopy(at: oldValue, under: TemporaryFiles.previews) }
@@ -149,12 +194,17 @@ final class BrowserModel: ObservableObject {
     private var workTask: Task<Void, Never>?
     private var reloadTask: Task<Void, Never>?
     private var hostKeyContinuation: CheckedContinuation<Bool, Never>?
+    /// Whatever is waiting for the password sheet's answer, and which
+    /// request it's waiting on.
+    private var passwordWaiter: (request: UUID, continuation: CheckedContinuation<String?, Never>)?
     private var observations: Set<AnyCancellable> = []
 
-    init() {
+    /// - Parameter isChooser: true for the small browser a sheet picks a
+    ///   folder with, which isn't a window of its own.
+    init(isChooser: Bool = false) {
         app = .shared
         showsHiddenFiles = UserDefaults.standard.bool(forKey: Self.hiddenFilesKey)
-        app.browsers.add(self)
+        if !isChooser { app.browsers.add(self) }
 
         app.queue.ended
             .sink { [weak self] job in self?.transferEnded(job) }
@@ -202,6 +252,22 @@ final class BrowserModel: ObservableObject {
     /// True once a folder is showing, so things can be done in it.
     var isBrowsing: Bool {
         session != nil && location != nil && phase == .loaded
+    }
+
+    /// The open folder as the machine's own disk has it, for a terminal
+    /// opened from this window to start in. Over SFTP that's the path shown.
+    /// In a share it's only known once a copy the machine did by itself has
+    /// found where the share is (see `remember`); until then nil, and the
+    /// terminal starts in the home folder.
+    var terminalFolder: String? {
+        guard isBrowsing, let location, let place = machine?.place(withID: location.placeID) else { return nil }
+        switch place {
+        case .sftp:
+            return location.path
+        case .share(let share):
+            guard let root = share.localPath?.trimmingCharacters(in: .whitespaces), !root.isEmpty else { return nil }
+            return DirectTransferScripts.join(root, location.path)
+        }
     }
 
     /// The folder's parts for the path bar: a name and the path it goes to.
@@ -284,6 +350,7 @@ final class BrowserModel: ObservableObject {
         workTask?.cancel()
         reloadTask?.cancel()
         resolveHostKey(trusted: false)
+        passwordRequest = nil
         previewURL = nil
         closeSession()
     }
@@ -468,9 +535,45 @@ final class BrowserModel: ObservableObject {
 
     func submitPassword(_ password: String, remember: Bool, for request: PasswordRequest) {
         app.setPassword(password, for: request.machine, kind: request.kind, remember: remember)
+        if let waiter = passwordWaiter, waiter.request == request.id {
+            passwordWaiter = nil
+            passwordRequest = nil
+            waiter.continuation.resume(returning: password)
+            return
+        }
         passwordRequest = nil
-        go(to: request.location)
+        if let location = request.location { go(to: location) }
     }
+
+    /// Asks for a machine's password with the sheet, and waits for it. nil
+    /// if the sheet was cancelled.
+    private func askForPassword(of machine: Machine, kind: MachinesStore.PasswordKind, message: String?) async -> String? {
+        await sheetIsClear()
+        let request = PasswordRequest(machine: machine, kind: kind, message: message, location: nil)
+        return await withCheckedContinuation { continuation in
+            passwordWaiter = (request.id, continuation)
+            passwordRequest = request
+        }
+    }
+
+    /// Waits for whatever sheet the window has up to be gone. A window
+    /// shows one at a time, and one asked for while another is still on its
+    /// way out (as the Copy To sheet is when a copy starts by asking for a
+    /// password) may never be shown at all.
+    private func sheetIsClear() async {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while window?.attachedSheet != nil, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    #if DEBUG
+    /// For the window check: asks for a machine's SSH password the way
+    /// getting a direct copy ready does. The made-up machines never need one.
+    func askForSSHPassword(of machine: Machine) async -> String? {
+        await askForPassword(of: machine, kind: .ssh, message: nil)
+    }
+    #endif
 
     /// Asks for the password again, from the "couldn't connect" screen.
     func askForPassword() {
@@ -562,81 +665,134 @@ final class BrowserModel: ObservableObject {
         case replace, keepBoth, skip
     }
 
+    /// Something about to be put in a folder on a server.
+    private struct Arrival {
+        /// What it's called where it comes from.
+        let name: String
+        let isFolder: Bool
+        /// It's in that very folder already, so the copy gets a number in
+        /// its name without asking.
+        var isAlreadyThere = false
+        /// Taking the place of a folder deletes the one that's there,
+        /// rather than adding to it: how a machine copying by itself does it.
+        var replacingDeletesFolder = false
+        /// The transfer that puts it at a path there, replacing what's at
+        /// that path or not.
+        let job: (_ path: String, _ replace: Bool) -> TransferJob
+    }
+
     /// Queues an upload of each file or folder into `folder`, asking what to
     /// do about names that are already there.
     func upload(_ urls: [URL], into folder: String) {
         guard let session, !urls.isEmpty else { return }
         let connector = session.connector
         let fileSystem = session.fileSystem
-        Task {
-            let listed: [RemoteFileEntry]
-            do {
-                listed = try await fileSystem.contentsOfDirectory(at: folder)
-            } catch {
-                notice = Notice(title: "Couldn't upload to “\(RemotePath.name(of: folder))”.", message: FileErrorMessage.describe(error))
-                return
-            }
-            // Servers differ on whether "A.txt" and "a.txt" are one file, so
-            // either way of telling counts as taken.
-            var taken = Set(listed.map { $0.name.lowercased() })
-            for job in app.queue.jobs where !job.state.isOver && job.request.destination.key == connector.key
-                && RemotePath.parent(of: job.request.destinationPath) == folder {
-                taken.insert(job.name.lowercased())
-            }
-
-            var forAll: ConflictChoice?
-            for (index, url) in urls.enumerated() {
-                let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                // Written the way the server keeps names. One it can't hold
-                // at all goes on as it is, and the transfer says why it failed.
-                var name = (try? fileSystem.nameForNewItem(url.lastPathComponent)) ?? url.lastPathComponent
-                var replace = false
-
-                if taken.contains(name.lowercased()) {
-                    let choice: ConflictChoice
-                    if let forAll {
-                        choice = forAll
-                    } else {
-                        let answer = await askAboutConflict(name: name, isFolder: isFolder, othersLeft: urls.count - index - 1)
-                        choice = answer.choice
-                        if answer.forAll { forAll = choice }
-                    }
-                    switch choice {
-                    case .skip:
-                        continue
-                    case .replace:
-                        replace = true
-                        // Replacing or merging has to name what's there
-                        // exactly as the server has it, accents included.
-                        if let there = listed.first(where: { $0.name == name }) { name = there.name }
-                    case .keepBoth:
-                        name = await FileNames.available(for: name, isFolder: isFolder) { taken.contains($0.lowercased()) }
-                    }
-                }
-                taken.insert(name.lowercased())
-
-                let job = TransferJob(
+        let arrivals = urls.map { url in
+            Arrival(
+                name: url.lastPathComponent,
+                isFolder: (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            ) { path, replace in
+                TransferJob(
                     request: .init(
                         source: .localFolder(url.deletingLastPathComponent(), name: "This Mac"),
                         sourcePath: "/" + url.lastPathComponent,
                         destination: connector,
-                        destinationPath: RemotePath.join(folder, name),
+                        destinationPath: path,
                         replaceExisting: replace
                     ),
                     direction: .upload
                 )
-                app.queue.add(job)
+            }
+        }
+        Task {
+            do {
+                try await queue(arrivals, into: folder, on: fileSystem, key: connector.key)
+            } catch {
+                notice = Notice(title: "Couldn't upload to “\(RemotePath.name(of: folder))”.", message: FileErrorMessage.describe(error))
             }
         }
     }
 
-    private func askAboutConflict(name: String, isFolder: Bool, othersLeft: Int) async -> (choice: ConflictChoice, forAll: Bool) {
+    /// Queues each arrival into `folder`, asking what to do about names that
+    /// are already there. Throws if the folder can't be read.
+    ///
+    /// - Parameters:
+    ///   - folderName: names the folder in those questions, when it isn't
+    ///     the one this window is showing.
+    ///   - key: the `PlaceConnector.key` of the place the folder is in.
+    private func queue(
+        _ arrivals: [Arrival],
+        into folder: String,
+        named folderName: String? = nil,
+        on fileSystem: any RemoteFileSystem,
+        key: String
+    ) async throws {
+        let listed = try await fileSystem.contentsOfDirectory(at: folder)
+        // Servers differ on whether "A.txt" and "a.txt" are one file, so
+        // either way of telling counts as taken.
+        var taken = Set(listed.map { $0.name.lowercased() })
+        for job in app.queue.jobs where !job.state.isOver && job.request.destination.key == key
+            && RemotePath.parent(of: job.request.destinationPath) == folder {
+            taken.insert(job.name.lowercased())
+        }
+
+        var forAll: ConflictChoice?
+        for (index, arrival) in arrivals.enumerated() {
+            // Written the way the server keeps names. One it can't hold
+            // at all goes on as it is, and the transfer says why it failed.
+            var name = (try? fileSystem.nameForNewItem(arrival.name)) ?? arrival.name
+            var replace = false
+
+            if taken.contains(name.lowercased()) {
+                let choice: ConflictChoice
+                if arrival.isAlreadyThere {
+                    choice = .keepBoth
+                } else if let forAll {
+                    choice = forAll
+                } else {
+                    let answer = await askAboutConflict(
+                        name: name, isFolder: arrival.isFolder, in: folderName,
+                        merges: !arrival.replacingDeletesFolder, othersLeft: arrivals.count - index - 1
+                    )
+                    choice = answer.choice
+                    if answer.forAll { forAll = choice }
+                }
+                switch choice {
+                case .skip:
+                    continue
+                case .replace:
+                    replace = true
+                    // Replacing or merging has to name what's there
+                    // exactly as the server has it, accents included.
+                    if let there = listed.first(where: { $0.name == name }) { name = there.name }
+                case .keepBoth:
+                    name = await FileNames.available(for: name, isFolder: arrival.isFolder) { taken.contains($0.lowercased()) }
+                }
+            }
+            taken.insert(name.lowercased())
+            app.queue.add(arrival.job(RemotePath.join(folder, name), replace))
+        }
+    }
+
+    private func askAboutConflict(
+        name: String,
+        isFolder: Bool,
+        in folderName: String?,
+        merges: Bool,
+        othersLeft: Int
+    ) async -> (choice: ConflictChoice, forAll: Bool) {
         let alert = NSAlert()
-        alert.messageText = "“\(name)” is already in this folder."
-        alert.informativeText = isFolder
-            ? "Merging adds what's in your folder to the one on the server. Files with the same name are replaced, which can't be undone."
-            : "Replacing it can't be undone."
-        alert.addButton(withTitle: isFolder ? "Merge" : "Replace")
+        alert.messageText = folderName.map { "“\(name)” is already in “\($0)”." } ?? "“\(name)” is already in this folder."
+        if !isFolder {
+            alert.informativeText = "Replacing it can't be undone."
+        } else if !merges {
+            alert.informativeText = "Replacing deletes the folder that's there, and everything in it, once the new one has arrived. That can't be undone. (Copying through this Mac can merge the two instead.)"
+        } else if folderName == nil {
+            alert.informativeText = "Merging adds what's in your folder to the one on the server. Files with the same name are replaced, which can't be undone."
+        } else {
+            alert.informativeText = "Merging adds what's in the folder you're copying to the one that's there. Files with the same name are replaced, which can't be undone."
+        }
+        alert.addButton(withTitle: isFolder && merges ? "Merge" : "Replace")
         alert.addButton(withTitle: "Keep Both")
         alert.addButton(withTitle: "Skip")
         if othersLeft > 0 {
@@ -755,6 +911,527 @@ final class BrowserModel: ObservableObject {
             try? FileManager.default.removeItem(at: staging)
             throw CancellationError()
         }
+    }
+
+    // MARK: - Copying to another place
+
+    /// Copy To…: asks where to put what's selected.
+    func chooseWhereToCopy() {
+        let chosen = selection.filter { !$0.isSpecial }
+        guard isBrowsing, !chosen.isEmpty else { return }
+        let chooser = BrowserModel(isChooser: true)
+        // Start where the last copy went, if that place is still set up.
+        if let last = app.lastCopyDestination, machine(withID: last.machineID)?.place(withID: last.placeID) != nil {
+            chooser.go(to: last)
+        }
+        copyRequest = CopyRequest(entries: chosen, chooser: chooser)
+    }
+
+    /// Copy Here: closes the sheet and queues a copy of each thing into the
+    /// folder it chose, asking what to do about names that are already there.
+    ///
+    /// The copies go through this Mac, each on connections of its own, so
+    /// they carry on whatever the windows do next. With `directly`, the
+    /// machine the things are on is asked to send them itself instead,
+    /// where that can be done (see `whyNotDirectly(to:)`).
+    func copyToChosenFolder(directly: Bool = false) {
+        guard let session, let request = copyRequest, let destination = request.destination else { return }
+        let copy = PendingCopy(
+            entries: request.entries,
+            source: session.connector,
+            sourceMachineID: session.machineID,
+            sourcePlaceID: session.placeID,
+            destination: destination
+        )
+        let folder = destination.location.path
+
+        // A folder can't go inside itself. Said in the sheet, which stays
+        // up for another folder to be chosen.
+        let inside = copy.isWithinOnePlace ? request.entries.filter { $0.isDirectory && RemotePath.isInside(folder, folder: $0.path) } : []
+        guard inside.isEmpty else {
+            request.chooser.notice = Notice(
+                title: inside.count == 1
+                    ? "“\(inside[0].name)” can't be copied into itself."
+                    : "\(inside.count) of these folders can't be copied into themselves.",
+                message: "Choose a folder that isn't inside \(inside.count == 1 ? "it" : "them")."
+            )
+            return
+        }
+
+        copyRequest = nil
+        app.lastCopyDestination = destination.location
+        let isDirect = directly && whyNotDirectly(to: destination) == nil
+        run("Getting ready to copy…", failure: "Couldn't copy to “\(destination.folderName)”.") {
+            if isDirect {
+                try await self.copyDirectly(copy)
+            } else {
+                try await self.copyThroughThisMac(copy)
+            }
+        }
+    }
+
+    /// A copy the sheet asked for, on its way to the queue.
+    private struct PendingCopy {
+        let entries: [RemoteFileEntry]
+        /// The place they're in.
+        let source: PlaceConnector
+        let sourceMachineID: UUID
+        let sourcePlaceID: String
+        let destination: CopyDestination
+
+        var folder: String { destination.location.path }
+        var isWithinOnePlace: Bool { source.key == destination.connector.key }
+
+        /// One of them arriving in that folder, for the queue to name.
+        func arrival(of entry: RemoteFileEntry, job: @escaping (_ path: String, _ replace: Bool) -> TransferJob) -> Arrival {
+            Arrival(
+                name: entry.name,
+                isFolder: entry.isDirectory,
+                isAlreadyThere: isWithinOnePlace && RemotePath.parent(of: entry.path) == folder,
+                job: job
+            )
+        }
+
+        /// Where one of them comes from and goes to, as the Transfers list
+        /// and the queue see it, whichever way it's copied.
+        func request(for entry: RemoteFileEntry, at path: String, replace: Bool) -> TransferJob.Request {
+            .init(
+                source: source,
+                sourcePath: entry.path,
+                destination: destination.connector,
+                destinationPath: path,
+                replaceExisting: replace
+            )
+        }
+    }
+
+    private func copyThroughThisMac(_ copy: PendingCopy) async throws {
+        let arrivals = copy.entries.map { entry in
+            copy.arrival(of: entry) { path, replace in
+                TransferJob(request: copy.request(for: entry, at: path, replace: replace), direction: .copy)
+            }
+        }
+        // The sheet's connection closed with it, so this looks at the
+        // folder on one of its own.
+        try await withFolder(of: copy) { fileSystem in
+            try await self.queue(arrivals, into: copy.folder, named: copy.destination.folderName, on: fileSystem, key: copy.destination.connector.key)
+        }
+    }
+
+    /// Runs `work` with a connection of its own to the place being copied
+    /// to, and closes it afterwards.
+    private func withFolder<Result>(
+        of copy: PendingCopy,
+        _ work: (any RemoteFileSystem) async throws -> Result
+    ) async throws -> Result {
+        let fileSystem = try await copy.destination.connector.open()
+        do {
+            let result = try await work(fileSystem)
+            await fileSystem.close()
+            return result
+        } catch {
+            await fileSystem.close()
+            throw error
+        }
+    }
+
+    // MARK: - Copying directly
+
+    /// Whether Copy To last sent things directly, which its sheet starts with.
+    static let copiesDirectlyKey = "mac_copy_directly"
+
+    /// Whether the machine this window is on could send what's here by
+    /// itself: it has SSH set up.
+    var canSendDirectly: Bool {
+        machine?.ssh != nil
+    }
+
+    /// Why a copy to `destination` can't be left to the machine the things
+    /// are on, or nil if it can be tried. One machine sends to another over
+    /// SSH, so both need it. A copy that stays on one machine needs it once.
+    func whyNotDirectly(to destination: CopyDestination) -> String? {
+        guard let from = machine, from.ssh != nil else {
+            return "\(machine?.name ?? "This machine") isn't set up for SSH in Unibrow."
+        }
+        guard let to = machine(withID: destination.location.machineID) else {
+            return "That machine isn't in the list any more."
+        }
+        if to.id != from.id, to.ssh == nil {
+            return "\(to.name) isn't set up for SSH in Unibrow, so \(from.name) can't send to it by itself."
+        }
+        return nil
+    }
+
+    /// Ways a direct copy stops short of the queue without anything having
+    /// gone wrong.
+    private enum Detour: Error {
+        /// It can't be done directly, and the person chose the other way.
+        case throughThisMac
+        case backedOut
+    }
+
+    private func copyDirectly(_ copy: PendingCopy) async throws {
+        do {
+            try await queueDirectly(copy)
+        } catch Detour.throughThisMac {
+            activity?.title = "Getting ready to copy…"
+            try await copyThroughThisMac(copy)
+        } catch Detour.backedOut {
+            // Nothing was started.
+        }
+    }
+
+    /// Gets the machine the things are on ready to send them itself, then
+    /// queues a copy of each.
+    ///
+    /// Everything that needs a person happens here, before the queue: the
+    /// machines' SSH passwords and keys, where a share is on its machine's
+    /// disk, and letting one machine sign in to the other. A copy in the
+    /// queue has nobody to ask.
+    private func queueDirectly(_ copy: PendingCopy) async throws {
+        guard let from = machine(withID: copy.sourceMachineID), let fromPlace = from.place(withID: copy.sourcePlaceID),
+              let to = machine(withID: copy.destination.location.machineID),
+              let toPlace = to.place(withID: copy.destination.location.placeID),
+              let first = copy.entries.first else {
+            throw PlaceError.noMachine
+        }
+        let isOneMachine = from.id == to.id
+
+        var opened: [MachineShell] = []
+        defer { for shell in opened { shell.close() } }
+        activity?.title = "Connecting to \(from.name)…"
+        let sender = try await openShell(on: from) { opened.append($0) }
+        var receiver = sender
+        if !isOneMachine {
+            activity?.title = "Connecting to \(to.name)…"
+            receiver = try await openShell(on: to) { opened.append($0) }
+        }
+
+        // Where the folders are on the machines' own disks. What each one
+        // shows here should be there, or it's the wrong folder.
+        activity?.title = "Checking \(isOneMachine ? from.name : "\(from.name) and \(to.name)")…"
+        let shown = try await withFolder(of: copy) { fileSystem in
+            try await fileSystem.contentsOfDirectory(at: copy.folder).map(\.name)
+        }
+        let destinationFolder = try await pathOnDisk(of: copy.folder, in: toPlace, on: to, shell: receiver, holding: shown, toAddTo: true)
+        let sourceOnDisk = try await pathOnDisk(
+            of: RemotePath.parent(of: first.path), in: fromPlace, on: from, shell: sender,
+            holding: copy.entries.map(\.name), toAddTo: false
+        )
+
+        var route: DirectTransferScripts.Destination?
+        if !isOneMachine {
+            guard let connection = to.sshConnection else { throw PlaceError.notSetUp }
+            route = .init(username: connection.username, host: connection.host, port: connection.port, hosts: connection.candidateHosts)
+        }
+        guard let senderConnector = shellConnector(for: from),
+              let receiverConnector = isOneMachine ? senderConnector : shellConnector(for: to) else {
+            throw PlaceError.notSetUp
+        }
+        func request(for entry: RemoteFileEntry, named name: String, replace: Bool, by route: DirectTransferScripts.Destination?) -> DirectCopy.Request {
+            DirectCopy.Request(
+                source: senderConnector,
+                sourcePath: DirectTransferScripts.join(sourceOnDisk, entry.name),
+                destination: isOneMachine ? nil : receiverConnector,
+                route: route,
+                destinationFolder: destinationFolder,
+                name: name,
+                isFolder: entry.isDirectory,
+                replace: replace,
+                modified: entry.isDirectory ? nil : entry.modificationDate
+            )
+        }
+
+        // Is the first of them where the machine was told it is, and can
+        // the one machine sign in to the other?
+        let asking = request(for: first, named: first.name, replace: false, by: route)
+        var check = try await DirectCopy.check(asking, on: sender.shell, measuring: false)
+        guard check.sourceIsThere else {
+            try await offerThisMac(
+                "\(from.name) can't find “\(first.name)” on its own disk.",
+                "It was looked for at \(asking.sourcePath). \(from.name) may keep it somewhere other than it shows here, or under a name that's spelled differently on its disk."
+                    + (sender.isMac ? "\n\n" + DirectCopy.macDiskAccessHint : "")
+            )
+        }
+        if check.needsKey {
+            try await askToSetUpKey(from: from, to: to)
+            activity?.title = "Letting \(from.name) sign in to \(to.name)…"
+            do {
+                try await DirectCopy.setUpKey(on: sender.shell, named: from.name, for: receiver.shell, named: to.name)
+                check = try await DirectCopy.check(asking, on: sender.shell, measuring: false)
+            } catch {
+                try Task.checkCancellation()
+                try await offerThisMac("Couldn't let \(from.name) sign in to \(to.name).", FileErrorMessage.describe(error))
+            }
+            if check.login != .ok {
+                try await offerThisMac(
+                    "\(from.name) still can't sign in to \(to.name).",
+                    Self.loginTrouble(check, from: from, to: to, route: route)
+                        + " \(to.name) may not let keys sign in, or may keep them somewhere other than ~/.ssh/authorized_keys."
+                )
+            }
+        }
+        switch check.login {
+        case .ok:
+            break
+        case .noSSH:
+            try await offerThisMac("\(from.name) can't send files by itself.", "The ssh command isn't installed on \(from.name).")
+        case .failed:
+            try await offerThisMac("\(from.name) can't reach \(to.name).", Self.loginTrouble(check, from: from, to: to, route: route))
+        }
+        // The address that answered goes first from now on, so each copy
+        // doesn't wait on the ones that didn't.
+        if let host = check.host, let hosts = route?.candidateHosts, hosts.contains(host) {
+            route?.host = host
+            route?.hosts = [host] + hosts.filter { $0 != host }
+        }
+        let settled = route
+
+        activity?.title = "Getting ready to copy…"
+        let arrivals = copy.entries.map { entry in
+            var arrival = copy.arrival(of: entry) { path, replace in
+                TransferJob(
+                    request: copy.request(for: entry, at: path, replace: replace),
+                    direction: .copy,
+                    direct: request(for: entry, named: RemotePath.name(of: path), replace: replace, by: settled)
+                )
+            }
+            arrival.replacingDeletesFolder = true
+            return arrival
+        }
+        try await withFolder(of: copy) { fileSystem in
+            try await self.queue(arrivals, into: copy.folder, named: copy.destination.folderName, on: fileSystem, key: copy.destination.connector.key)
+        }
+    }
+
+    /// What `ssh` said when one machine couldn't sign in to the other, and
+    /// the addresses it tried.
+    private static func loginTrouble(_ check: DirectCopy.Check, from: Machine, to: Machine, route: DirectTransferScripts.Destination?) -> String {
+        var details: [String] = []
+        if case .failed(let said) = check.login { details = said }
+        let hosts = route?.candidateHosts ?? []
+        // Each address's own line when there are several, else the last.
+        let said = hosts.count > 1 ? details.joined(separator: "\n") : details.last ?? ""
+        return (said.isEmpty ? "" : "\(said)\n\n")
+            + "\(from.name) connects to \(to.name) at \(hosts.joined(separator: ", then "))."
+    }
+
+    /// A machine's shell, open for getting a direct copy ready.
+    private struct OpenShell {
+        let shell: MachineShell
+        /// A Mac keeps SSH out of some folders, which is worth saying when
+        /// one can't be used.
+        let isMac: Bool
+    }
+
+    /// A shell on a machine, for getting a direct copy ready. It asks for
+    /// the SSH password, and about the server's key, as a window would, and
+    /// makes sure the machine is one that can run the scripts.
+    ///
+    /// - Parameter keep: handed the shell as soon as it's open, to close
+    ///   when the getting ready is over, however it ends.
+    private func openShell(on machine: Machine, keep: (MachineShell) -> Void) async throws -> OpenShell {
+        let shell = try await connectShell(to: machine)
+        keep(shell)
+        do {
+            let system = try await DirectCopy.system(of: shell, named: machine.name)
+            return OpenShell(shell: shell, isMac: system == "Darwin")
+        } catch {
+            try Task.checkCancellation()
+            try await offerThisMac("Can't copy directly with \(machine.name).", FileErrorMessage.describe(error))
+        }
+    }
+
+    private func connectShell(to machine: Machine) async throws -> MachineShell {
+        if let demo = app.demo {
+            guard let connector = demo.shell(for: machine) else { throw PlaceError.notSetUp }
+            return try await connector.open()
+        }
+        guard let connection = machine.sshConnection else { throw PlaceError.notSetUp }
+        var complaint: String?
+        while true {
+            var password = complaint == nil ? app.password(for: machine, kind: .ssh) : nil
+            if password == nil {
+                password = await askForPassword(of: machine, kind: .ssh, message: complaint)
+            }
+            guard let password else { throw Detour.backedOut }
+            do {
+                return try await ShellConnector.ssh(connection, password: password, pool: app.pool) { [weak self] challenge in
+                    await self?.sheetIsClear()
+                    return await self?.askToTrust(challenge) ?? false
+                }.open()
+            } catch {
+                try Task.checkCancellation()
+                let failure = ConnectFailure.describe(error, isShare: false, shareName: nil)
+                guard failure.isSignIn else {
+                    try await offerThisMac("Couldn't connect to \(machine.name) over SSH.", failure.message)
+                }
+                complaint = failure.message
+            }
+        }
+    }
+
+    /// How a copy in the queue reaches a machine's shell: on its own, with
+    /// the password as it is now and nobody to ask about a server's key.
+    private func shellConnector(for machine: Machine) -> ShellConnector? {
+        if let demo = app.demo { return demo.shell(for: machine) }
+        guard let connection = machine.sshConnection else { return nil }
+        return .ssh(connection, password: app.password(for: machine, kind: .ssh) ?? "", pool: app.pool)
+    }
+
+    /// Where `folder`, in a place, is on the machine's own disk.
+    ///
+    /// Over SFTP that's the path itself, unless the machine gives SFTP a
+    /// view of its own. A share is somewhere on the disk that only the
+    /// machine knows: it's asked, and what it says is checked by looking
+    /// there for `names`, which the folder shows here. If the machine can't
+    /// say, or was wrong, the person is asked instead, and a folder that
+    /// checks out is remembered.
+    ///
+    /// - Parameter toAddTo: the folder is being copied into, so whoever SSH
+    ///   signs in as has to be able to add to it.
+    private func pathOnDisk(
+        of folder: String,
+        in place: MachinePlace,
+        on machine: Machine,
+        shell: OpenShell,
+        holding names: [String],
+        toAddTo: Bool
+    ) async throws -> String {
+        if let demo = app.demo {
+            // A made-up machine's places are folders on this Mac.
+            guard let made = demo.folder(for: place, on: machine)?.path else { throw PlaceError.notSetUp }
+            return DirectTransferScripts.join(made, folder)
+        }
+        guard case .share(let share) = place else {
+            // What's being copied is looked for when the machine is asked
+            // whether it can send it. The folder it's going to is looked at here.
+            guard toAddTo else { return folder }
+            switch try await DirectCopy.look(at: folder, expecting: names, on: shell.shell) {
+            case .ok:
+                return folder
+            case .readOnly, .closed:
+                try await offerThisMac(cantUse: folder, on: machine, shell, toAddTo: true, isShare: false)
+            case .notThere:
+                try await offerThisMac(
+                    "\(machine.name) keeps that folder somewhere else on its own disk.",
+                    "Unibrow sees it at \(folder) over SFTP. Signed in over SSH, \(machine.name) has no folder there with the same things in it, so it can't be told where to put the copy."
+                )
+            }
+        }
+
+        var root: String?
+        if let known = share.localPath?.trimmingCharacters(in: .whitespaces), !known.isEmpty {
+            root = known
+        } else {
+            root = try await DirectCopy.folder(ofShare: share.name, on: shell.shell)
+        }
+        var tried: String?
+        while true {
+            if let root {
+                let path = DirectTransferScripts.join(root, folder)
+                switch try await DirectCopy.look(at: path, expecting: names, on: shell.shell) {
+                case .ok:
+                    remember(root, for: share, on: machine)
+                    return path
+                case .readOnly where !toAddTo:
+                    remember(root, for: share, on: machine)
+                    return path
+                case .readOnly, .closed:
+                    try await offerThisMac(cantUse: path, on: machine, shell, toAddTo: toAddTo, isShare: true)
+                case .notThere:
+                    tried = path
+                }
+            }
+            root = try await askWhereShareIs(share, on: machine, tried: tried, suggesting: root)
+        }
+    }
+
+    /// The folder is where it should be, but whoever SSH signs in as can't
+    /// use it for this.
+    private func offerThisMac(cantUse path: String, on machine: Machine, _ shell: OpenShell, toAddTo: Bool, isShare: Bool) async throws -> Never {
+        let user = machine.ssh?.username ?? ""
+        let who = user.isEmpty ? "The account SSH signs in with" : "“\(user)”"
+        try await offerThisMac(
+            toAddTo ? "\(machine.name) can't add to that folder over SSH." : "\(machine.name) can't read that folder over SSH.",
+            "\(who) isn't allowed to \(toAddTo ? "write to" : "look in") \(path) there\(isShare ? ", though the share may let you" : "")."
+                + (shell.isMac ? "\n\n" + DirectCopy.macDiskAccessHint : "")
+        )
+    }
+
+    /// Keeps the folder a share is in on its machine, for next time.
+    private func remember(_ folder: String, for share: SMBShare, on machine: Machine) {
+        guard share.localPath != folder,
+              var saved = app.machines.machine(withID: machine.id),
+              let index = saved.smb?.shares.firstIndex(where: { $0.id == share.id }) else { return }
+        saved.smb?.shares[index].localPath = folder
+        app.machines.update(saved)
+    }
+
+    /// Asks where a share is on its machine's own disk. Returns the folder
+    /// typed, or leaves by a `Detour`.
+    private func askWhereShareIs(_ share: SMBShare, on machine: Machine, tried: String?, suggesting: String?) async throws -> String {
+        var note = ""
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "Where is “\(share.displayName)” on \(machine.name)?"
+            let lead = tried.map { "Unibrow looked in \($0) on \(machine.name) and didn't find what the share shows there." }
+                ?? "\(machine.name) didn't say where it keeps this share."
+            alert.informativeText = "\(lead) To copy directly, enter the folder that “\(share.name)” shares on \(machine.name) itself, such as /srv/\(share.name).\(note)"
+            let field = NSTextField(string: suggesting ?? "")
+            field.placeholderString = "/srv/\(share.name)"
+            field.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            alert.addButton(withTitle: "Copy Directly")
+            alert.addButton(withTitle: "Copy Through This Mac")
+            alert.addButton(withTitle: "Cancel")
+            switch await show(alert) {
+            case .alertFirstButtonReturn:
+                let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if typed.hasPrefix("/") { return typed }
+                note = "\n\nThat has to be a whole path, starting with a slash."
+            case .alertSecondButtonReturn:
+                throw Detour.throughThisMac
+            default:
+                throw Detour.backedOut
+            }
+        }
+    }
+
+    /// Says what setting up a key does and asks whether to. Returns on a
+    /// yes, and leaves by a `Detour` otherwise.
+    private func askToSetUpKey(from: Machine, to: Machine) async throws {
+        let user = to.ssh?.username ?? ""
+        let account = user.isEmpty ? "you" : "“\(user)”"
+        let alert = NSAlert()
+        alert.messageText = "Let \(from.name) sign in to \(to.name)?"
+        alert.informativeText = """
+        To send things there itself, \(from.name) has to be able to sign in to \(to.name) over SSH, and it can't yet.
+
+        Setting up makes a key on \(from.name), if it hasn't made one before (~/.ssh/unibrow_transfers_ed25519), and adds it to ~/.ssh/authorized_keys on \(to.name). \
+        From then on, anyone who can use your account on \(from.name) can also sign in to \(to.name) as \(account), so only do this between machines you trust equally. \
+        To undo it, remove that line from authorized_keys on \(to.name).
+        """
+        alert.addButton(withTitle: "Set Up and Copy Directly")
+        alert.addButton(withTitle: "Copy Through This Mac")
+        alert.addButton(withTitle: "Cancel")
+        switch await show(alert) {
+        case .alertFirstButtonReturn: return
+        case .alertSecondButtonReturn: throw Detour.throughThisMac
+        default: throw Detour.backedOut
+        }
+    }
+
+    /// Says why copying directly can't go ahead, and offers the other way.
+    /// It never returns: the answer leaves as a `Detour`.
+    private func offerThisMac(_ title: String, _ message: String) async throws -> Never {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Copy Through This Mac")
+        alert.addButton(withTitle: "Cancel")
+        throw await show(alert) == .alertFirstButtonReturn ? Detour.throughThisMac : Detour.backedOut
     }
 
     // MARK: - Changing things on the server
@@ -945,10 +1622,10 @@ final class BrowserModel: ObservableObject {
     }
 
     private func transferEnded(_ job: TransferJob) {
-        guard let session, let location, job.direction == .upload,
+        guard let session, let location, job.direction != .download,
               job.request.destination.key == session.connector.key,
               RemotePath.parent(of: job.request.destinationPath) == location.path else { return }
-        // Several uploads into one folder end close together: reload once.
+        // Several uploads or copies into one folder end close together: reload once.
         reloadTask?.cancel()
         reloadTask = Task {
             try? await Task.sleep(for: .milliseconds(300))

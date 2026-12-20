@@ -598,6 +598,8 @@ final class SendToCoordinator: ObservableObject {
                 return
             }
             let folderBytes = result["bytes"]?.first.flatMap { Int64($0) }
+            // A link to a folder is sent as the folder it points at.
+            let path = result["real"]?.first ?? path
             try await launch(pending, from: source, shell: shell, path: path, destination: destination, isMac: isMac, folderBytes: folderBytes)
         case "nossh":
             stage = .problem(problem(

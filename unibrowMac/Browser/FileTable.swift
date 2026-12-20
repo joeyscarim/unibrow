@@ -395,6 +395,7 @@ struct FileTable: NSViewRepresentable {
             if !chosen.isEmpty {
                 menu.addItem(ActionMenuItem("Download") { [model] in model.downloadSelection() })
                 menu.addItem(ActionMenuItem("Download To…") { [model] in model.chooseFolderAndDownload() })
+                menu.addItem(ActionMenuItem("Copy To…") { [model] in model.chooseWhereToCopy() })
                 menu.addItem(.separator())
                 if chosen.count == 1 {
                     menu.addItem(ActionMenuItem("Rename") { [weak self] in self?.renameSelected() })

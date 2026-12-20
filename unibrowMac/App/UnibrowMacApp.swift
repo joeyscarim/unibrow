@@ -18,6 +18,7 @@ struct UnibrowMacApp: App {
         .defaultSize(width: 1040, height: 660)
         .commands {
             BrowserCommands()
+            TerminalCommands()
         }
 
         Window("Transfers", id: Self.transfersWindow) {
@@ -26,6 +27,30 @@ struct UnibrowMacApp: App {
         }
         .defaultSize(width: 540, height: 420)
         .keyboardShortcut("l", modifiers: [.command, .option])
+
+        // Terminals and quick actions are opened for a machine, from the
+        // Terminal menu or the sidebar, so they have no "New Window" of their
+        // own in the File menu. Each is a connection, which isn't there to
+        // come back to after a quit: neither is opened again at the next launch.
+        WindowGroup(id: TerminalWindows.terminal, for: TerminalRequest.self) { request in
+            if let request = request.wrappedValue {
+                TerminalWindow(request: request)
+                    .stores(app)
+            }
+        }
+        .defaultSize(width: 760, height: 480)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        WindowGroup(id: TerminalWindows.quickAction, for: QuickActionRequest.self) { request in
+            if let request = request.wrappedValue {
+                QuickActionWindow(request: request)
+                    .stores(app)
+            }
+        }
+        .defaultSize(width: 680, height: 420)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
 
         Settings {
             SettingsView()
@@ -42,6 +67,7 @@ extension View {
             .environmentObject(app.status)
             .environmentObject(app.pool)
             .environmentObject(app.favorites)
+            .environmentObject(app.snippets)
             .environmentObject(app.queue)
             .environmentObject(app.editing)
             .environmentObject(app.dockIcon)
@@ -50,7 +76,13 @@ extension View {
 
 /// The menu bar items that act on the window in front.
 struct BrowserCommands: Commands {
-    @FocusedObject private var browser: BrowserModel?
+    @FocusedObject private var window: BrowserModel?
+
+    /// The window in front, unless its Copy To sheet is up: what's behind a
+    /// sheet is out of reach until the sheet has gone.
+    private var browser: BrowserModel? {
+        window?.copyRequest == nil ? window : nil
+    }
 
     var body: some Commands {
         // The standard panel, with the release stage after the version.
@@ -89,6 +121,9 @@ struct BrowserCommands: Commands {
 
             Button("Download To…") { browser?.chooseFolderAndDownload() }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(browser?.selection.isEmpty != false)
+
+            Button("Copy To…") { browser?.chooseWhereToCopy() }
                 .disabled(browser?.selection.isEmpty != false)
 
             Divider()
@@ -148,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     /// Files the app was launched with, which only the window check uses.
     func application(_ application: NSApplication, open urls: [URL]) {
-        DemoMode.handedFiles.append(contentsOf: urls.filter(\.isFileURL))
+        DemoMode.take(urls.filter(\.isFileURL))
     }
     #endif
 
@@ -159,9 +194,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let app = AppModel.shared
-        let transfers = app.queue.activeCount
+        // A copy that a machine is doing by itself doesn't need this Mac,
+        // once the machine has it under way.
+        let unfinished = app.queue.jobs.filter { !$0.state.isOver }
+        let direct = unfinished.count { $0.carriesOnAlone }
+        let transfers = unfinished.count - direct
         let editing = app.editing.sessions.count
-        guard transfers > 0 || editing > 0 else { return .terminateNow }
+        let terminals = app.busyTerminalCount
+        guard transfers > 0 || direct > 0 || editing > 0 || terminals > 0 else { return .terminateNow }
 
         var reasons: [String] = []
         if transfers > 0 {
@@ -169,10 +209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ? "A transfer is still going. Quitting stops it; what's already copied stays."
                 : "\(transfers) transfers are still going. Quitting stops them; what's already copied stays.")
         }
+        if direct > 0 {
+            reasons.append(direct == 1
+                ? "A copy that a machine is sending by itself carries on without Unibrow, but it won't be in the Transfers list afterwards to say how it ended."
+                : "\(direct) copies that machines are sending by themselves carry on without Unibrow, but they won't be in the Transfers list afterwards to say how they ended.")
+        }
         if editing > 0 {
             reasons.append(editing == 1
                 ? "A file is open in another app. A save made there after quitting won't be uploaded."
                 : "\(editing) files are open in other apps. Saves made there after quitting won't be uploaded.")
+        }
+        if terminals > 0 {
+            reasons.append(terminals == 1
+                ? "A terminal or quick action is still connected. Quitting closes it, and stops whatever is running in it."
+                : "\(terminals) terminals and quick actions are still connected. Quitting closes them, and stops whatever is running in them.")
         }
         let alert = NSAlert()
         alert.messageText = "Quit Unibrow?"
@@ -183,11 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard transfers > 0 else { return .terminateNow }
 
         // Give each transfer a moment to delete its unfinished file, so
-        // nothing half-written is left on a server.
-        app.queue.cancelAll()
+        // nothing half-written is left on a server. The ones the machines
+        // are doing themselves are left to it.
+        let stopping = unfinished.filter { !$0.carriesOnAlone }
+        for job in stopping { job.cancel() }
         Task {
             let deadline = ContinuousClock.now + .seconds(8)
-            while app.queue.activeCount > 0, ContinuousClock.now < deadline {
+            while stopping.contains(where: { !$0.state.isOver }), ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             sender.reply(toApplicationShouldTerminate: true)

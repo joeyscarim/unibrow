@@ -1,19 +1,39 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Mac app's settings: bringing machines over from the iPhone, the app's
-/// icon, and the SSH servers this Mac has been told to trust.
+/// The Mac app's settings: bringing machines over from the iPhone, the
+/// terminal's look and its snippets, the app's icon, and the SSH servers this
+/// Mac has been told to trust.
 struct SettingsView: View {
+    enum Tab: String {
+        case general, terminal, snippets, appIcon, trustedServers
+    }
+
+    /// The key the open tab is kept under, so a window can ask for one:
+    /// a terminal's "Edit Snippets…" sets it and opens Settings.
+    static let tabKey = "settings_tab"
+
+    @AppStorage(SettingsView.tabKey) private var tab = Tab.general
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(Tab.general)
+            TerminalSettings()
+                .tabItem { Label("Terminal", systemImage: "apple.terminal") }
+                .tag(Tab.terminal)
+            SnippetsSettings()
+                .tabItem { Label("Snippets", systemImage: "curlybraces") }
+                .tag(Tab.snippets)
             AppIconSettings()
                 .tabItem { Label("App Icon", systemImage: "app.badge") }
+                .tag(Tab.appIcon)
             TrustedServersSettings()
                 .tabItem { Label("Trusted Servers", systemImage: "checkmark.shield") }
+                .tag(Tab.trustedServers)
         }
-        .frame(width: 540, height: 380)
+        .frame(width: 580, height: 460)
     }
 }
 
@@ -25,9 +45,9 @@ private struct GeneralSettings: View {
                     BackupImportButton()
                 }
             } header: {
-                Text("Machines")
+                Text("Backup")
             } footer: {
-                Text("In Unibrow on the iPhone, Settings → Backup makes a file. Importing it here adds the machines and favorites in it. Backups never hold passwords, so each machine asks for its password the first time.")
+                Text("In Unibrow on the iPhone, Settings → Backup makes a file. Importing it here adds the machines, favorites and snippets in it. Backups never hold passwords, so each machine asks for its password the first time.")
             }
 
             Section {

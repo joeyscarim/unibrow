@@ -36,29 +36,21 @@ struct BrowserWindow: View {
             if let closing = notification.object as? NSWindow, closing === model.window { model.shutDown() }
         }
         .onReceive(app.windowRequests) { request in
+            // Every browser window hears it. One answers, or each would open a window.
+            guard app.browsers.allObjects.first(where: { $0.window?.isVisible == true }) === model else { return }
             switch request {
             case .transfers: openWindow(id: UnibrowMacApp.transfersWindow)
             case .settings: openSettings()
+            case .terminal(let terminal): openWindow(id: TerminalWindows.terminal, value: terminal)
+            case .quickAction(let quickAction): openWindow(id: TerminalWindows.quickAction, value: quickAction)
             }
         }
-        .hostKeyTrustAlert(challenge: model.hostKeyChallenge) { model.resolveHostKey(trusted: $0) }
-        .sheet(item: $model.passwordRequest) { request in
-            PasswordSheet(request: request, model: model)
-        }
-        .sheet(isPresented: $model.isNamingNewFolder) {
-            NewFolderSheet(model: model)
-        }
+        .placePrompts(for: model)
         .sheet(item: $model.machineForm) { request in
             MachineForm(machine: request.machine)
         }
-        .alert(
-            model.notice?.title ?? "",
-            isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } }),
-            presenting: model.notice
-        ) { _ in
-            Button("OK") {}
-        } message: { notice in
-            Text(notice.message)
+        .sheet(item: $model.copyRequest) { request in
+            CopyToSheet(request: request, source: model)
         }
         .quickLookPreview($model.previewURL)
     }
@@ -87,8 +79,65 @@ struct BrowserWindow: View {
                 .help("Read this folder again")
         }
         ToolbarItem {
+            Button {
+                guard let machine = model.machine else { return }
+                if let folder = model.terminalFolder {
+                    TerminalWindows.open(machine, in: folder, with: openWindow)
+                } else {
+                    TerminalWindows.open(machine, with: openWindow)
+                }
+            } label: {
+                Label("Terminal", systemImage: "apple.terminal")
+            }
+            .disabled(model.machine?.appearsInTerminal != true)
+            .help(terminalHelp)
+        }
+        ToolbarItem {
             TransfersButton()
         }
+    }
+
+    private var terminalHelp: String {
+        guard let machine = model.machine else { return "Open a terminal on this machine" }
+        guard machine.appearsInTerminal else { return "\(machine.name) isn't set up to open terminals" }
+        return model.terminalFolder == nil
+            ? "Open a terminal on \(machine.name)"
+            : "Open a terminal on \(machine.name), in this folder"
+    }
+}
+
+/// What browsing a place can need to ask or say, in a window or in the Copy
+/// To sheet: a server's key to trust, a password, a new folder's name, and
+/// anything that went wrong.
+private struct PlacePrompts: ViewModifier {
+    @ObservedObject var model: BrowserModel
+
+    func body(content: Content) -> some View {
+        content
+            .hostKeyTrustAlert(challenge: model.hostKeyChallenge) { model.resolveHostKey(trusted: $0) }
+            .sheet(item: $model.passwordRequest) { request in
+                PasswordSheet(machine: request.machine, kind: request.kind, message: request.message) { password, remember in
+                    model.submitPassword(password, remember: remember, for: request)
+                }
+            }
+            .sheet(isPresented: $model.isNamingNewFolder) {
+                NewFolderSheet(model: model)
+            }
+            .alert(
+                model.notice?.title ?? "",
+                isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } }),
+                presenting: model.notice
+            ) { _ in
+                Button("OK") {}
+            } message: { notice in
+                Text(notice.message)
+            }
+    }
+}
+
+extension View {
+    func placePrompts(for model: BrowserModel) -> some View {
+        modifier(PlacePrompts(model: model))
     }
 }
 
@@ -136,10 +185,6 @@ struct BrowserDetail: View {
         switch model.phase {
         case .empty:
             WelcomeView(machineForm: $machineForm)
-        case .connecting(let name):
-            ProgressView("Connecting to \(name)…")
-        case .loading:
-            ProgressView()
         case .loaded:
             FileTable(model: model)
                 .overlay {
@@ -147,28 +192,8 @@ struct BrowserDetail: View {
                         emptyFolder.allowsHitTesting(false)
                     }
                 }
-        case .failed(let message):
-            ContentUnavailableView {
-                Label(model.session == nil ? "Couldn't Connect" : "Couldn't Open This Folder", systemImage: "exclamationmark.triangle")
-            } description: {
-                ErrorMessageText(message)
-            } actions: {
-                Button("Try Again") { model.retry() }
-                if model.session == nil {
-                    Button("Enter Password…") { model.askForPassword() }
-                    if let machine = model.machine {
-                        Button("Edit Machine…") { machineForm = MachineFormRequest(machine: machine) }
-                    }
-                }
-            }
-        case .needsPassword(let name):
-            ContentUnavailableView {
-                Label("Password Needed", systemImage: "key")
-            } description: {
-                Text("Enter the password for \(name) to connect.")
-            } actions: {
-                Button("Enter Password…") { model.askForPassword() }
-            }
+        case .connecting, .loading, .failed, .needsPassword:
+            PlaceStatus(model: model) { machineForm = MachineFormRequest(machine: $0) }
         }
     }
 
@@ -185,9 +210,52 @@ struct BrowserDetail: View {
     }
 }
 
+/// A place on its way to showing a folder: connecting, reading, or stopped
+/// by a problem or a missing password.
+struct PlaceStatus: View {
+    @ObservedObject var model: BrowserModel
+    /// Opens the machine's form, where there's one to open.
+    var editMachine: ((Machine) -> Void)?
+
+    var body: some View {
+        switch model.phase {
+        case .connecting(let name):
+            ProgressView("Connecting to \(name)…")
+        case .loading:
+            ProgressView()
+        case .failed(let message):
+            ContentUnavailableView {
+                Label(model.session == nil ? "Couldn't Connect" : "Couldn't Open This Folder", systemImage: "exclamationmark.triangle")
+            } description: {
+                ErrorMessageText(message)
+            } actions: {
+                Button("Try Again") { model.retry() }
+                if model.session == nil {
+                    Button("Enter Password…") { model.askForPassword() }
+                    if let editMachine, let machine = model.machine {
+                        Button("Edit Machine…") { editMachine(machine) }
+                    }
+                }
+            }
+        case .needsPassword(let name):
+            ContentUnavailableView {
+                Label("Password Needed", systemImage: "key")
+            } description: {
+                Text("Enter the password for \(name) to connect.")
+            } actions: {
+                Button("Enter Password…") { model.askForPassword() }
+            }
+        case .empty, .loaded:
+            EmptyView()
+        }
+    }
+}
+
 /// The open folder's path, a part at a time. Each part goes to that folder.
 struct PathBar: View {
     @ObservedObject var model: BrowserModel
+    /// The star that makes the folder a favorite.
+    var showsFavorite = true
 
     var body: some View {
         let parts = model.pathParts
@@ -222,14 +290,16 @@ struct PathBar: View {
                 ProgressView()
                     .controlSize(.small)
             }
-            Button { model.toggleFavorite() } label: {
-                Image(systemName: model.isFavorite ? "star.fill" : "star")
-                    .foregroundStyle(model.isFavorite ? Color.yellow : Color.secondary)
+            if showsFavorite {
+                Button { model.toggleFavorite() } label: {
+                    Image(systemName: model.isFavorite ? "star.fill" : "star")
+                        .foregroundStyle(model.isFavorite ? Color.yellow : Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(model.isFavorite ? "Remove this folder from Favorites" : "Add this folder to Favorites")
             }
-            .buttonStyle(.borderless)
-            .help(model.isFavorite ? "Remove this folder from Favorites" : "Add this folder to Favorites")
-            .padding(.trailing, 10)
         }
+        .padding(.trailing, 10)
         .frame(height: 30)
         .background(.bar)
     }
@@ -395,10 +465,16 @@ struct WelcomeView: View {
     }
 }
 
-/// Asks for a machine's password. It goes in the Keychain unless told not to.
+/// Asks for a machine's password, in a browser, terminal or quick action
+/// window. It goes in the Keychain unless told not to.
 struct PasswordSheet: View {
-    let request: BrowserModel.PasswordRequest
-    @ObservedObject var model: BrowserModel
+    let machine: Machine
+    let kind: MachinesStore.PasswordKind
+    /// Why it's being asked for again, if it is.
+    var message: String?
+    /// Handed what was typed, and whether to remember it. Closes the sheet.
+    let submit: (_ password: String, _ remember: Bool) -> Void
+
     @Environment(\.dismiss) private var dismiss
     @State private var password = ""
     @State private var remember = true
@@ -406,29 +482,29 @@ struct PasswordSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                ConnectionIconView(icon: request.machine.displayIcon, size: 40)
+                ConnectionIconView(icon: machine.displayIcon, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Password for \(request.machine.name)")
+                    Text("Password for \(machine.name)")
                         .font(.headline)
                     Text(login)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-            if let message = request.message {
+            if let message {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.callout)
             }
             SecureField("Password", text: $password)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit(submit)
+                .onSubmit { submit(password, remember) }
             Toggle("Remember it in my Keychain", isOn: $remember)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Connect", action: submit)
+                Button("Connect") { submit(password, remember) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -437,18 +513,14 @@ struct PasswordSheet: View {
     }
 
     private var login: String {
-        switch request.kind {
+        switch kind {
         case .smb:
-            let user = request.machine.smb?.username ?? ""
+            let user = machine.smb?.username ?? ""
             return user.isEmpty ? "File sharing" : "File sharing, signing in as \(user)"
         case .ssh:
-            let user = request.machine.ssh?.username ?? ""
+            let user = machine.ssh?.username ?? ""
             return user.isEmpty ? "SSH" : "SSH, signing in as \(user)"
         }
-    }
-
-    private func submit() {
-        model.submitPassword(password, remember: remember, for: request)
     }
 }
 
@@ -492,13 +564,29 @@ struct NewFolderSheet: View {
 struct WindowReader: NSViewRepresentable {
     let found: (NSWindow?) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { found(view.window) }
+    func makeNSView(context: Context) -> Reader {
+        let view = Reader()
+        view.found = found
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
+    func updateNSView(_ view: Reader, context: Context) {
+        view.found = found
         DispatchQueue.main.async { found(view.window) }
+    }
+
+    final class Reader: NSView {
+        var found: (NSWindow?) -> Void = { _ in }
+
+        /// A window that's drawn once and never again is still found: this
+        /// is when the view lands in it, which no later redraw has to say.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.found(window)
+            }
+        }
     }
 }
