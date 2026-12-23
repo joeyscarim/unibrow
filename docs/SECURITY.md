@@ -310,7 +310,7 @@ Anything left by a crash is deleted the next time the app starts, unless another
 
 ### The terminal
 
-A terminal window is an SSH session as your user on one machine, signed in with the machine's SSH password from the Keychain, the same one SFTP uses. A window that has no password yet, or whose password is turned down, asks for it. A server whose key is new or has changed is asked about in the window, the same question a browser window asks.
+A terminal is an SSH session as your user on one machine, shown in a browser window or tab, signed in with the machine's SSH password from the Keychain, the same one SFTP uses. A terminal that has no password yet, or whose password is turned down, asks for it. A server whose key is new or has changed is asked about in the window, the same question a browser window asks for files.
 
 **What a machine can't do to your Mac through it.** Everything a terminal shows was sent by the machine, so it's treated as something to show and nothing more:
 
@@ -323,7 +323,9 @@ A terminal window is an SSH session as your user on one machine, signed in with 
 
 **Quick actions** run in a window that only shows. Nothing typed there reaches the machine, Paste is off, and clicks are never passed to the program: it gets the saved command and nothing else. Closing the window stops the command and closes its shell, as Stop does; the note above about commands that detach themselves holds here too. Copy Output puts what it printed on your clipboard when you press it. A quick action that's only typed, with Run Immediately off, opens a terminal and types the command at the prompt for you to finish.
 
-**Closing and quitting.** Closing a terminal window ends its shell without asking, and whatever was running in it gets the hang-up a closed terminal gives. Quitting asks first while a terminal has a shell open or a quick action is running. Terminal and quick action windows aren't opened again at the next launch.
+**Closing and quitting.** Closing a window or tab ends its shells without asking, and whatever was running in them gets the hang-up a closed terminal gives. A shell the window isn't showing (it's showing files) stays open until then. Quitting asks first while a terminal has a shell open or a quick action is running. Tabs and quick action windows aren't opened again at the next launch.
+
+**Keys while a terminal shows.** The menu commands that act on files (Delete ⌘⌫, Download ⌘D, Open ⌘O and the rest) are turned off while a window shows a terminal, so a key meant for the shell never deletes or downloads the files selected behind it. Switching back to files takes the keyboard away from the shell: its view leaves the window until it's shown again.
 
 **Snippets** are kept as plain text in the app's settings, like on the iPhone, so don't put a password in one. Demo mode in debug builds has snippets of its own and never reads or changes yours.
 
@@ -474,8 +476,9 @@ Like all App Store apps, unibrow runs in a **sandbox**. Other apps cannot read i
 | `unibrowMac/Browser/BrowserModel.swift` | Asking before replacing and deleting; numbering downloads; asking before a key is set up for direct copies |
 | `unibrowMac/Terminal/TerminalViewOptions.swift` | `lockDown()`: what a machine may not do to the Mac through its terminal |
 | `unibrowMac/Terminal/TerminalSurface.swift` | Which links open (`TerminalLinks`); the output view that passes nothing on (`OutputTerminalView`) |
-| `unibrowMac/Terminal/TerminalModel.swift` | A terminal window's sign-in, server-key question and window title |
-| `unibrowMac/Terminal/TerminalWindow.swift` | The `cd` typed when a terminal starts in a folder (`TerminalWindows.changeFolder`) |
+| `unibrowMac/Terminal/TerminalModel.swift` | A terminal's sign-in, server-key question and title |
+| `unibrowMac/Terminal/TerminalPane.swift` | The `cd` typed when a terminal starts in a folder (`TerminalWindows.changeFolder`) |
+| `unibrowMac/App/UnibrowMacApp.swift` | File commands turned off while a terminal shows (`BrowserCommands.browser`) |
 
 ---
 

@@ -32,20 +32,21 @@ struct UnibrowMacApp: App {
         .defaultSize(width: 540, height: 420)
         .keyboardShortcut("l", modifiers: [.command, .option])
 
-        // Terminals and quick actions are opened for a machine, from the
-        // Terminal menu or the sidebar, so they have no "New Window" of their
-        // own in the File menu. Each is a connection, which isn't there to
-        // come back to after a quit: neither is opened again at the next launch.
-        WindowGroup(id: TerminalWindows.terminal, for: TerminalRequest.self) { request in
-            if let request = request.wrappedValue {
-                TerminalWindow(request: request)
-                    .stores(app)
-            }
+        // Tabs are browser windows too, opened with something to show: a
+        // place, a folder, or a terminal. They're opened from File → New Tab,
+        // the sidebar or the Terminal menu, so they have no "New Window" of
+        // their own. A terminal is a connection, which isn't there to come
+        // back to after a quit, so tabs aren't opened again at the next launch.
+        WindowGroup(id: BrowserTabs.windowID, for: BrowserTab.self) { tab in
+            BrowserWindow(tab: tab.wrappedValue)
+                .stores(app)
         }
-        .defaultSize(width: 760, height: 480)
+        .defaultSize(width: 1040, height: 660)
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
+        // Quick actions are run on a machine, from the Terminal menu or the
+        // sidebar, and each is a connection: the same as terminals.
         WindowGroup(id: TerminalWindows.quickAction, for: QuickActionRequest.self) { request in
             if let request = request.wrappedValue {
                 QuickActionWindow(request: request)
@@ -70,7 +71,9 @@ struct UnibrowMacApp: App {
             MenuBarMenu()
                 .stores(app)
         } label: {
-            Image(systemName: "eyebrow")
+            // Browski's silhouette, a template image so the menu bar colours
+            // it (made by scripts/menu-bar-icon.swift).
+            Image("MenuBarIcon")
                 .accessibilityLabel("Unibrow")
         }
         .menuBarExtraStyle(.menu)
@@ -98,11 +101,14 @@ extension View {
 /// The menu bar items that act on the window in front.
 struct BrowserCommands: Commands {
     @FocusedObject private var window: BrowserModel?
+    @Environment(\.openWindow) private var openWindow
 
-    /// The window in front, unless its Copy To sheet is up: what's behind a
-    /// sheet is out of reach until the sheet has gone.
+    /// The window in front while it shows files, unless its Copy To sheet is
+    /// up: what's behind a sheet is out of reach until the sheet has gone.
+    /// With a terminal showing, these are all off, so keys like ⌘⌫ and ⌘D
+    /// never act on files that aren't in view.
     private var browser: BrowserModel? {
-        window?.copyRequest == nil ? window : nil
+        window?.copyRequest == nil && window?.shownTerminal == nil ? window : nil
     }
 
     /// On while the window in front shows its folder that way; choosing it
@@ -123,6 +129,12 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(after: .newItem) {
+            // Like Finder: the new tab shows what this one does.
+            Button("New Tab") { BrowserTabs.duplicate(window, with: openWindow) }
+                .keyboardShortcut("t")
+
+            Divider()
+
             Button("New Folder…") { browser?.isNamingNewFolder = true }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(browser?.isBrowsing != true)

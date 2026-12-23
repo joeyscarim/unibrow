@@ -41,16 +41,16 @@
 
 A Mac app for the same machines, built on the same code: it moves files to and from them and opens terminals on them. It has no gallery or video player yet.
 
-- **Browse**: SMB shares and SFTP folders, in as many windows as you like, with favorites in the sidebar.
+- **Browse**: SMB shares and SFTP folders, in as many windows and tabs as you like, with favorites in the sidebar.
 - **Transfers**: upload and download files and folders, with progress, cancel and retry in a Transfers window.
 - **Copy To**: copy files and folders from one machine to another, or to another folder on the same machine. They pass through the Mac on the way, or, where the machines have SSH, the one they're on sends them straight to the other and carries on if the Mac sleeps or Unibrow closes.
 - **Finder**: drag files in from Finder and out to it.
 - **Organize**: rename, move, delete and make folders.
 - **Quick Look**: press Space to preview a file.
 - **Open With**: open a file in another app, and saving there uploads it back.
-- **Terminal**: an SSH session in a window of its own on any machine with SSH, as many as you like, starting in the folder you're browsing. Find, themes, fonts and text size.
+- **Terminal**: an SSH session on any machine with SSH, from its Terminal row in the sidebar, in the same window as its files. More in tabs, as many as you like, starting in the folder you're browsing. Find, themes, fonts and text size.
 - **Snippets and quick actions**: the same saved commands as on the iPhone, in folders, from a menu. A quick action runs in a window that shows what it printed, and can carry on in a terminal.
-- **Menu bar**: commands of your own in a menu at the top of the screen, as actions or as switches with a checkmark (like turning sleep off and on). They run on a machine over SSH, asking for the password when `sudo` wants one, or as scripts of yours on the Mac. Unibrow can show in the Dock, the menu bar or both, and open at login.
+- **Menu bar**: commands of your own in a menu at the top of the screen, as actions or as switches with a checkmark (like turning sleep off and on). They run on a machine over SSH, asking for the password when `sudo` wants one, or as scripts of yours on the Mac. Your quick actions can go there too, each on the machine you choose. Unibrow can show in the Dock, the menu bar or both, and open at login.
 - **Your machines**: add them on the Mac, or import a backup from the iPhone, which brings its snippets too. Backups leave passwords out, so each is typed once.
 - **App icon**: Forest, Ember, Violet or the Cyclops in the Dock, where it stays while the app is closed.
 

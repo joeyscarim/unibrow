@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// What Unibrow's icon in the menu bar opens: your commands, then the app's
-/// windows, Settings and Quit.
+/// What Unibrow's icon in the menu bar opens: your commands and quick
+/// actions, then the app's windows, Settings and Quit.
 struct MenuBarMenu: View {
     static let quitTitle = "Quit Unibrow"
 
@@ -10,6 +10,8 @@ struct MenuBarMenu: View {
     @EnvironmentObject private var items: MenuBarItemsStore
     @EnvironmentObject private var menuBar: MenuBarModel
     @EnvironmentObject private var presence: AppPresence
+    /// Watched so a quick action's name, or its leaving, shows at once.
+    @EnvironmentObject private var snippets: SSHSnippetsStore
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SettingsView.tabKey) private var settingsTab = SettingsView.Tab.general
@@ -25,7 +27,8 @@ struct MenuBarMenu: View {
         if items.items.isEmpty {
             Button("Add a Command…") { openMenuBarSettings() }
         }
-        ForEach(items.items) { item in
+        // A quick action that's been deleted since is left out.
+        ForEach(items.items.filter { !$0.isQuickAction || $0.quickAction != nil }) { item in
             row(item)
         }
         if let last = menuBar.lastRun {
@@ -62,6 +65,13 @@ struct MenuBarMenu: View {
                 get: { menuBar.isOn[item.id] == true },
                 set: { _ in menuBar.choose(item) }
             ))
+        } else if let snippet = item.quickAction, !snippet.runImmediately, case .machine(let id) = item.place,
+                  let machine = app.machine(withID: id) {
+            // One that's only typed waits at a terminal's prompt, to be finished by hand.
+            Button(item.title) {
+                presence.showingWindow()
+                TerminalWindows.run(snippet, on: machine, with: openWindow)
+            }
         } else {
             Button(item.title) { menuBar.choose(item) }
         }

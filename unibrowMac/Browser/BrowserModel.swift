@@ -60,7 +60,7 @@ final class BrowserModel: ObservableObject {
         case needsPassword(String)
     }
 
-    struct Location: Hashable {
+    struct Location: Codable, Hashable {
         var machineID: UUID
         var placeID: String
         /// Empty means wherever the place starts (a share's top, the home
@@ -192,11 +192,21 @@ final class BrowserModel: ObservableObject {
     /// A folder is being read, which the path bar shows with a spinner.
     @Published private(set) var isListing = false
 
+    /// The terminal the window shows in place of files, if it's showing one.
+    @Published private(set) var shownTerminal: TerminalModel?
+    /// The snippet editor, opened from a terminal's toolbar.
+    @Published var newSnippet: SnippetDraft?
+
     @Published private var history: [Location] = []
     @Published private var historyIndex = -1
 
     /// The window, for sheets. Set by the window's view.
-    weak var window: NSWindow?
+    weak var window: NSWindow? {
+        didSet {
+            guard window !== oldValue else { return }
+            for terminal in terminals.values { terminal.window = window }
+        }
+    }
 
     private(set) var session: PlaceSession?
     /// The sidebar row the window last selected by itself, so that change
@@ -211,6 +221,12 @@ final class BrowserModel: ObservableObject {
     /// request it's waiting on.
     private var passwordWaiter: (request: UUID, continuation: CheckedContinuation<String?, Never>)?
     private var observations: Set<AnyCancellable> = []
+    /// The window's shells, one a machine at most, kept while it shows
+    /// something else. Another shell on the same machine is another tab.
+    private var terminals: [UUID: TerminalModel] = [:]
+    /// What each shell says changed, passed on so the toolbar and the
+    /// sidebar keep up.
+    private var terminalObservations: [UUID: AnyCancellable] = [:]
 
     /// - Parameter isChooser: true for the small browser a sheet picks a
     ///   folder with, which isn't a window of its own.
@@ -240,8 +256,9 @@ final class BrowserModel: ObservableObject {
         app.demo?.machine(withID: id) ?? app.machines.machine(withID: id)
     }
 
-    /// The folder's name, for the window's title.
+    /// The folder's name, for the window's title, or the terminal's.
     var title: String {
+        if let shownTerminal { return shownTerminal.title }
         guard let location, let session else {
             return machine?.name ?? "Unibrow"
         }
@@ -251,6 +268,7 @@ final class BrowserModel: ObservableObject {
     }
 
     var subtitle: String {
+        if let shownTerminal { return shownTerminal.subtitle }
         guard let session else { return "" }
         return session.machineName == session.address ? session.address : "\(session.machineName) — \(session.address)"
     }
@@ -306,7 +324,15 @@ final class BrowserModel: ObservableObject {
 
         switch item {
         case .place(let machineID, let placeID):
+            // Back from a terminal to the place it was showing: the folder
+            // it was in, as it was.
+            if shownTerminal != nil, let location, location.machineID == machineID, location.placeID == placeID {
+                shownTerminal = nil
+                return
+            }
             go(to: Location(machineID: machineID, placeID: placeID, path: ""))
+        case .terminal(let machineID):
+            showTerminal(on: machineID)
         case .favorite(let id):
             guard let favorite = app.favorites.favorites.first(where: { $0.id == id }) else { return }
             let path = "/" + FavoriteFolder.normalized(favorite.path)
@@ -315,6 +341,16 @@ final class BrowserModel: ObservableObject {
     }
 
     func go(to target: Location, addToHistory: Bool = true) {
+        if shownTerminal != nil {
+            shownTerminal = nil
+            syncSidebar(to: target)
+        }
+        load(target, addToHistory: addToHistory)
+    }
+
+    /// Reads a folder, without leaving a terminal that's showing: a reload
+    /// after an upload, say, happens behind it.
+    private func load(_ target: Location, addToHistory: Bool) {
         loadTask?.cancel()
         resolveHostKey(trusted: false)
         loadTask = Task { await navigate(to: target, addToHistory: addToHistory, isRetry: false) }
@@ -346,7 +382,7 @@ final class BrowserModel: ObservableObject {
 
     func reload() {
         guard let location else { return }
-        go(to: location, addToHistory: false)
+        load(location, addToHistory: false)
     }
 
     /// Tries the place in the sidebar again, after a failure.
@@ -358,8 +394,9 @@ final class BrowserModel: ObservableObject {
         }
     }
 
-    /// Closes the connection, when the window closes.
+    /// Closes the connection and the shells, when the window closes.
     func shutDown() {
+        for machineID in Array(terminals.keys) { closeTerminal(on: machineID) }
         loadTask?.cancel()
         workTask?.cancel()
         reloadTask?.cancel()
@@ -496,6 +533,9 @@ final class BrowserModel: ObservableObject {
     }
 
     private func syncSidebar(to place: Location) {
+        // A folder that finished loading behind a terminal leaves the
+        // terminal's row selected.
+        guard shownTerminal == nil else { return }
         // A favorite stays selected only while the window is in its folder.
         if case .favorite(let id) = sidebarSelection,
            let favorite = app.favorites.favorites.first(where: { $0.id == id }),
@@ -516,7 +556,12 @@ final class BrowserModel: ObservableObject {
     }
 
     private func machinesChanged(_ machines: [Machine]) {
-        guard let location, app.demo == nil else { return }
+        guard app.demo == nil else { return }
+        // A shell on a machine that was deleted, or that no longer has SSH.
+        for machineID in Array(terminals.keys) where machines.first(where: { $0.id == machineID })?.appearsInTerminal != true {
+            closeTerminal(on: machineID)
+        }
+        guard let location else { return }
         // The machine was deleted, or the place turned off, while it was open.
         if machines.first(where: { $0.id == location.machineID })?.place(withID: location.placeID) == nil {
             loadTask?.cancel()
@@ -529,6 +574,51 @@ final class BrowserModel: ObservableObject {
             historyIndex = -1
             sidebarSelection = nil
             phase = .empty
+        }
+    }
+
+    // MARK: - Terminals
+
+    /// The window's shell on a machine, if it has one.
+    func terminal(on machineID: UUID) -> TerminalModel? {
+        terminals[machineID]
+    }
+
+    /// Shows the window's shell on the machine, opening one if there isn't
+    /// one yet. A request is for a new tab's first shell, which may start
+    /// with something; otherwise the shell already there is shown as it was.
+    func showTerminal(on machineID: UUID, request: TerminalRequest? = nil) {
+        let terminal: TerminalModel
+        if let existing = terminals[machineID], request == nil || existing.request == request {
+            terminal = existing
+        } else {
+            if terminals[machineID] != nil { closeTerminal(on: machineID) }
+            terminal = TerminalModel(request: request ?? TerminalRequest(machineID: machineID))
+            terminal.window = window
+            terminals[machineID] = terminal
+            terminalObservations[machineID] = terminal.objectWillChange
+                .sink { [weak self] _ in self?.objectWillChange.send() }
+        }
+        shownTerminal = terminal
+        let item = SidebarItem.terminal(machineID: machineID)
+        if sidebarSelection != item {
+            syncedSidebarItem = item
+            sidebarSelection = item
+        }
+    }
+
+    /// Ends the window's shell on a machine.
+    private func closeTerminal(on machineID: UUID) {
+        guard let terminal = terminals.removeValue(forKey: machineID) else { return }
+        terminalObservations[machineID] = nil
+        terminal.shutDown()
+        guard shownTerminal === terminal else { return }
+        shownTerminal = nil
+        // Back to the files, if there are any.
+        if let location {
+            syncSidebar(to: location)
+        } else {
+            sidebarSelection = nil
         }
     }
 

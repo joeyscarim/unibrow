@@ -7,12 +7,17 @@ struct MachineFormRequest: Identifiable {
     var machine: Machine?
 }
 
-/// One browser window: machines and favorites down the side, the open
-/// folder's files in the middle.
+/// One browser window, or a tab of one: machines and favorites down the
+/// side, and in the middle the open folder's files or a machine's terminal.
 struct BrowserWindow: View {
+    /// What a tab starts by showing. nil for a window opened by itself.
+    var tab: BrowserTab?
+
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var snippets: SSHSnippetsStore
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsView.tabKey) private var settingsTab = SettingsView.Tab.general
     @StateObject private var model = BrowserModel()
 
     var body: some View {
@@ -20,14 +25,25 @@ struct BrowserWindow: View {
             SidebarView(model: model, machineForm: $model.machineForm)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 340)
         } detail: {
-            BrowserDetail(model: model, machineForm: $model.machineForm)
+            if let terminal = model.shownTerminal {
+                TerminalPane(model: terminal)
+                    // One view a shell: another machine's is a new one.
+                    .id(ObjectIdentifier(terminal))
+            } else {
+                BrowserDetail(model: model, machineForm: $model.machineForm)
+                    .searchable(text: $model.filter, placement: .toolbar, prompt: "Filter")
+            }
         }
         .navigationTitle(model.title)
         .navigationSubtitle(model.subtitle)
         .toolbar { toolbar }
-        .searchable(text: $model.filter, placement: .toolbar, prompt: "Filter")
         .focusedSceneObject(model)
-        .background(WindowReader { model.window = $0 })
+        .focusedSceneObject(model.shownTerminal)
+        .background(WindowReader { window in
+            model.window = window
+            if let window { BrowserTabs.arrived(window, as: tab) }
+        })
+        .onAppear(perform: openTab)
         .onChange(of: model.sidebarSelection) { _, item in
             if let item { model.open(item) }
         }
@@ -37,11 +53,12 @@ struct BrowserWindow: View {
         }
         .onReceive(app.windowRequests) { request in
             // Every browser window hears it. One answers, or each would open a window.
-            guard app.browsers.allObjects.first(where: { $0.window?.isVisible == true }) === model else { return }
-            switch request {
+            guard !request.isTaken, model.window?.isVisible == true else { return }
+            request.isTaken = true
+            switch request.window {
             case .transfers: openWindow(id: UnibrowMacApp.transfersWindow)
             case .settings: openSettings()
-            case .terminal(let terminal): openWindow(id: TerminalWindows.terminal, value: terminal)
+            case .terminal(let terminal): TerminalWindows.open(terminal, with: openWindow)
             case .quickAction(let quickAction): openWindow(id: TerminalWindows.quickAction, value: quickAction)
             }
         }
@@ -52,10 +69,74 @@ struct BrowserWindow: View {
         .sheet(item: $model.copyRequest) { request in
             CopyToSheet(request: request, source: model)
         }
+        .sheet(item: $model.newSnippet) { draft in
+            SnippetEditor(draft: draft)
+        }
         .quickLookPreview($model.previewURL)
     }
 
+    /// Shows what the tab was opened for, once.
+    private func openTab() {
+        guard let opening = tab?.opening, model.sidebarSelection == nil, model.shownTerminal == nil else { return }
+        switch opening {
+        case .item(let item):
+            model.sidebarSelection = item
+        case .location(let location):
+            model.go(to: location)
+        case .terminal(let request):
+            model.showTerminal(on: request.machineID, request: request)
+        }
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if let terminal = model.shownTerminal {
+            terminalToolbar(terminal)
+        } else {
+            filesToolbar
+        }
+        ToolbarItem {
+            TransfersButton()
+        }
+    }
+
+    @ToolbarContentBuilder private func terminalToolbar(_ terminal: TerminalModel) -> some ToolbarContent {
+        ToolbarItem {
+            Menu {
+                SnippetMenuItems(store: snippets, machineID: terminal.request.machineID) { terminal.type($0) }
+                    .disabled(!terminal.canType)
+                Divider()
+                Button("New Snippet…") { model.newSnippet = SnippetDraft() }
+                Button("Edit Snippets…") {
+                    settingsTab = .snippets
+                    openSettings()
+                }
+            } label: {
+                Label("Snippets", systemImage: "curlybraces")
+            }
+            .help("Type a saved command")
+        }
+        ToolbarItem {
+            if terminal.phase == .connected {
+                Button { terminal.disconnect() } label: { Label("Disconnect", systemImage: "bolt.horizontal.circle") }
+                    .help("Close the connection")
+            } else {
+                Button { terminal.connect() } label: { Label("Reconnect", systemImage: "arrow.clockwise") }
+                    .disabled(!terminal.canReconnect)
+                    .help("Connect again")
+            }
+        }
+        ToolbarItem {
+            Button {
+                TerminalWindows.open(TerminalRequest(machineID: terminal.request.machineID), with: openWindow)
+            } label: {
+                Label("New Terminal", systemImage: "plus.rectangle.on.rectangle")
+            }
+            .disabled(terminal.machine == nil)
+            .help(terminal.machine.map { "Open another terminal on \($0.name), in a new tab" } ?? "Open another terminal")
+        }
+    }
+
+    @ToolbarContentBuilder private var filesToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             Button { model.goBack() } label: { Label("Back", systemImage: "chevron.left") }
                 .disabled(!model.canGoBack)
@@ -101,17 +182,14 @@ struct BrowserWindow: View {
             .disabled(model.machine?.appearsInTerminal != true)
             .help(terminalHelp)
         }
-        ToolbarItem {
-            TransfersButton()
-        }
     }
 
     private var terminalHelp: String {
-        guard let machine = model.machine else { return "Open a terminal on this machine" }
+        guard let machine = model.machine else { return "Open a terminal on this machine, in a new tab" }
         guard machine.appearsInTerminal else { return "\(machine.name) isn't set up to open terminals" }
         return model.terminalFolder == nil
-            ? "Open a terminal on \(machine.name)"
-            : "Open a terminal on \(machine.name), in this folder"
+            ? "Open a terminal on \(machine.name), in a new tab"
+            : "Open a terminal in this folder, in a new tab"
     }
 }
 

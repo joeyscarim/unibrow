@@ -3,14 +3,14 @@ import Combine
 import SwiftTerm
 import SwiftUI
 
-/// Asks for a terminal window on a machine. Each has a number of its own, so
-/// a machine can have several windows.
+/// Asks for a terminal on a machine. Each has a number of its own, so a
+/// machine can have several, each in a tab.
 struct TerminalRequest: Codable, Hashable {
     var machineID: UUID
     var token = UUID()
 }
 
-/// What a terminal window can start with instead of an empty shell.
+/// What a terminal can start with instead of an empty shell.
 enum TerminalStart {
     /// A quick action's shell, to carry on in.
     case handoff(QuickActionHandoff)
@@ -23,7 +23,7 @@ enum TerminalStart {
     }
 }
 
-/// Asks for a machine's SSH password, in a terminal or quick action window.
+/// Asks for a machine's SSH password, for a terminal or a quick action.
 struct PasswordPrompt: Identifiable {
     let id = UUID()
     let machine: Machine
@@ -33,8 +33,9 @@ struct PasswordPrompt: Identifiable {
     static let refused = "That username and password weren't accepted."
 }
 
-/// One terminal window: the machine it's for, the shell open on it, and what
-/// it takes to get there (a password, a yes to the server's key).
+/// One terminal, which a browser window shows in place of files: the machine
+/// it's for, the shell open on it, and what it takes to get there (a
+/// password, a yes to the server's key).
 @MainActor
 final class TerminalModel: ObservableObject {
     enum Phase: Equatable {
@@ -53,19 +54,21 @@ final class TerminalModel: ObservableObject {
     @Published private(set) var phase = Phase.connecting
     @Published private(set) var machine: Machine?
     /// The shell. A new one replaces it if the machine's address or login
-    /// has changed by the time the window connects again.
+    /// has changed by the time it connects again.
     @Published private(set) var session: SSHSession?
     @Published private(set) var hostKeyChallenge: SSHHostKeyChallenge?
     @Published var passwordPrompt: PasswordPrompt?
-    /// What a program on the machine has named the window, if one has.
+    /// What a program on the machine has named the terminal, if one has.
     @Published private(set) var remoteTitle = ""
-    /// Whether a shell has been open in this window, so there may be
+    /// Whether a shell has been open in this terminal, so there may be
     /// something on the screen worth keeping in view.
     @Published private(set) var hasConnected = false
 
+    /// The window (or tab) it's in.
     weak var window: NSWindow?
-    /// The terminal view, for the menu commands that act on it.
-    weak var view: TerminalView?
+    /// The terminal view, for the menu commands that act on it. Kept while
+    /// the window shows something else, so it comes back as it was.
+    var view: TerminalView?
 
     private let app = AppModel.shared
     private var observations: Set<AnyCancellable> = []
@@ -81,7 +84,7 @@ final class TerminalModel: ObservableObject {
         machine?.name ?? "Terminal"
     }
 
-    /// What the machine calls the window, or else who's signed in where.
+    /// What the machine calls the terminal, or else who's signed in where.
     var subtitle: String {
         if phase == .connected, !remoteTitle.isEmpty { return remoteTitle }
         guard let machine else { return "" }
@@ -90,7 +93,7 @@ final class TerminalModel: ObservableObject {
 
     // MARK: - Connecting
 
-    /// Called when the window appears: opens the shell.
+    /// Called when it's first shown: opens the shell.
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
@@ -146,7 +149,7 @@ final class TerminalModel: ObservableObject {
         session?.disconnect()
     }
 
-    /// Called when the window closes: hangs up.
+    /// Called when its window closes, or its machine goes: hangs up.
     func shutDown() {
         observations.removeAll()
         session?.resolveHostKey(trusted: false)
@@ -214,7 +217,7 @@ final class TerminalModel: ObservableObject {
         session?.resolveHostKey(trusted: trusted)
     }
 
-    // MARK: - What the window does
+    // MARK: - What it does
 
     var canType: Bool {
         phase == .connected

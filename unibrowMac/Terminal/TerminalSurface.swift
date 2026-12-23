@@ -24,6 +24,9 @@ struct TerminalSurface: NSViewRepresentable {
     /// Shows output only: it can be selected and copied, but nothing typed,
     /// pasted or clicked reaches the machine.
     var isReadOnly = false
+    /// A view made before, for a terminal shown again: it keeps what was on
+    /// its screen, and the shell's output while it was away comes after.
+    var reusing: TerminalView?
     /// Handed the view once it's made, for the menu commands that act on it.
     var onMake: ((TerminalView) -> Void)?
     /// Called when a program names the window.
@@ -34,7 +37,7 @@ struct TerminalSurface: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> TerminalView {
-        let view: TerminalView = isReadOnly ? OutputTerminalView(frame: .zero) : ShellTerminalView(frame: .zero)
+        let view: TerminalView = reusing ?? (isReadOnly ? OutputTerminalView(frame: .zero) : ShellTerminalView(frame: .zero))
         view.terminalDelegate = context.coordinator
         view.lockDown()
         view.apply(theme)

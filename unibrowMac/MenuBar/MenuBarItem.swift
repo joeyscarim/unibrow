@@ -3,7 +3,8 @@ import SwiftUI
 import Foundation
 
 /// A command in Unibrow's menu in the menu bar: a script of yours run on this
-/// Mac, or a command run on one of the machines over SSH.
+/// Mac, a command run on one of the machines over SSH, or one of your quick
+/// actions run on a machine chosen for it.
 ///
 /// An action runs one thing. A switch has a way to turn something on and a
 /// way to turn it off, and shows a checkmark while it's on.
@@ -32,6 +33,11 @@ struct MenuBarItem: Identifiable, Codable, Equatable, Hashable {
     /// What says whether a switch is on: it's on when this succeeds (ends
     /// with exit code 0). Empty to go by what Unibrow last did instead.
     var check: String
+    /// A quick action (an `SSHSnippet`) this item runs on the machine in
+    /// `place`, instead of a command of its own. Its name and command are the
+    /// snippet's as they are when it's shown or chosen, so changing the
+    /// snippet changes the item.
+    var quickActionID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -40,7 +46,8 @@ struct MenuBarItem: Identifiable, Codable, Equatable, Hashable {
         kind: Kind = .action,
         run: String,
         turnOff: String = "",
-        check: String = ""
+        check: String = "",
+        quickActionID: UUID? = nil
     ) {
         self.id = id
         self.name = name
@@ -49,15 +56,31 @@ struct MenuBarItem: Identifiable, Codable, Equatable, Hashable {
         self.run = run
         self.turnOff = turnOff
         self.check = check
+        self.quickActionID = quickActionID
+    }
+
+    /// One of your quick actions, on a machine chosen for it.
+    static func quickAction(_ snippet: SSHSnippet, on machineID: UUID, id: UUID = UUID()) -> MenuBarItem {
+        MenuBarItem(id: id, name: "", place: .machine(machineID), run: "", quickActionID: snippet.id)
     }
 
     var isToggle: Bool { kind == .toggle }
+
+    var isQuickAction: Bool { quickActionID != nil }
+
+    /// The quick action it runs, as it is now. nil when it isn't one, or the
+    /// snippet has been deleted or is no longer a quick action.
+    @MainActor var quickAction: SSHSnippet? {
+        guard let quickActionID else { return nil }
+        return AppModel.shared.snippets.snippets.first { $0.id == quickActionID && $0.isQuickAction }
+    }
 
     var hasCheck: Bool {
         isToggle && !check.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    var title: String {
+    @MainActor var title: String {
+        if isQuickAction { return quickAction?.menuTitle ?? "Missing Quick Action" }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty { return trimmed }
         switch place {

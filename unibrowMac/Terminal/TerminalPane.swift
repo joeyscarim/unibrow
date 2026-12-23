@@ -1,20 +1,26 @@
 import SwiftTerm
 import SwiftUI
 
-/// Opening the app's terminal and quick action windows.
+/// Opening terminals, which are tabs of a browser window, and quick action
+/// windows.
 @MainActor
 enum TerminalWindows {
-    static let terminal = "terminal"
     static let quickAction = "quick-action"
 
-    /// Opens a terminal window on the machine: a new one each time.
+    /// Opens a new shell on the machine, in a tab of its own.
     static func open(_ machine: Machine, with openWindow: OpenWindowAction) {
-        openWindow(id: terminal, value: TerminalRequest(machineID: machine.id))
+        open(TerminalRequest(machineID: machine.id), with: openWindow)
     }
 
-    /// Opens a terminal on the machine and goes to `folder` in it.
+    /// Opens a new shell on the machine that goes to `folder`, in a tab of its own.
     static func open(_ machine: Machine, in folder: String, with openWindow: OpenWindowAction) {
-        openWindow(id: terminal, value: request(for: machine, in: folder))
+        open(request(for: machine, in: folder), with: openWindow)
+    }
+
+    /// Opens a tab that shows this terminal: next to the browser window in
+    /// front, or as a window of its own when there's none.
+    static func open(_ request: TerminalRequest, with openWindow: OpenWindowAction) {
+        BrowserTabs.open(.terminal(request), with: openWindow)
     }
 
     /// Runs a quick action on a machine, in a window that shows what it
@@ -23,7 +29,7 @@ enum TerminalWindows {
     static func run(_ snippet: SSHSnippet, on machine: Machine, with openWindow: OpenWindowAction) {
         switch window(toRun: snippet, on: machine) {
         case .output(let request): openWindow(id: quickAction, value: request)
-        case .terminal(let request): openWindow(id: terminal, value: request)
+        case .terminal(let request): open(request, with: openWindow)
         }
     }
 
@@ -58,20 +64,17 @@ enum TerminalWindows {
     }
 }
 
-/// A terminal window: a shell on one machine.
-struct TerminalWindow: View {
-    @EnvironmentObject private var app: AppModel
-    @EnvironmentObject private var snippets: SSHSnippetsStore
-    @Environment(\.openSettings) private var openSettings
-    @StateObject private var model: TerminalModel
+/// A shell on one machine, where a browser window shows its files. The
+/// window keeps it while it shows something else; it ends when the window
+/// (or tab) closes.
+struct TerminalPane: View {
+    @ObservedObject var model: TerminalModel
     @AppStorage(AppTheme.terminalStorageKey) private var chosenTheme = AppTheme.default.rawValue
     @AppStorage(MacTerminalOptions.optionIsMetaKey) private var optionIsMeta = false
-    @AppStorage(SettingsView.tabKey) private var settingsTab = SettingsView.Tab.general
-    @State private var newSnippet: SnippetDraft?
     private var preferences = StoredTerminalPreferences()
 
-    init(request: TerminalRequest) {
-        _model = StateObject(wrappedValue: TerminalModel(request: request))
+    init(model: TerminalModel) {
+        self.model = model
     }
 
     private var theme: AppTheme {
@@ -86,24 +89,12 @@ struct TerminalWindow: View {
             }
         }
         .frame(minWidth: 420, minHeight: 240)
-        .navigationTitle(model.title)
-        .navigationSubtitle(model.subtitle)
-        .toolbar { toolbar }
-        .focusedSceneObject(model)
-        .background(WindowReader { model.window = $0 })
         .onAppear { model.start() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-            // Not `onDisappear`, which also runs when the window is only out of sight.
-            if let closing = notification.object as? NSWindow, closing === model.window { model.shutDown() }
-        }
         .hostKeyTrustAlert(challenge: model.hostKeyChallenge) { model.resolveHostKey(trusted: $0) }
         .sheet(item: $model.passwordPrompt) { prompt in
             PasswordSheet(machine: prompt.machine, kind: .ssh, message: prompt.message) { password, remember in
                 model.submitPassword(password, remember: remember, for: prompt)
             }
-        }
-        .sheet(item: $newSnippet) { draft in
-            SnippetEditor(draft: draft)
         }
     }
 
@@ -116,6 +107,9 @@ struct TerminalWindow: View {
                     theme: theme,
                     preferences: preferences.value,
                     optionIsMeta: optionIsMeta,
+                    // The same view each time the pane comes back, so what
+                    // was on the screen and above it is still there.
+                    reusing: model.view,
                     onMake: { model.view = $0 },
                     onTitle: { model.setRemoteTitle($0) }
                 )
@@ -173,34 +167,6 @@ struct TerminalWindow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.terminalBackground)
             .environment(\.colorScheme, theme.terminalColorScheme)
-        }
-    }
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem {
-            Menu {
-                SnippetMenuItems(store: snippets, machineID: model.request.machineID) { model.type($0) }
-                    .disabled(!model.canType)
-                Divider()
-                Button("New Snippet…") { newSnippet = SnippetDraft() }
-                Button("Edit Snippets…") {
-                    settingsTab = .snippets
-                    openSettings()
-                }
-            } label: {
-                Label("Snippets", systemImage: "curlybraces")
-            }
-            .help("Type a saved command")
-        }
-        ToolbarItem {
-            if model.phase == .connected {
-                Button { model.disconnect() } label: { Label("Disconnect", systemImage: "bolt.horizontal.circle") }
-                    .help("Close the connection")
-            } else {
-                Button { model.connect() } label: { Label("Reconnect", systemImage: "arrow.clockwise") }
-                    .disabled(!model.canReconnect)
-                    .help("Connect again")
-            }
         }
     }
 }

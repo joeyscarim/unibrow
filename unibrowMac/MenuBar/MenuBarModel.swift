@@ -116,7 +116,15 @@ final class MenuBarModel: ObservableObject {
     func perform(_ item: MenuBarItem) async {
         guard !running.contains(item.id) else { return }
         let turningOn = !(item.isToggle && isOn[item.id] == true)
-        let command = turningOn ? item.run : item.turnOff
+        var command = turningOn ? item.run : item.turnOff
+        if item.isQuickAction {
+            guard let snippet = item.quickAction else {
+                lastRun = LastRun(title: item.title, succeeded: false, date: .now)
+                showFailure(item.title, "That quick action has been deleted, or isn't a quick action any more. Remove it in Settings → Menu Bar.", "")
+                return
+            }
+            command = snippet.command
+        }
         running.insert(item.id)
         let outcome = await execute(command, at: item.place, title: item.title, quietly: false, itemID: item.id)
         running.remove(item.id)
@@ -293,7 +301,7 @@ final class MenuBarModel: ObservableObject {
     }
 
     private static func sameCommands(_ one: MenuBarItem, _ other: MenuBarItem) -> Bool {
-        one.place == other.place && one.kind == other.kind
+        one.place == other.place && one.kind == other.kind && one.quickActionID == other.quickActionID
             && one.run == other.run && one.turnOff == other.turnOff && one.check == other.check
     }
 

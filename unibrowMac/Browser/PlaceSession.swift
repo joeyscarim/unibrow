@@ -2,9 +2,11 @@ import Citadel
 import Foundation
 
 /// One row in a window's sidebar.
-enum SidebarItem: Hashable {
+enum SidebarItem: Codable, Hashable {
     case place(machineID: UUID, placeID: String)
     case favorite(UUID)
+    /// The window's shell on a machine.
+    case terminal(machineID: UUID)
 }
 
 /// A place open in a window: the connection the window browses with, and how

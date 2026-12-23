@@ -396,7 +396,7 @@ final class WindowCheck {
         await settle()
         picture("selection")
         model.download(chosen, to: downloads)
-        app.windowRequests.send(.transfers)
+        app.requestWindow(.transfers)
         let done = await wait(30, until: { self.isIdle })
         check("downloads finish", done && chosen.count == 3 && app.queue.jobs.allSatisfy { $0.state == .finished }, states)
         check(
@@ -1343,8 +1343,8 @@ final class WindowCheck {
         check("the Terminal menu is in the menu bar", wanted.allSatisfy(terminalMenu.contains), terminalMenu.joined(separator: ", "))
         let fileMenu = menus.first { $0.title == "File" }?.submenu?.items.map(\.title) ?? []
         check(
-            "terminals and quick actions have no New Window of their own in the File menu",
-            fileMenu.filter { $0.hasPrefix("New") } == ["New Window", "New Folder…"], fileMenu.joined(separator: ", ")
+            "tabs and quick actions have no New Window of their own in the File menu, and New Tab is there",
+            fileMenu.filter { $0.hasPrefix("New") } == ["New Window", "New Tab", "New Folder…"], fileMenu.joined(separator: ", ")
         )
 
         await snippetWindows(nas)
@@ -1358,13 +1358,15 @@ final class WindowCheck {
             if expectsServer { check("the SSH server started for the check was handed over", false) }
             await nothingToConnectTo(nas)
         }
-        let left = app.terminals.allObjects.map { "terminal “\($0.title)” (\($0.phase), \($0.window == nil ? "no window" : "in a window"))" }
+        await terminalInSidebar(browser, demo)
+        // The browser window keeps its own, disconnected, until it closes.
+        let left = app.terminals.allObjects.filter { $0.window !== browser.window || $0.phase == .connected }.map { "terminal “\($0.title)” (\($0.phase), \($0.window == nil ? "no window" : "in a window"))" }
             + app.quickActions.allObjects.map { "quick action “\($0.title)” (\($0.window == nil ? "no window" : "in a window"))" }
         check(
-            "no terminal or quick action window is left open", left.isEmpty,
+            "no terminal tab or quick action window is left open", left.isEmpty,
             left.joined(separator: "; ") + " — windows up: " + NSApp.windows.filter(\.isVisible).map(\.title).joined(separator: ", ")
         )
-        for window in app.terminals.allObjects.map(\.window) + app.quickActions.allObjects.map(\.window) { window?.close() }
+        for window in app.terminals.allObjects.map(\.window) + app.quickActions.allObjects.map(\.window) where window !== browser.window { window?.close() }
     }
 
     /// Settings → Terminal and → Snippets, the two editors, and a backup's
@@ -1415,7 +1417,7 @@ final class WindowCheck {
         cleanups.append { defaults.set(tabBefore, forKey: SettingsView.tabKey) }
         for tab in [SettingsView.Tab.terminal, .snippets] {
             defaults.set(tab.rawValue, forKey: SettingsView.tabKey)
-            app.windowRequests.send(.settings)
+            app.requestWindow(.settings)
             await settle(1_000)
             picture("settings-\(tab.rawValue)")
         }
@@ -1572,13 +1574,19 @@ final class WindowCheck {
         _ = await wait(until: { browser.phase == .loaded && browser.location?.placeID == sftp && !browser.isListing })
         await go("/home/sam/docker", browser)
         check("over SFTP it's the folder that's open", browser.terminalFolder == "/home/sam/docker", browser.terminalFolder ?? "nil")
+        // A new terminal is a tab of the browser window in front.
+        browser.window?.orderFront(nil)
         if let here = await openTerminal(TerminalWindows.request(for: nas, in: "/home/sam/docker")) {
             let went = await wait(20, until: { here.view?.text.contains("cd '/home/sam/docker'") == true })
             check(
                 "a terminal opened from a folder types the way there once the shell is ready",
                 went && here.phase == .connected && here.hostKeyChallenge == nil, here.view.map(screen) ?? "no view"
             )
-            check("a machine can have more than one terminal window", app.terminals.allObjects.filter { $0.window != nil }.count == 2)
+            check("a machine can have more than one terminal", app.terminals.allObjects.filter { $0.window != nil }.count == 2)
+            check(
+                "…and one opened from a browser window is a tab of it",
+                here.window.map { browser.window?.tabbedWindows?.contains($0) == true } == true, "\(browser.window?.tabbedWindows?.count ?? 0) tabs"
+            )
             await close(here.window)
         } else {
             check("a second terminal window opened", false)
@@ -1608,7 +1616,7 @@ final class WindowCheck {
 
             // Open in Terminal carries on in the same shell.
             if let request = action.terminalRequest() {
-                app.windowRequests.send(.terminal(request))
+                app.requestWindow(.terminal(request))
                 action.window?.close()
                 let carried = await terminalModel(for: request)
                 _ = await wait(until: { carried?.view?.text.contains("quick action") == true })
@@ -1725,7 +1733,7 @@ final class WindowCheck {
         let tabBefore = defaults.object(forKey: SettingsView.tabKey)
         cleanups.append { defaults.set(tabBefore, forKey: SettingsView.tabKey) }
         defaults.set(SettingsView.Tab.menuBar.rawValue, forKey: SettingsView.tabKey)
-        app.windowRequests.send(.settings)
+        app.requestWindow(.settings)
         await settle(1_000)
         picture("settings-menuBar")
         defaults.set(tabBefore, forKey: SettingsView.tabKey)
@@ -1785,6 +1793,39 @@ final class WindowCheck {
                 asking.failures.last?.problem?.contains("demo machines") == true && model.lastRun?.succeeded == false,
                 asking.failures.last?.problem ?? "no failure shown"
             )
+        }
+
+        // A quick action, on a machine chosen for it.
+        let snippets = app.snippets
+        if var disk = snippets.quickActions.first(where: { $0.name == "Disk space" }) {
+            let web = demo.machines[1]
+            let item = MenuBarItem.quickAction(disk, on: web.id)
+            store.add(item)
+            check(
+                "a quick action in the menu bar goes by its snippet's name, on the machine chosen",
+                item.title == "Disk space" && item.quickAction?.command == "df -h" && item.place == .machine(web.id), item.title
+            )
+            let nameBefore = disk.name
+            disk.name = "Disk space, renamed"
+            snippets.update(disk)
+            check("…and changing the snippet changes it", store.item(withID: item.id)?.title == "Disk space, renamed")
+            disk.name = nameBefore
+            snippets.update(disk)
+            if canSavePictures {
+                await pictureAlone(MenuBarQuickActionEditor(draft: MenuBarItemDraft(editing: item)), named: "menu-bar-quick-action", width: 460, height: 300)
+            }
+            snippets.setQuickAction(disk, false)
+            check("one whose snippet is no longer a quick action is left out", store.item(withID: item.id)?.quickAction == nil)
+            asking.failures = []
+            await model.perform(item)
+            check(
+                "…and choosing it anyway says so",
+                asking.failures.last?.problem?.contains("isn't a quick action any more") == true, asking.failures.last?.problem ?? "no failure shown"
+            )
+            snippets.setQuickAction(disk, true)
+            store.delete(item)
+        } else {
+            check("the demo has a quick action called Disk space", false)
         }
 
         // Scripts of yours.
@@ -1853,6 +1894,23 @@ final class WindowCheck {
         store.add(sudo)
         defer { store.delete(sudo) }
 
+        // A quick action runs its snippet's command on the machine chosen.
+        let quick = SSHSnippet(name: "Check: menu bar quick action", command: "printf 'menu%sbar\\n' -; exit 5", isQuickAction: true)
+        app.snippets.add(quick)
+        let quickItem = MenuBarItem.quickAction(quick, on: nas.id)
+        store.add(quickItem)
+        asking.failures = []
+        await model.perform(quickItem)
+        check(
+            "a quick action in the menu bar runs quietly on its machine, and shows what it printed when it fails",
+            model.lastRun?.title == quick.name && model.lastRun?.succeeded == false
+                && asking.failures.last?.output.contains("menu-bar") == true && asking.failures.last?.problem?.contains("exit code 5") == true,
+            asking.failures.last.map { "\($0.problem ?? "") / \($0.output)" } ?? "no failure shown"
+        )
+        store.delete(quickItem)
+        app.snippets.delete(quick)
+        asking.failures = []
+
         asking.answers = ["wrong", "hunter2"]
         await model.perform(sudo)
         check(
@@ -1910,11 +1968,84 @@ final class WindowCheck {
         )
     }
 
+    /// A machine's terminal as a row of the sidebar: shown where its files
+    /// were, kept while the window shows them again, and another shell on
+    /// the same machine in a tab. With a server it's a real shell (its key
+    /// trusted by `shells`); without one, the terminal says there's nothing
+    /// to connect to.
+    private func terminalInSidebar(_ browser: BrowserModel, _ demo: DemoContent) async {
+        let nas = demo.machines[0]
+        let hasServer = DemoMode.terminalServer != nil
+        let sftp = nas.placeID(of: .sftp(startFolder: nil))
+        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
+        _ = await wait(until: { browser.phase == .loaded && browser.location?.placeID == sftp && !browser.isListing })
+        await go("/home/sam/docker", browser)
+        let folder = browser.location?.path
+
+        browser.sidebarSelection = .terminal(machineID: nas.id)
+        let shown = await wait(until: { browser.shownTerminal?.request.machineID == nas.id && browser.shownTerminal?.window === browser.window })
+        check(
+            "a machine's Terminal row in the sidebar shows a terminal in the same window",
+            shown && browser.window?.title == "Attic NAS", browser.window?.title ?? "no window"
+        )
+        guard let terminal = browser.shownTerminal else { return }
+        if hasServer {
+            let connected = await wait(15, until: { terminal.phase == .connected && terminal.view != nil })
+            if connected, let view = terminal.view {
+                await settle(1_200)
+                await typeLine("printf 'kep%st\\n' -", into: view)
+                check("…which is a shell on the machine", await shows("kep-t", view), screen(view))
+            } else {
+                check("…which is a shell on the machine", false, "\(terminal.phase)")
+            }
+        } else {
+            _ = await wait(until: { if case .unavailable = terminal.phase { true } else { false } })
+            check("…which says when there's nothing to connect to", { if case .unavailable = terminal.phase { true } else { false } }(), "\(terminal.phase)")
+        }
+        await settle(600)
+        picture("sidebar-terminal")
+        let view = terminal.view
+
+        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
+        let back = await wait(until: { browser.shownTerminal == nil })
+        check(
+            "choosing the place again goes back to the folder it was in",
+            back && browser.location?.path == folder && browser.phase == .loaded,
+            "\(back ? "back" : "still on the terminal"), \(browser.location?.path ?? "nowhere"), \(browser.phase), selected \(String(describing: browser.sidebarSelection))"
+        )
+        check("…and the shell stays open meanwhile", !hasServer || terminal.phase == .connected, "\(terminal.phase)")
+        browser.sidebarSelection = .terminal(machineID: nas.id)
+        let again = await wait(until: { browser.shownTerminal === terminal })
+        let kept = !hasServer || (terminal.view === view && terminal.view?.text.contains("kep-t") == true)
+        check("choosing Terminal again shows the same shell, with what was on its screen", again && kept)
+
+        // Another shell on the same machine is another tab.
+        browser.window?.orderFront(nil)
+        if let tab = await openTerminal(TerminalRequest(machineID: nas.id)) {
+            let joined = tab.window.map { browser.window?.tabbedWindows?.contains($0) == true } == true
+            check(
+                "another terminal on the same machine opens in a tab of the window, with a shell of its own",
+                tab !== terminal && tab.window !== browser.window && joined, "\(browser.window?.tabbedWindows?.count ?? 0) tabs"
+            )
+            if hasServer { _ = await wait(15, until: { tab.phase == .connected }) }
+            await settle(800)
+            picture("terminal-tab")
+            await close(tab.window)
+            check("closing a tab leaves the window it was next to as it was", browser.shownTerminal === terminal && (!hasServer || terminal.phase == .connected))
+        } else {
+            check("another terminal on the same machine opened", false)
+        }
+
+        terminal.disconnect()
+        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
+        _ = await wait(until: { browser.shownTerminal == nil })
+    }
+
     // MARK: Terminal helpers
 
     /// Asks for a terminal window and waits for it.
     private func openTerminal(_ request: TerminalRequest) async -> TerminalModel? {
-        app.windowRequests.send(.terminal(request))
+        app.requestWindow(.terminal(request))
         return await terminalModel(for: request)
     }
 
@@ -1928,7 +2059,7 @@ final class WindowCheck {
     }
 
     private func openQuickAction(_ request: QuickActionRequest) async -> QuickActionModel? {
-        app.windowRequests.send(.quickAction(request))
+        app.requestWindow(.quickAction(request))
         var found: QuickActionModel?
         _ = await wait(until: {
             found = self.app.quickActions.allObjects.first { $0.request == request && $0.window != nil }
@@ -1979,7 +2110,7 @@ final class WindowCheck {
     }
 
     private func otherWindows() async {
-        app.windowRequests.send(.settings)
+        app.requestWindow(.settings)
         await settle(1_000)
         picture("settings")
 

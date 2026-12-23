@@ -31,13 +31,13 @@ final class AppModel: ObservableObject {
 
     /// The open browser windows.
     let browsers = NSHashTable<BrowserModel>.weakObjects()
-    /// The open terminal windows.
+    /// The open terminals, in browser windows and their tabs.
     let terminals = NSHashTable<TerminalModel>.weakObjects()
     /// The open quick action windows.
     let quickActions = NSHashTable<QuickActionModel>.weakObjects()
     /// Asks a browser window to open one of the app's other windows, which
-    /// only a view can do. With several open, one of them answers.
-    let windowRequests = PassthroughSubject<OtherWindow, Never>()
+    /// only a view can do. With several open, the first to hear it answers.
+    let windowRequests = PassthroughSubject<WindowRequest, Never>()
 
     enum OtherWindow {
         case transfers, settings
@@ -45,7 +45,23 @@ final class AppModel: ObservableObject {
         case quickAction(QuickActionRequest)
     }
 
-    /// What terminal windows on their way to opening start with, by the
+    /// One ask for a window. Taken by the browser window that answers, so no
+    /// other does: which windows are open can change while it's being heard,
+    /// since a tab it opens is a browser window too.
+    final class WindowRequest {
+        let window: OtherWindow
+        var isTaken = false
+
+        init(_ window: OtherWindow) {
+            self.window = window
+        }
+    }
+
+    func requestWindow(_ window: OtherWindow) {
+        windowRequests.send(WindowRequest(window))
+    }
+
+    /// What terminals on their way to opening start with, by the
     /// number on their request.
     private var terminalStarts: [UUID: TerminalStart] = [:]
 

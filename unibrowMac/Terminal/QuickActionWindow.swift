@@ -109,12 +109,12 @@ final class QuickActionModel: ObservableObject {
         runAgain()
     }
 
-    /// Opens the machine's terminal and closes this window. The terminal
+    /// Opens a terminal on the machine, in a tab, and closes this window. The terminal
     /// carries on in the command's own shell when it can (the command and
     /// what it printed, then the prompt), and otherwise opens a new one.
     func openTerminal(with openWindow: OpenWindowAction) {
         guard let terminal = terminalRequest() else { return }
-        openWindow(id: TerminalWindows.terminal, value: terminal)
+        TerminalWindows.open(terminal, with: openWindow)
         window?.close()
     }
 

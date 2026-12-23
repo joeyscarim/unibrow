@@ -6,8 +6,11 @@ struct MenuBarSettings: View {
     @EnvironmentObject private var presence: AppPresence
     @EnvironmentObject private var items: MenuBarItemsStore
     @EnvironmentObject private var app: AppModel
+    /// Watched so a quick action's name, or its leaving, shows at once.
+    @EnvironmentObject private var snippets: SSHSnippetsStore
 
     @State private var draft: MenuBarItemDraft?
+    @State private var quickActionDraft: MenuBarItemDraft?
     @State private var itemToDelete: MenuBarItem?
     @State private var loginProblem: String?
 
@@ -48,11 +51,14 @@ struct MenuBarSettings: View {
                 ForEach(items.items) { item in
                     row(item)
                 }
-                Button("Add a Command…") { draft = MenuBarItemDraft() }
+                HStack {
+                    Button("Add a Command…") { draft = MenuBarItemDraft() }
+                    Button("Add a Quick Action…") { quickActionDraft = MenuBarItemDraft() }
+                }
             } header: {
                 Text("Commands")
             } footer: {
-                Text("A command runs on one of your machines, in its login shell, or a script of yours runs on this Mac. If sudo on a machine asks for a password, Unibrow asks you for it. A script runs without a terminal, so sudo in one needs a rule in /etc/sudoers.d that lets it run without a password.")
+                Text("A command runs on one of your machines, in its login shell, or a script of yours runs on this Mac. A quick action is one of your snippets, run on the machine you choose for it here; editing the snippet changes it here too. If sudo on a machine asks for a password, Unibrow asks you for it. A script runs without a terminal, so sudo in one needs a rule in /etc/sudoers.d that lets it run without a password.")
             }
 
             Section {
@@ -78,6 +84,9 @@ struct MenuBarSettings: View {
         .sheet(item: $draft) { draft in
             MenuBarItemEditor(draft: draft)
         }
+        .sheet(item: $quickActionDraft) { draft in
+            MenuBarQuickActionEditor(draft: draft)
+        }
         .confirmationDialog(
             "Remove “\(itemToDelete?.title ?? "")” from the menu bar?",
             isPresented: Binding(get: { itemToDelete != nil }, set: { if !$0 { itemToDelete = nil } }),
@@ -85,7 +94,9 @@ struct MenuBarSettings: View {
         ) { item in
             Button("Remove", role: .destructive) { items.delete(item) }
         } message: { item in
-            if case .script = item.place {
+            if item.isQuickAction {
+                Text("The quick action stays in your snippets.")
+            } else if case .script = item.place {
                 Text("The script itself stays in the scripts folder.")
             } else {
                 Text("Nothing on the machine is changed.")
@@ -95,7 +106,7 @@ struct MenuBarSettings: View {
 
     private func row(_ item: MenuBarItem) -> some View {
         HStack {
-            Image(systemName: item.isToggle ? "switch.2" : "play")
+            Image(systemName: item.isQuickAction ? "bolt" : item.isToggle ? "switch.2" : "play")
                 .foregroundStyle(.secondary)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
@@ -107,7 +118,7 @@ struct MenuBarSettings: View {
                     .truncationMode(.middle)
             }
             Spacer()
-            Button("Edit…") { draft = MenuBarItemDraft(editing: item) }
+            Button("Edit…") { edit(item) }
             Menu {
                 Button("Move Up") { move(item, by: -1) }
                     .disabled(items.items.first?.id == item.id)
@@ -124,7 +135,15 @@ struct MenuBarSettings: View {
             .accessibilityLabel("More")
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { draft = MenuBarItemDraft(editing: item) }
+        .onTapGesture(count: 2) { edit(item) }
+    }
+
+    private func edit(_ item: MenuBarItem) {
+        if item.isQuickAction {
+            quickActionDraft = MenuBarItemDraft(editing: item)
+        } else {
+            draft = MenuBarItemDraft(editing: item)
+        }
     }
 
     private func subtitle(_ item: MenuBarItem) -> String {
@@ -132,6 +151,11 @@ struct MenuBarSettings: View {
         switch item.place {
         case .script(let name): place = "This Mac · \(name)"
         case .machine(let id): place = app.machine(withID: id)?.name ?? "Deleted Machine"
+        }
+        if item.isQuickAction {
+            return item.quickAction == nil
+                ? "Quick action deleted, so it's left out of the menu"
+                : "Quick Action · \(place)"
         }
         return item.isToggle ? "\(place) · On and Off" : place
     }
@@ -328,6 +352,110 @@ struct MenuBarItemEditor: View {
             turnOff: kind == .toggle ? trimmed(turnOff) : "",
             check: kind == .toggle ? trimmed(check) : ""
         )
+        if editing == nil {
+            items.add(item)
+        } else {
+            items.update(item)
+        }
+        dismiss()
+    }
+}
+
+/// Puts one of your quick actions in the menu bar, on the machine it's to run
+/// on. One whose snippet folder is for a machine runs there; any other is
+/// given a machine here.
+struct MenuBarQuickActionEditor: View {
+    @EnvironmentObject private var items: MenuBarItemsStore
+    @EnvironmentObject private var snippets: SSHSnippetsStore
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    private let editing: MenuBarItem?
+    @State private var snippetID: UUID?
+    @State private var machineID: UUID?
+
+    init(draft: MenuBarItemDraft) {
+        editing = draft.editing
+        _snippetID = State(initialValue: draft.editing?.quickActionID)
+        if case .machine(let id) = draft.editing?.place {
+            _machineID = State(initialValue: id)
+        }
+    }
+
+    private var snippet: SSHSnippet? {
+        snippets.quickActions.first { $0.id == snippetID }
+    }
+
+    /// The machine the chosen quick action's folder is for, which it always runs on.
+    private var fixedMachine: Machine? {
+        guard let id = snippets.folder(withID: snippet?.folderID)?.machineID else { return nil }
+        return app.terminalMachines.first { $0.id == id }
+    }
+
+    private var machine: Machine? {
+        fixedMachine ?? app.terminalMachines.first { $0.id == machineID }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Picker("Quick Action", selection: $snippetID) {
+                        if snippet == nil {
+                            Text("Choose a Quick Action").tag(UUID?.none)
+                        }
+                        ForEach(snippets.quickActions) { action in
+                            Text(action.menuTitle).tag(UUID?.some(action.id))
+                        }
+                    }
+                    if let fixedMachine {
+                        LabeledContent("Runs on", value: fixedMachine.name)
+                    } else {
+                        Picker("Runs on", selection: $machineID) {
+                            if machine == nil {
+                                Text("Choose a Machine").tag(UUID?.none)
+                            }
+                            ForEach(app.terminalMachines) { machine in
+                                Text(machine.name).tag(UUID?.some(machine.id))
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(footer)
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(editing == nil ? "Add" : "Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(snippet == nil || machine == nil)
+            }
+            .padding(12)
+        }
+        .frame(width: 460, height: 300)
+    }
+
+    private var footer: String {
+        if snippets.quickActions.isEmpty {
+            return "You have no quick actions yet. Make a snippet a quick action in Settings → Snippets."
+        }
+        if app.terminalMachines.isEmpty {
+            return "None of your machines is set up for SSH."
+        }
+        if let fixedMachine {
+            return "Its snippet folder is for \(fixedMachine.name), so it runs there. It runs quietly: the menu says when it worked, and shows what it printed if it didn't."
+        }
+        return "It runs quietly on the machine you choose: the menu says when it worked, and shows what it printed if it didn't. One that's only typed opens a terminal with it at the prompt instead."
+    }
+
+    private func save() {
+        guard let snippet, let machine else { return }
+        let item = MenuBarItem.quickAction(snippet, on: machine.id, id: editing?.id ?? UUID())
         if editing == nil {
             items.add(item)
         } else {

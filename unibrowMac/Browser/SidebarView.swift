@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Machines with their places, then favorite folders. A machine with one
-/// place is a single row; one with several opens out to show them.
+/// Machines with their places and their terminal, then favorite folders. A
+/// machine with only one of those is a single row; one with more opens out
+/// to show them.
 struct SidebarView: View {
     @ObservedObject var model: BrowserModel
     @Binding var machineForm: MachineFormRequest?
@@ -42,6 +43,8 @@ struct SidebarView: View {
                         .tag(SidebarItem.favorite(favorite.id))
                         .contextMenu {
                             if !isChooser {
+                                openInNewTab(.favorite(favorite.id))
+                                Divider()
                                 Button("Remove from Favorites") { favorites.remove(favorite) }
                             }
                         }
@@ -80,33 +83,37 @@ struct SidebarView: View {
     @ViewBuilder
     private func rows(for machine: Machine) -> some View {
         let places = machine.places
-        if places.isEmpty {
-            // Nothing to browse: listed so it can be edited, and for its
-            // terminal when it has one.
-            if !isChooser {
-                HStack(spacing: 4) {
-                    TwoLineLabel(title: machine.name, detail: machine.appearsInTerminal ? "Terminal only" : "Not set up for files") {
-                        ConnectionIconView(icon: machine.displayIcon, size: 18)
-                    }
-                    .foregroundStyle(.secondary)
-                    if machine.appearsInTerminal {
-                        Button {
-                            TerminalWindows.open(machine, with: openWindow)
-                        } label: {
-                            Image(systemName: "apple.terminal")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Open a terminal on \(machine.name)")
-                        .accessibilityLabel("Open Terminal")
-                    }
+        // Not in a sheet that's picking a folder: there's nothing to pick there.
+        let hasTerminal = machine.appearsInTerminal && !isChooser
+        if places.isEmpty, hasTerminal {
+            machineLabel(machine, showsDot: true, reachability: app.reachability(of: machine, .ssh), detail: "Terminal")
+                .tag(SidebarItem.terminal(machineID: machine.id))
+                .contextMenu {
+                    openInNewTab(.terminal(machineID: machine.id))
+                    Divider()
+                    machineMenu(machine)
                 }
+        } else if places.isEmpty {
+            // Nothing to browse: listed so it can be edited.
+            if !isChooser {
+                TwoLineLabel(title: machine.name, detail: "Not set up for files") {
+                    ConnectionIconView(icon: machine.displayIcon, size: 18)
+                }
+                .foregroundStyle(.secondary)
                 .help(machine.displayAddress(at: status.address(of: machine)))
                 .contextMenu { machineMenu(machine) }
             }
-        } else if places.count == 1, let place = places.first {
+        } else if places.count == 1, !hasTerminal, let place = places.first {
+            let item = SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place))
             machineLabel(machine, showsDot: true, reachability: reachability(of: place, on: machine))
-                .tag(SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place)))
-                .contextMenu { machineMenu(machine) }
+                .tag(item)
+                .contextMenu {
+                    if !isChooser {
+                        openInNewTab(item)
+                        Divider()
+                    }
+                    machineMenu(machine)
+                }
         } else {
             DisclosureGroup(isExpanded: Binding(
                 get: { !collapsed.contains(machine.id) },
@@ -115,17 +122,24 @@ struct SidebarView: View {
                 }
             )) {
                 ForEach(places, id: \.self) { place in
-                    Label {
-                        HStack(spacing: 6) {
-                            Text(place.title)
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            StatusDot(reachability: reachability(of: place, on: machine))
+                    let item = SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place))
+                    childRow(place.title, icon: icon(for: place), reachability: reachability(of: place, on: machine))
+                        .tag(item)
+                        .contextMenu {
+                            if !isChooser { openInNewTab(item) }
                         }
-                    } icon: {
-                        Image(systemName: icon(for: place))
-                    }
-                    .tag(SidebarItem.place(machineID: machine.id, placeID: machine.placeID(of: place)))
+                }
+                if hasTerminal {
+                    let item = SidebarItem.terminal(machineID: machine.id)
+                    // Filled while this window has a shell open there.
+                    let isOpen = model.terminal(on: machine.id)?.phase == .connected
+                    childRow("Terminal", icon: isOpen ? "apple.terminal.fill" : "apple.terminal", reachability: app.reachability(of: machine, .ssh))
+                        .tag(item)
+                        .help(isOpen ? "A shell is open in this window" : "Open a shell on \(machine.name) in this window")
+                        .contextMenu {
+                            openInNewTab(item)
+                            quickActions(on: machine)
+                        }
                 }
             } label: {
                 machineLabel(machine, showsDot: false, reachability: nil)
@@ -134,24 +148,74 @@ struct SidebarView: View {
         }
     }
 
+    /// A row under a machine: one of its places, or its terminal.
+    private func childRow(_ title: String, icon: String, reachability: MachineStatusStore.Reachability?) -> some View {
+        Label {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                StatusDot(reachability: reachability)
+            }
+        } icon: {
+            Image(systemName: icon)
+        }
+    }
+
+    /// Opens a row in a new tab of this window: for a terminal, another shell.
+    private func openInNewTab(_ item: SidebarItem) -> some View {
+        Button("Open in New Tab") {
+            if case .terminal(let machineID) = item {
+                TerminalWindows.open(TerminalRequest(machineID: machineID), with: openWindow)
+            } else {
+                BrowserTabs.open(.item(item), with: openWindow)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quickActions(on machine: Machine) -> some View {
+        Menu("Quick Actions") {
+            QuickActionMenuItems(store: snippets, machines: app.terminalMachines, machine: machine) { snippet, machine in
+                TerminalWindows.run(snippet, on: machine, with: openWindow)
+            }
+        }
+    }
+
+    /// A machine's own row. With `detail`, a second line under its name says
+    /// what the row opens.
+    @ViewBuilder
     private func machineLabel(
         _ machine: Machine,
         showsDot: Bool,
-        reachability: MachineStatusStore.Reachability?
+        reachability: MachineStatusStore.Reachability?,
+        detail: String? = nil
     ) -> some View {
-        Label {
+        if let detail {
             HStack(spacing: 6) {
-                Text(machine.name)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+                TwoLineLabel(title: machine.name, detail: detail) {
+                    ConnectionIconView(icon: machine.displayIcon, size: 18)
+                }
                 if showsDot {
                     StatusDot(reachability: reachability)
                 }
             }
-        } icon: {
-            ConnectionIconView(icon: machine.displayIcon, size: 18)
+            .help(machine.displayAddress(at: status.address(of: machine)))
+        } else {
+            Label {
+                HStack(spacing: 6) {
+                    Text(machine.name)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if showsDot {
+                        StatusDot(reachability: reachability)
+                    }
+                }
+            } icon: {
+                ConnectionIconView(icon: machine.displayIcon, size: 18)
+            }
+            .help(machine.displayAddress(at: status.address(of: machine)))
         }
-        .help(machine.displayAddress(at: status.address(of: machine)))
     }
 
     @ViewBuilder
@@ -161,12 +225,7 @@ struct SidebarView: View {
             if machine.ssh != nil {
                 Divider()
                 if machine.appearsInTerminal {
-                    Button("Open Terminal") { TerminalWindows.open(machine, with: openWindow) }
-                    Menu("Quick Actions") {
-                        QuickActionMenuItems(store: snippets, machines: app.terminalMachines, machine: machine) { snippet, machine in
-                            TerminalWindows.run(snippet, on: machine, with: openWindow)
-                        }
-                    }
+                    quickActions(on: machine)
                 }
                 // For whoever would rather work there: it has their keys and settings.
                 Button("Open in the Mac’s Terminal") { app.openInMacTerminal(machine) }

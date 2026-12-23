@@ -32,7 +32,8 @@ struct TerminalCommands: Commands {
         CommandMenu("Terminal") {
             Button(frontMachine.map { "New Terminal on \($0.name)" } ?? "New Terminal") {
                 guard let frontMachine else { return }
-                // From a browser window, it starts in the folder that's open.
+                // In a new tab. From a browser window showing files, it starts
+                // in the folder that's open.
                 if terminal == nil, quickAction == nil, let folder = browser?.terminalFolder {
                     TerminalWindows.open(frontMachine, in: folder, with: openWindow)
                 } else {
