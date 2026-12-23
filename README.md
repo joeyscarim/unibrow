@@ -50,6 +50,7 @@ A Mac app for the same machines, built on the same code: it moves files to and f
 - **Open With**: open a file in another app, and saving there uploads it back.
 - **Terminal**: an SSH session in a window of its own on any machine with SSH, as many as you like, starting in the folder you're browsing. Find, themes, fonts and text size.
 - **Snippets and quick actions**: the same saved commands as on the iPhone, in folders, from a menu. A quick action runs in a window that shows what it printed, and can carry on in a terminal.
+- **Menu bar**: commands of your own in a menu at the top of the screen, as actions or as switches with a checkmark (like turning sleep off and on). They run on a machine over SSH, asking for the password when `sudo` wants one, or as scripts of yours on the Mac. Unibrow can show in the Dock, the menu bar or both, and open at login.
 - **Your machines**: add them on the Mac, or import a backup from the iPhone, which brings its snippets too. Backups leave passwords out, so each is typed once.
 - **App icon**: Forest, Ember, Violet or the Cyclops in the Dock, where it stays while the app is closed.
 
@@ -60,7 +61,7 @@ A Mac app for the same machines, built on the same code: it moves files to and f
 - **Passwords**: kept in the Keychain.
 - **Encrypted cache**: thumbnails are encrypted on the phone.
 - **Server keys**: asks before trusting a new one and warns when one changes.
-- **Sandboxed on the Mac**: the Mac app can reach your machines, your Downloads folder and the files you pick or drag in, and nothing else.
+- **Sandboxed on the Mac**: the Mac app can reach your machines, your Downloads folder and the files you pick or drag in, and nothing else. Scripts you put in its scripts folder for the menu bar run outside the sandbox, as you; it can run them but not change them.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and how credentials and caches are protected.
 

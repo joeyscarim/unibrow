@@ -29,6 +29,15 @@ final class QuickActionRun: ObservableObject, Identifiable {
     let snippet: SSHSnippet
     let machineName: String
     let connection: SavedSSHConnection
+    /// Whether `sudo` is asked to say when it wants a password (see
+    /// `QuickActionScript.typedLine(for:answeringPasswords:)`), so that
+    /// `onPasswordPrompt` can answer it with `typePassword(_:)`. Off for the
+    /// quick action window, which shows `sudo`'s own prompt.
+    let answersPasswords: Bool
+
+    /// Called each time `sudo` asks for a password, with how many times it
+    /// has asked in this run: more than once means the last one was wrong.
+    var onPasswordPrompt: ((Int) -> Void)?
 
     @Published private(set) var state: State = .connecting
     /// True once the command printed something.
@@ -89,6 +98,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
         machineName: String,
         connection: SavedSSHConnection,
         pool: SSHConnectionPool,
+        answeringPasswords: Bool = false,
         authentication: @escaping () -> SSHAuthenticationMethod
     ) {
         self.snippet = snippet
@@ -96,6 +106,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
         self.connection = connection
         self.authentication = authentication
         self.pool = pool
+        self.answersPasswords = answeringPasswords
     }
 
     var isRunning: Bool {
@@ -232,7 +243,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
     /// Types the command once the shell has settled at its prompt (its output
     /// has gone quiet), so the screen so far is the banner and prompt alone.
     private func typeCommand(into shell: ShellChannel, token: UUID) {
-        let line = parser.script.typedLine(for: snippet.command)
+        let line = parser.script.typedLine(for: snippet.command, answeringPasswords: answersPasswords)
         typingTask = Task { [weak self] in
             let start = Date()
             while !Task.isCancelled {
@@ -254,7 +265,11 @@ final class QuickActionRun: ObservableObject, Identifiable {
     private func shellPrinted(_ bytes: [UInt8], token: UUID) {
         guard currentToken == token else { return }
         lastShellOutputAt = Date()
+        let promptsBefore = parser.passwordPrompts
         show(parser.feed(bytes))
+        if parser.passwordPrompts > promptsBefore {
+            onPasswordPrompt?(parser.passwordPrompts)
+        }
         if state == .running, let exitCode = parser.exitCode {
             state = .finished(exitCode: exitCode)
             emit(Array(Self.hideCursor.utf8)[...])
@@ -300,6 +315,14 @@ final class QuickActionRun: ObservableObject, Identifiable {
         self.columns = columns
         self.rows = rows
         shell?.resize(columns: columns, rows: rows)
+    }
+
+    /// Answers the password prompt `sudo` is waiting at. Its terminal doesn't
+    /// echo what's typed then, so the password isn't in the output.
+    func typePassword(_ password: String) {
+        guard let shell, parser.phase == .output else { return }
+        let line = Array(password.utf8) + [0x0D]
+        Task { try? await shell.write(line) }
     }
 
     /// Replies the terminal view sends on its own (to programs asking about the terminal).

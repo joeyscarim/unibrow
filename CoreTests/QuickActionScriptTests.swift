@@ -40,6 +40,19 @@ struct QuickActionScriptTests {
         #expect(!line.contains(text(script.endMarker)))
     }
 
+    @Test func sudoIsAskedToMarkItsPromptOnlyWhenPasswordsAreAnswered() {
+        let plain = script.typedLine(for: "sudo true")
+        #expect(!plain.contains("SUDO_PROMPT"))
+
+        let answering = script.typedLine(for: "sudo true", answeringPasswords: true)
+        // Exported for sh, bash and zsh (zsh doesn't hand on what's put in
+        // front of `eval`), and for fish; gone again before the fresh shell.
+        #expect(answering.contains("export SUDO_PROMPT="))
+        #expect(answering.contains("set -lx SUDO_PROMPT "))
+        #expect(answering.contains("unset SUDO_PROMPT; exec $SHELL -l"))
+        #expect(!answering.contains(text(script.passwordMarker)))
+    }
+
     @Test func aCommandOfSeveralLinesIsTypedWithUnixLineEndings() {
         let line = script.typedLine(for: "one\r\ntwo")
         #expect(line.contains(Data("one\ntwo".utf8).base64EncodedString()))
@@ -95,6 +108,26 @@ struct QuickActionScriptTests {
         #expect(feed(["UNIBROW_abcS\r\nUNIBROW_", "abX\r\n"], to: &parser) == "UNIBROW_abX\r\n")
         #expect(parser.exitCode == nil)
         #expect(parser.phase == .output)
+    }
+
+    @Test func passwordPromptsAreCountedAndLeftOut() {
+        var parser = QuickActionOutputParser(script: script)
+        parser.commandTyped()
+        let shown = feed([
+            "UNIBROW_abcS\r\nbefore\r\nUNIBROW_abcP:", "\r\nSorry, try again.\r\nUNIBR", "OW_abcP", ":\r\nafter\r\n",
+            "UNIBROW_abcE:0\r\n$ ",
+        ], to: &parser)
+        #expect(shown == "before\r\n\r\nSorry, try again.\r\n\r\nafter\r\n")
+        #expect(parser.passwordPrompts == 2)
+        #expect(parser.exitCode == 0)
+    }
+
+    @Test func aPromptMarkerAfterTheEndIsNotAPrompt() {
+        var parser = QuickActionOutputParser(script: script)
+        parser.commandTyped()
+        _ = feed(["UNIBROW_abcS\r\nUNIBROW_abcE:0\r\nUNIBROW_abcP:"], to: &parser)
+        #expect(parser.passwordPrompts == 0)
+        #expect(parser.exitCode == 0)
     }
 
     @Test func anExitCodeCanBeNegativeAndWhatFollowsIsKept() {

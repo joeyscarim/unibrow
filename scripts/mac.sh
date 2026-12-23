@@ -12,7 +12,10 @@
 #   scripts/mac.sh --no-launch   # build only
 #   scripts/mac.sh --check       # Debug build, then the app works its own windows against
 #                                # made-up machines and says what happened. No servers are
-#                                # touched and the windows stay invisible.
+#                                # touched and the windows stay invisible. For the menu bar's
+#                                # scripts it puts two small ones of its own in the app's
+#                                # scripts folder (~/Library/Application Scripts/…), and
+#                                # removes them after.
 #   scripts/mac.sh --check --servers
 #                                # The same, and the terminal is tried against a real shell.
 #                                # For that the script starts its own copy of this Mac's SSH
@@ -47,7 +50,7 @@ for arg in "$@"; do
         --no-launch) LAUNCH=0 ;;
         --check) CHECK=1 ;;
         --servers) SERVERS=1 ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -157,6 +160,33 @@ if [[ "$CHECK" == "1" ]]; then
         CHECK_ARGS+=(-UnibrowCheckServer YES)
     fi
 
+    # Scripts for the menu bar's items to run. The app can't put them in its
+    # scripts folder itself (it may only read it), so they go there from
+    # here, and the folder is made if it isn't there yet (and removed again
+    # after, if it's left empty).
+    SCRIPTS="$HOME/Library/Application Scripts/com.joeyscarim.unibrow"
+    SWITCH="$BUILD_ROOT/check-script-switch"
+    MADE_SCRIPTS=0
+    if [[ ! -d "$SCRIPTS" ]]; then
+        mkdir -p "$SCRIPTS" && MADE_SCRIPTS=1
+    fi
+    if [[ -n "$SCRIPTS" && -d "$SCRIPTS" ]]; then
+        cat > "$SCRIPTS/unibrow-check.sh" <<SCRIPT
+#!/bin/sh
+# Put here by scripts/mac.sh for Unibrow's window check, and removed after it.
+case "\$1" in
+    on) touch "$SWITCH"; echo "turned on" ;;
+    off) rm -f "$SWITCH" ;;
+    status) [ -f "$SWITCH" ] ;;
+    echo) shift; printf '%s|' "\$@"; echo ;;
+    fail) echo "broke on purpose" >&2; exit 4 ;;
+    sudo) said=\$(sudo -n /usr/bin/true 2>&1); echo "sudo ran (\$?): \$said" ;;
+esac
+SCRIPT
+        chmod +x "$SCRIPTS/unibrow-check.sh"
+        printf '#!/bin/sh\necho "not executable on purpose"\n' > "$SCRIPTS/unibrow-check-plain.sh"
+    fi
+
     # The app quits by itself when it's done. This is for when it doesn't.
     # (Quietly: the shell would otherwise remark on the sleep being stopped.)
     ( sleep 520; pkill -f "$APP_PATH/Contents/MacOS/Unibrow" ) 2>/dev/null &
@@ -167,6 +197,9 @@ if [[ "$CHECK" == "1" ]]; then
     pkill -P "$WATCHDOG" 2>/dev/null || true
     kill "$WATCHDOG" 2>/dev/null || true
     rm -rf "$HANDED"
+    rm -f "$SCRIPTS/unibrow-check.sh" "$SCRIPTS/unibrow-check-plain.sh"
+    [[ "$MADE_SCRIPTS" == "1" ]] && rmdir "$SCRIPTS" 2>/dev/null || true
+    rm -f "$SWITCH"
     cat "$REPORT"
     grep -q "^RESULT: every check passed" "$REPORT" || die "the window check didn't pass — see $REPORT"
     exit 0

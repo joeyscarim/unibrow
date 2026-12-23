@@ -75,12 +75,17 @@ struct TerminalServerTests {
         return (session, screen)
     }
 
-    private func makeRun(_ command: String, authentication: (() -> SSHAuthenticationMethod)? = nil) -> (QuickActionRun, Screen) {
+    private func makeRun(
+        _ command: String,
+        answeringPasswords: Bool = false,
+        authentication: (() -> SSHAuthenticationMethod)? = nil
+    ) -> (QuickActionRun, Screen) {
         let run = QuickActionRun(
             snippet: SSHSnippet(name: "Test", command: command),
             machineName: "Test Server",
             connection: server.savedConnection(),
             pool: pool,
+            answeringPasswords: answeringPasswords,
             authentication: authentication ?? signIn()
         )
         let screen = Screen()
@@ -288,6 +293,49 @@ struct TerminalServerTests {
         session.disconnect()
         await waitForConnectionsToClose()
         #expect(pool.openConnectionCount == 0)
+    }
+
+    /// Stands in for `sudo`, which the account running the tests may not
+    /// have: it asks the way `sudo` does (with `SUDO_PROMPT`, its terminal not
+    /// echoing), up to three times, and takes only "hunter2".
+    private static let pretendSudo = """
+        sh -c 'i=0; while [ $i -lt 3 ]; do i=$((i+1)); stty -echo; printf %s "$SUDO_PROMPT"; read -r p; stty echo; echo; \
+        if [ "$p" = hunter2 ]; then echo granted; exit 0; fi; echo "Sorry, try again."; done; exit 1'
+        """
+
+    @Test func aPasswordPromptIsSpottedAndAnswered() async throws {
+        trust()
+        defer { forget() }
+        let (run, screen) = makeRun(Self.pretendSudo, answeringPasswords: true)
+        var prompts: [Int] = []
+        run.onPasswordPrompt = { count in
+            prompts.append(count)
+            run.typePassword(count == 1 ? "wrong" : "hunter2")
+        }
+        run.start()
+        #expect(await until(40) { !run.isRunning })
+        #expect(run.state == .finished(exitCode: 0))
+        #expect(prompts == [1, 2])
+        #expect(run.output.contains("Sorry, try again."))
+        #expect(run.output.contains("granted"))
+        // Neither the marker nor what was typed at the prompt is shown.
+        #expect(!screen.text.contains("UNIBROW_"))
+        #expect(!screen.text.contains("hunter2"))
+        #expect(!screen.text.contains("wrong"))
+        run.close()
+        await waitForConnectionsToClose()
+    }
+
+    @Test func aQuickActionWindowLeavesTheUsualPasswordPrompt() async throws {
+        trust()
+        defer { forget() }
+        let (run, _) = makeRun("sh -c 'printf \"[%s]\\n\" \"$SUDO_PROMPT\"'")
+        run.start()
+        #expect(await until(40) { !run.isRunning })
+        #expect(run.state == .finished(exitCode: 0))
+        #expect(run.output == "[]\n")
+        run.close()
+        await waitForConnectionsToClose()
     }
 
     @Test func aQuickActionWhoseSignInIsTurnedDownSaysSo() async throws {

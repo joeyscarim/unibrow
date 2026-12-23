@@ -18,6 +18,9 @@ nonisolated struct QuickActionScript {
 
     var startMarker: [UInt8] { Array("UNIBROW_\(id)S".utf8) }
     var endMarker: [UInt8] { Array("UNIBROW_\(id)E:".utf8) }
+    /// What `sudo` prints in place of its password prompt, when the line
+    /// asks it to (see `typedLine(for:answeringPasswords:)`).
+    var passwordMarker: [UInt8] { Array("UNIBROW_\(id)P:".utf8) }
 
     /// The line typed at the prompt. It starts with a space, which keeps it out
     /// of the history of shells set to skip such lines (and fish's always). The
@@ -25,17 +28,30 @@ nonisolated struct QuickActionScript {
     /// line reads the same to fish and to sh, bash and zsh: each runs only the
     /// part written for it. Pagers are turned off for the command, since nobody
     /// can scroll one in the sheet.
-    func typedLine(for command: String) -> String {
+    ///
+    /// With `answeringPasswords`, `sudo` prints `passwordMarker` instead of
+    /// its usual prompt (through `SUDO_PROMPT`, which it reads), so whoever
+    /// runs the line can tell when it's waiting for a password and type one.
+    /// Like the other markers it's put together by `printf`, so the echo of
+    /// the line never holds it whole.
+    func typedLine(for command: String, answeringPasswords: Bool = false) -> String {
         let normalized = command.replacingOccurrences(of: "\r\n", with: "\n")
         let encoded = Data(normalized.utf8).base64EncodedString()
         let start = "printf \"%s%s\\n\" UNIBROW_ \(id)S"
         let end = "printf \"%s%s:%s\\n\" UNIBROW_ \(id)E"
+        let prompt = "printf \"%s%s:\" UNIBROW_ \(id)P"
         // Without a history file, the shell can't save this line: bash saves its
         // history when it's replaced, and both do when the command runs `exit`.
         // The fresh shell sets it again.
-        let posix = "unset HISTFILE; \(start); PAGER=cat GIT_PAGER=cat MANPAGER=cat SYSTEMD_PAGER=cat "
-            + "eval \"$(printf %s \(encoded) | base64 -d)\"; \(end) \"$?\"; exec $SHELL -l"
+        // Exported, not put in front of `eval`: zsh and dash don't hand
+        // that on to what `eval` runs. Unset again before the fresh shell.
+        let posixPrompt = answeringPasswords ? "export SUDO_PROMPT=\"$(\(prompt))\"; " : ""
+        let posixUnset = answeringPasswords ? "unset SUDO_PROMPT; " : ""
+        let fishPrompt = answeringPasswords ? "set -lx SUDO_PROMPT (\(prompt)); " : ""
+        let posix = "unset HISTFILE; \(start); \(posixPrompt)PAGER=cat GIT_PAGER=cat MANPAGER=cat SYSTEMD_PAGER=cat "
+            + "eval \"$(printf %s \(encoded) | base64 -d)\"; \(end) \"$?\"; \(posixUnset)exec $SHELL -l"
         let fish = "begin; set -lx PAGER cat; set -lx GIT_PAGER cat; set -lx MANPAGER cat; set -lx SYSTEMD_PAGER cat; "
+            + fishPrompt
             + "\(start); eval (printf %s \(encoded) | base64 -d | string collect); end; \(end) $status; exec $SHELL -l"
         return " test -n \"$FISH_VERSION\" && eval '\(fish)'; eval '\(posix)'\r"
     }
@@ -78,6 +94,9 @@ nonisolated struct QuickActionOutputParser {
     private(set) var output: [UInt8] = []
     private(set) var tail: [UInt8] = []
     private(set) var exitCode: Int?
+    /// How many times `sudo` has asked for a password, when the typed line
+    /// had it ask with `passwordMarker`. The marker itself isn't shown.
+    private(set) var passwordPrompts = 0
 
     private var held: [UInt8] = []
     private var skippingBreak = false
@@ -147,21 +166,38 @@ nonisolated struct QuickActionOutputParser {
     private mutating func feedOutput(_ bytes: [UInt8]) -> [UInt8] {
         var data = held + dropLineBreak(bytes)
         held.removeAll()
-        if let range = data.firstRange(of: script.endMarker) {
-            let shown = Array(data[..<range.lowerBound])
-            appendOutput(shown)
-            phase = .exitCode
-            feedExitCode(data[range.upperBound...])
-            return shown
+        var shown: [UInt8] = []
+        while true {
+            let end = data.firstRange(of: script.endMarker)
+            // A password prompt before the end: counted, and left out.
+            if let prompt = data.firstRange(of: script.passwordMarker),
+               end.map({ prompt.lowerBound < $0.lowerBound }) ?? true {
+                shown += data[..<prompt.lowerBound]
+                data = Array(data[prompt.upperBound...])
+                passwordPrompts += 1
+                continue
+            }
+            if let end {
+                shown += data[..<end.lowerBound]
+                appendOutput(shown)
+                phase = .exitCode
+                feedExitCode(data[end.upperBound...])
+                return shown
+            }
+            break
         }
-        // Hold back what could be the start of the end marker, until the rest arrives.
-        let keep = Self.overlap(of: data, withStartOf: script.endMarker)
+        // Hold back what could be the start of a marker, until the rest arrives.
+        let keep = max(
+            Self.overlap(of: data, withStartOf: script.endMarker),
+            Self.overlap(of: data, withStartOf: script.passwordMarker)
+        )
         if keep > 0 {
             held = Array(data.suffix(keep))
             data.removeLast(keep)
         }
-        appendOutput(data)
-        return data
+        shown += data
+        appendOutput(shown)
+        return shown
     }
 
     private mutating func feedExitCode(_ bytes: ArraySlice<UInt8>) {

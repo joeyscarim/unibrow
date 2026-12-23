@@ -15,6 +15,9 @@ final class DemoContent {
     /// Made-up snippets, kept in a place of their own: the real ones are
     /// never read or changed.
     let snippets: SSHSnippetsStore
+    /// Made-up menu bar items, kept apart in the same way.
+    let menuBarItems: MenuBarItemsStore
+    let menuBarDefaults: UserDefaults
     #if DEBUG
     /// Stands in for the machines' SSH, so one can "send" to another.
     private let shells: MadeUpMachines
@@ -51,6 +54,7 @@ final class DemoContent {
         )
         machines = [nas, web, mini]
         snippets = try Self.makeSnippets(nas: nas, web: web)
+        (menuBarItems, menuBarDefaults) = try Self.makeMenuBarItems(nas: nas, web: web)
         #if DEBUG
         let madeUp = try MadeUpMachines(in: root.appendingPathComponent("machines"))
         for machine in [nas, web, mini] where machine.ssh != nil {
@@ -142,6 +146,19 @@ final class DemoContent {
         store.add(SSHSnippet(name: "What's running", command: "docker ps", folderID: docker.id, isQuickAction: true))
         store.add(SSHSnippet(name: "Update everything", command: "docker compose pull\ndocker compose up -d", folderID: docker.id))
         return store
+    }
+
+    /// A few menu bar items, started afresh each time.
+    private static func makeMenuBarItems(nas: Machine, web: Machine) throws -> (MenuBarItemsStore, UserDefaults) {
+        let suite = (Bundle.main.bundleIdentifier ?? "unibrow") + ".demo-menu-bar"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw PlaceError.notSetUp }
+        defaults.removePersistentDomain(forName: suite)
+
+        let store = MenuBarItemsStore(defaults: defaults)
+        store.add(MenuBarItem(name: "Keep Awake", place: .script("sleep.sh"), kind: .toggle, run: "on", turnOff: "off", check: "status"))
+        store.add(MenuBarItem(name: "Restart the Web Server", place: .machine(web.id), run: "sudo systemctl restart nginx"))
+        store.add(MenuBarItem(name: "Disk Space on the NAS", place: .machine(nas.id), run: "df -h"))
+        return (store, defaults)
     }
 
     // MARK: - What's on each machine

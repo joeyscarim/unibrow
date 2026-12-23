@@ -184,6 +184,7 @@ final class WindowCheck {
         await sidebar(model)
         await terminal(model, demo)
         await otherWindows()
+        await menuBar(demo)
         await icons()
         if UserDefaults.standard.bool(forKey: "UnibrowCheckSystem") { systemAccess() }
     }
@@ -1352,6 +1353,7 @@ final class WindowCheck {
         if expectsServer { _ = await wait(until: { DemoMode.terminalServer != nil }) }
         if let server = DemoMode.terminalServer {
             await shells(on: server, browser, demo)
+            await menuBarCommands(on: server, demo)
         } else {
             if expectsServer { check("the SSH server started for the check was handed over", false) }
             await nothingToConnectTo(nas)
@@ -1676,6 +1678,236 @@ final class WindowCheck {
         // A connection is kept for a while after its last use, in case it's wanted again.
         let closed = await wait(40, until: { self.app.pool.openConnectionCount == 0 })
         check("with the windows closed, their connections close too", closed, "\(app.pool.openConnectionCount) still open")
+    }
+
+    // MARK: Menu bar
+
+    /// What a pretend `sudo` asks and is told, for the menu bar's model.
+    private final class PasswordAsking {
+        var answers: [String?] = []
+        var asked: [String] = []
+        var failures: [(title: String, problem: String?, output: String)] = []
+    }
+
+    /// Hands the menu bar's questions and failures to the check, until `done`.
+    private func answeringMenuBar() -> (PasswordAsking, done: () -> Void) {
+        let model = app.menuBar
+        let asking = PasswordAsking()
+        let askBefore = model.askForPassword
+        let showBefore = model.showFailure
+        model.askForPassword = { question in
+            switch question {
+            case .signIn(let machine, let refused): asking.asked.append("sign in to \(machine.name)\(refused ? " again" : "")")
+            case .sudo(_, _, let wrongBefore): asking.asked.append(wrongBefore ? "sudo again" : "sudo")
+            }
+            let answer = asking.answers.isEmpty ? nil : asking.answers.removeFirst()
+            return answer.map { MenuBarModel.PasswordAnswer(password: $0, remember: false) }
+        }
+        model.showFailure = { asking.failures.append(($0, $1, $2)) }
+        return (asking, { model.askForPassword = askBefore; model.showFailure = showBefore })
+    }
+
+    /// Settings → Menu Bar, its editor, where the app shows itself, and
+    /// scripts of yours run on this Mac. The scripts need the one that
+    /// `scripts/mac.sh` puts in the scripts folder for the check (and
+    /// removes after): the app can't put one there itself.
+    private func menuBar(_ demo: DemoContent) async {
+        let store = app.menuBarItems
+        let model = app.menuBar
+        check(
+            "the demo has menu bar items of its own, apart from the real ones",
+            store.items.map(\.title) == ["Keep Awake", "Restart the Web Server", "Disk Space on the NAS"],
+            store.items.map(\.title).joined(separator: ", ")
+        )
+
+        // The tab in Settings, and the editor.
+        let defaults = UserDefaults.standard
+        let tabBefore = defaults.object(forKey: SettingsView.tabKey)
+        cleanups.append { defaults.set(tabBefore, forKey: SettingsView.tabKey) }
+        defaults.set(SettingsView.Tab.menuBar.rawValue, forKey: SettingsView.tabKey)
+        app.windowRequests.send(.settings)
+        await settle(1_000)
+        picture("settings-menuBar")
+        defaults.set(tabBefore, forKey: SettingsView.tabKey)
+        if canSavePictures {
+            await pictureAlone(MenuBarItemEditor(draft: MenuBarItemDraft(editing: store.items[0])), named: "menu-bar-editor", width: 520, height: 600)
+        }
+
+        // Which menus count as the menu bar's when they open.
+        let ours = NSMenu()
+        ours.addItem(withTitle: "Something", action: nil, keyEquivalent: "")
+        ours.addItem(withTitle: MenuBarMenu.quitTitle, action: nil, keyEquivalent: "")
+        let rightClick = NSMenu()
+        rightClick.addItem(withTitle: "Rename", action: nil, keyEquivalent: "")
+        let appMenu = NSApp.mainMenu?.items.first?.submenu
+        check(
+            "only the menu bar's own menu looks again at its switches when it opens",
+            MenuBarMenu.isOurs(ours) && !MenuBarMenu.isOurs(rightClick) && appMenu.map(MenuBarMenu.isOurs) == false
+        )
+
+        // Where the app shows itself. It's the real setting, so put it back.
+        let presence = app.presence
+        let showInBefore = defaults.object(forKey: AppPresence.showInKey)
+        let restore = {
+            presence.showIn = (showInBefore as? String).flatMap(AppPresence.ShowIn.init) ?? .dock
+            if showInBefore == nil { defaults.removeObject(forKey: AppPresence.showInKey) }
+        }
+        cleanups.append(restore)
+        // An icon that's taken out is left with no height, or parked off the screen.
+        func statusItemIsUp() -> Bool {
+            NSApp.windows.contains {
+                String(describing: type(of: $0)).contains("StatusBar") && $0.isVisible && $0.frame.height > 0 && $0.frame.minY >= 0
+            }
+        }
+        presence.showIn = .dock
+        await settle(600)
+        let dockOnly = !statusItemIsUp() && NSApp.activationPolicy() == .regular
+        presence.showIn = .both
+        let both = await wait(5, until: { statusItemIsUp() }) && NSApp.activationPolicy() == .regular
+        presence.showIn = .menuBar
+        await settle(600)
+        // A browser window is open, so the Dock icon (and the menus) stay.
+        let menuBarOnly = statusItemIsUp() && NSApp.activationPolicy() == .regular
+        restore()
+        await settle(600)
+        check("the Dock only has no icon in the menu bar", dockOnly)
+        check("…both puts one there", both)
+        check("…and with the menu bar only, the Dock icon stays while a window is open", menuBarOnly, "\(NSApp.activationPolicy().rawValue)")
+
+        // A demo machine has nothing to run a command on. (With a server, it
+        // does: see `menuBarCommands`.)
+        let (asking, done) = answeringMenuBar()
+        defer { done() }
+        if DemoMode.terminalServer == nil {
+            await model.perform(store.items[1])
+            check(
+                "an item on a demo machine says there's nothing to run it on",
+                asking.failures.last?.problem?.contains("demo machines") == true && model.lastRun?.succeeded == false,
+                asking.failures.last?.problem ?? "no failure shown"
+            )
+        }
+
+        // Scripts of yours.
+        let folder = MenuBarScripts.folder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "none"
+        let name = "unibrow-check.sh"
+        guard MenuBarScripts.names().contains(name) else {
+            note("skipped: scripts of yours, since the scripts folder (\(folder)) has no \(name) (scripts/mac.sh --check puts one there)")
+            return
+        }
+        // The script keeps its switch in a file in the build folder, which
+        // the app can't see: only the script's check says whether it's on.
+        _ = await MenuBarScripts.run(name, arguments: ["off"])
+        let toggle = MenuBarItem(name: "Check: switch", place: .script(name), kind: .toggle, run: "on", turnOff: "off", check: "status")
+        store.add(toggle)
+        await model.refresh(toggle)
+        let startsOff = model.isOn[toggle.id] == false
+        await model.perform(toggle)
+        let turnedOn = model.isOn[toggle.id] == true && model.lastRun?.succeeded == true
+        await model.perform(toggle)
+        let turnedOff = model.isOn[toggle.id] == false
+        check("a script's switch is off when its check fails", startsOff, "\(String(describing: model.isOn[toggle.id]))")
+        check("…choosing it runs the script to turn on, and the check agrees", turnedOn)
+        check("…and choosing it again turns it off", turnedOff, "\(String(describing: model.isOn[toggle.id]))")
+
+        let words = await MenuBarScripts.run(name, arguments: ShellWords.split("echo 'two words' x"))
+        check("a script gets its arguments as words", words.succeeded && words.output == "two words|x|\n", words.output)
+
+        let breaks = MenuBarItem(name: "Check: fails", place: .script(name), run: "fail")
+        await model.perform(breaks)
+        let shown = asking.failures.last
+        check(
+            "a script that fails says how it ended and what it printed",
+            shown?.title == "Check: fails" && shown?.problem == "It ended with exit code 4." && shown?.output.contains("broke on purpose") == true
+                && model.lastRun?.succeeded == false,
+            "\(shown?.problem ?? "nothing shown") \(shown?.output ?? "")"
+        )
+        let gone = await MenuBarScripts.run("not-there.sh", arguments: [])
+        check("a script that isn't there says so", gone.exitCode == nil && gone.problem?.contains("isn't in the scripts folder") == true, gone.problem ?? "")
+        let plain = await MenuBarScripts.run("unibrow-check-plain.sh", arguments: [])
+        check("a script that isn't executable says how to fix it", plain.exitCode == nil && plain.problem?.contains("chmod +x") == true, plain.problem ?? "")
+
+        // The reason scripts are run this way.
+        let sudo = await MenuBarScripts.run(name, arguments: ["sudo"])
+        check(
+            "a script of yours can start sudo (one started by the app itself can't)",
+            sudo.succeeded && sudo.output.contains("sudo ran") && !sudo.output.contains("not permitted"), sudo.output
+        )
+        store.delete(toggle)
+    }
+
+    /// Commands on a machine with the check's SSH server behind it: `sudo`
+    /// asking for a password, a switch with a check, and a server whose key
+    /// hasn't been trusted.
+    private func menuBarCommands(on server: DemoMode.TerminalServer, _ demo: DemoContent) async {
+        let store = app.menuBarItems
+        let model = app.menuBar
+        let nas = demo.machines[0]
+        let (asking, done) = answeringMenuBar()
+        defer { done() }
+        // Stands in for sudo, which the account running the check may not have.
+        let pretendSudo = """
+            sh -c 'i=0; while [ $i -lt 3 ]; do i=$((i+1)); stty -echo; printf %s "$SUDO_PROMPT"; read -r p; stty echo; echo; \\
+            if [ "$p" = hunter2 ]; then echo granted; exit 0; fi; echo "Sorry, try again."; done; exit 1'
+            """
+        let sudo = MenuBarItem(name: "Check: sudo", place: .machine(nas.id), run: pretendSudo)
+        store.add(sudo)
+        defer { store.delete(sudo) }
+
+        asking.answers = ["wrong", "hunter2"]
+        await model.perform(sudo)
+        check(
+            "sudo on a machine asks for its password, again when it's wrong, and then runs",
+            asking.asked == ["sudo", "sudo again"] && model.lastRun?.title == "Check: sudo" && model.lastRun?.succeeded == true
+                && asking.failures.isEmpty,
+            "asked \(asking.asked), \(asking.failures.map { $0.problem ?? $0.output })"
+        )
+
+        asking.asked = []
+        asking.answers = []
+        let lastBefore = model.lastRun
+        await model.perform(sudo)
+        check(
+            "cancelling the password stops it without a word",
+            asking.asked == ["sudo"] && asking.failures.isEmpty && model.lastRun == lastBefore && !model.running.contains(sudo.id),
+            "asked \(asking.asked), \(asking.failures.count) failures shown"
+        )
+
+        // A switch, kept as a file in the server's home for the check.
+        let toggle = MenuBarItem(
+            name: "Check: machine switch", place: .machine(nas.id), kind: .toggle,
+            run: "touch \"$HOME/unibrow-switch\"", turnOff: "rm -f \"$HOME/unibrow-switch\"", check: "test -f \"$HOME/unibrow-switch\""
+        )
+        store.add(toggle)
+        defer { store.delete(toggle) }
+        await model.refresh(toggle)
+        let startsOff = model.isOn[toggle.id] == false
+        await model.perform(toggle)
+        let turnedOn = model.isOn[toggle.id] == true
+        await model.perform(toggle)
+        let turnedOff = model.isOn[toggle.id] == false
+        check("a machine's switch follows its check, on and off", startsOff && turnedOn && turnedOff, "\(startsOff) \(turnedOn) \(turnedOff)")
+
+        // A check that would want a password asks nothing, and knows nothing.
+        asking.asked = []
+        let asksToCheck = MenuBarItem(name: "Check: asks", place: .machine(nas.id), kind: .toggle, run: "true", turnOff: "true", check: pretendSudo)
+        store.add(asksToCheck)
+        defer { store.delete(asksToCheck) }
+        await model.refresh(asksToCheck)
+        check("a check that wants a password asks nothing", asking.asked.isEmpty && model.isOn[asksToCheck.id] == nil, "asked \(asking.asked)")
+
+        // There's no window to show a new key in, so it's turned down. A
+        // connection that's still open was checked when it opened.
+        _ = await wait(40, until: { self.app.pool.openConnectionCount == 0 })
+        let key = SSHKnownHostsStore.knownKey(host: "127.0.0.1", port: server.port)
+        SSHKnownHostsStore.forget(host: "127.0.0.1", port: server.port)
+        let plain = MenuBarItem(name: "Check: new key", place: .machine(nas.id), run: "true")
+        await model.perform(plain)
+        if let key { SSHKnownHostsStore.trust(key, host: "127.0.0.1", port: server.port) }
+        check(
+            "a machine whose key hasn't been trusted is turned down, with what to do",
+            asking.failures.last?.problem?.contains("hasn't been told to trust") == true,
+            asking.failures.last?.problem ?? "no failure shown"
+        )
     }
 
     // MARK: Terminal helpers

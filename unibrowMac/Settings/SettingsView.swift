@@ -2,11 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Mac app's settings: bringing machines over from the iPhone, the
-/// terminal's look and its snippets, the app's icon, and the SSH servers this
-/// Mac has been told to trust.
+/// terminal's look and its snippets, the menu bar, the app's icon, and the
+/// SSH servers this Mac has been told to trust.
 struct SettingsView: View {
     enum Tab: String {
-        case general, terminal, snippets, appIcon, trustedServers
+        case general, terminal, snippets, menuBar, appIcon, trustedServers
     }
 
     /// The key the open tab is kept under, so a window can ask for one:
@@ -26,6 +26,9 @@ struct SettingsView: View {
             SnippetsSettings()
                 .tabItem { Label("Snippets", systemImage: "curlybraces") }
                 .tag(Tab.snippets)
+            MenuBarSettings()
+                .tabItem { Label("Menu Bar", systemImage: "menubar.rectangle") }
+                .tag(Tab.menuBar)
             AppIconSettings()
                 .tabItem { Label("App Icon", systemImage: "app.badge") }
                 .tag(Tab.appIcon)

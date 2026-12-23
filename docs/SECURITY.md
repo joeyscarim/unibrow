@@ -224,7 +224,7 @@ It can't read the rest of your home folder, and it has no access to the camera, 
 
 A Release build, which is what `make mac-install` puts in `/Applications`, is signed with exactly those four. Xcode adds a fifth to builds signed for development (`get-task-allow`, which lets a debugger attach); Release builds leave it out, so with the hardened runtime, and System Integrity Protection on as it is by default, another program on your Mac can't attach to Unibrow as a debugger and read the passwords it's holding. Debug builds (`make mac`) keep it.
 
-**One piece runs outside the sandbox: the Dock tile plug-in.** It keeps the icon you chose in Settings on the Dock while the app is closed (`unibrowDockTile/`). macOS has the Dock load a plug-in like this into a helper program of its own (`com.apple.dock.external.extra`), which isn't sandboxed, so it's written to do one thing:
+**Scripts you put in its scripts folder run outside the sandbox** (see [The menu bar](#the-menu-bar)), and so does one piece of the app: **the Dock tile plug-in.** It keeps the icon you chose in Settings on the Dock while the app is closed (`unibrowDockTile/`). macOS has the Dock load a plug-in like this into a helper program of its own (`com.apple.dock.external.extra`), which isn't sandboxed, so it's written to do one thing:
 
 - It draws one of the pictures built into it. It makes no network connections, and reads no files but those pictures and its own one-line settings file.
 - It never sees a server, a password, or anything a server sent. The app doesn't share its settings or its container with it.
@@ -327,6 +327,26 @@ A terminal window is an SSH session as your user on one machine, signed in with 
 
 **Snippets** are kept as plain text in the app's settings, like on the iPhone, so don't put a password in one. Demo mode in debug builds has snippets of its own and never reads or changes yours.
 
+### The menu bar
+
+Settings → Menu Bar puts commands of your own in a menu at the top of the screen. Each runs on a machine over SSH, or is a script of yours run on this Mac.
+
+**On a machine**, a command runs the way a quick action does: in your login shell, signed in with the machine's SSH password, with no window. What's different:
+
+- **sudo's password is asked for, used once, and dropped.** The command's shell is told (with `SUDO_PROMPT`) to have `sudo` print a marker, made new for each run, in place of its prompt. When Unibrow sees it, it asks you for the password in an alert of its own and types it at the prompt, where `sudo` has turned off echoing, so it isn't in what the command prints. It's never saved, in the Keychain or anywhere else, and the next run asks again. The marker is in the command's environment, so a program the command runs could print it too and be sent what you type, the same as such a program could get a password in a terminal by printing a prompt that looks like `sudo`'s. Other programs on the machine never see it. A rule in `/etc/sudoers.d` on the machine that lets the command run without a password means nothing is asked.
+- **No window, so a new or changed server key is refused**, as for transfers. Open a terminal on the machine once and trust its key there.
+- **A switch's check runs each time the menu opens, and asks nothing.** One that would need a password is stopped, and the checkmark stays as it was.
+- **A machine's SSH password** is asked for when none is saved, with Remember in Keychain on, like a window's.
+
+**On this Mac**, a menu item runs a script from the app's scripts folder, `~/Library/Application Scripts/com.joeyscarim.unibrow/` (Settings → Menu Bar → Show in Finder). You make the folder, once; Settings shows the line to type. The sandbox won't let the app start `sudo` itself, or run a program it wrote itself, so this is the way Apple provides for an app like this to run something of yours:
+
+- **The app can read the folder and run what's in it, but can't write to it.** Nothing the app does, and nothing a server sends it, can put a script there or change one. Only you can.
+- **A script runs as you, outside the sandbox**, with everything you can reach. So only put scripts there that you'd run yourself.
+- **It gets the arguments you typed for the item, split into words, and nothing else.** No server's data reaches it. It has no terminal, so `sudo` in it can't ask for a password: it needs a rule in `/etc/sudoers.d` for the command. Keep such a rule to exact commands, for example `/usr/bin/pmset -a disablesleep 1`, not `pmset` with any arguments.
+- **What it prints** is shown when it fails, and otherwise dropped.
+
+The items are kept in the app's settings on this Mac. Backups don't carry them, so nothing imported from a backup becomes something that runs on this Mac.
+
 ### Transfers in the background
 
 Each transfer opens connections of its own, so closing a window doesn't stop it. A transfer has no window to show a fingerprint in, so it **refuses an SSH server key that's new or has changed**; the key is trusted when a window first connects. Settings → Trusted Servers lists the trusted keys and can forget them.
@@ -347,6 +367,8 @@ Quitting while transfers run asks first, then stops them and waits a few seconds
 | Machines (no passwords), favorites, snippets, settings | UserDefaults, in the app's container | App Sandbox |
 | SMB and SSH passwords | Login keychain (`com.joeyscarim.unibrow`) | Only Unibrow can read them without asking |
 | SSH host keys (public) | UserDefaults, in the app's container | App Sandbox |
+| Menu bar items | UserDefaults, in the app's container | App Sandbox |
+| Scripts for the menu bar | `~/Library/Application Scripts/<the app's folder>/` | The app can read and run them, not change them |
 | Copies for Quick Look, other apps and drags | `tmp/Unibrow-<UUID>/` in the app's container | App Sandbox; deleted as above |
 | Downloads | Your Downloads folder, or where you chose | Ordinary files, marked as downloaded |
 | The name of the chosen Dock icon | `~/Library/Preferences/com.joeyscarim.unibrow.DockTile.plist`, kept by the Dock tile plug-in outside the container | None needed: one word, like `cyclops` |

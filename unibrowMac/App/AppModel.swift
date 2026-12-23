@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Everything the Mac app's windows share: the saved machines, whether they
 /// answer, the SSH connections, favorites, snippets, the transfer queue, the
-/// files open in other apps and the chosen app icon.
+/// files open in other apps, the chosen app icon, and the menu bar's items
+/// and where the app shows itself.
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -18,6 +19,9 @@ final class AppModel: ObservableObject {
     let queue = TransferQueue()
     let editing: EditSessions
     let dockIcon = DockIconController()
+    let menuBarItems: MenuBarItemsStore
+    let menuBar: MenuBarModel
+    let presence = AppPresence()
 
     /// Set in demo mode, to open places without a server.
     private(set) var demo: DemoContent?
@@ -61,6 +65,9 @@ final class AppModel: ObservableObject {
         #endif
         // The demo has snippets of its own, kept apart from the real ones.
         snippets = demo?.snippets ?? SSHSnippetsStore()
+        // And menu bar items of its own.
+        menuBarItems = demo?.menuBarItems ?? MenuBarItemsStore()
+        menuBar = MenuBarModel(items: menuBarItems, defaults: demo?.menuBarDefaults ?? .standard)
 
         queue.objectWillChange
             .receive(on: DispatchQueue.main)

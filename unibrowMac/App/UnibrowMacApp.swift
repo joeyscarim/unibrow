@@ -5,13 +5,17 @@ import SwiftUI
 /// and SFTP, and move files to and from them.
 @main
 struct UnibrowMacApp: App {
+    static let browserWindow = "browser"
     static let transfersWindow = "transfers"
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel.shared
+    /// Read here as a setting, not by watching `AppPresence`: a scene
+    /// watching an object crashes SwiftUI (macOS 26/27) when a window opens.
+    @AppStorage(AppPresence.showInKey) private var showIn = AppPresence.ShowIn.dock
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.browserWindow) {
             BrowserWindow()
                 .stores(app)
         }
@@ -56,6 +60,20 @@ struct UnibrowMacApp: App {
             SettingsView()
                 .stores(app)
         }
+
+        // Taking the icon out of the menu bar (⌘-dragging it away) is the
+        // same as choosing the Dock only in Settings.
+        MenuBarExtra(isInserted: Binding(
+            get: { showIn != .dock },
+            set: { if !$0 { app.presence.showIn = .dock } }
+        )) {
+            MenuBarMenu()
+                .stores(app)
+        } label: {
+            Image(systemName: "eyebrow")
+                .accessibilityLabel("Unibrow")
+        }
+        .menuBarExtraStyle(.menu)
     }
 }
 
@@ -71,6 +89,9 @@ extension View {
             .environmentObject(app.queue)
             .environmentObject(app.editing)
             .environmentObject(app.dockIcon)
+            .environmentObject(app.menuBarItems)
+            .environmentObject(app.menuBar)
+            .environmentObject(app.presence)
     }
 }
 
@@ -213,6 +234,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         AppModel.shared.startStatusChecks()
         AppModel.shared.dockIcon.start()
+        AppModel.shared.presence.start()
+        AppModel.shared.menuBar.start()
     }
 
     #if DEBUG
