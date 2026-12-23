@@ -33,9 +33,9 @@ struct PasswordPrompt: Identifiable {
     static let refused = "That username and password weren't accepted."
 }
 
-/// One terminal, which a browser window shows in place of files: the machine
-/// it's for, the shell open on it, and what it takes to get there (a
-/// password, a yes to the server's key).
+/// One terminal, which a browser tab is, or which shows in a pane under a
+/// tab's files: the machine it's for, the shell open on it, and what it takes
+/// to get there (a password, a yes to the server's key).
 @MainActor
 final class TerminalModel: ObservableObject {
     enum Phase: Equatable {
@@ -63,6 +63,9 @@ final class TerminalModel: ObservableObject {
     /// Whether a shell has been open in this terminal, so there may be
     /// something on the screen worth keeping in view.
     @Published private(set) var hasConnected = false
+    /// Whether its view has the keyboard, so the window's keys go to it and
+    /// not to the files next to it.
+    @Published var hasKeyboard = false
 
     /// The window (or tab) it's in.
     weak var window: NSWindow?

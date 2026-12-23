@@ -11,6 +11,9 @@ struct BrowserTab: Codable, Hashable {
         case location(BrowserModel.Location)
         /// A new shell, which may start with something (see `AppModel.leave`).
         case terminal(TerminalRequest)
+        /// A shell that's already open, moving here from a pane under another
+        /// tab's files (see `AppModel.handOver`).
+        case moved(TerminalRequest)
     }
 
     /// nil starts with nothing chosen.

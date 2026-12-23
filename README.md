@@ -48,7 +48,7 @@ A Mac app for the same machines, built on the same code: it moves files to and f
 - **Organize**: rename, move, delete and make folders.
 - **Quick Look**: press Space to preview a file.
 - **Open With**: open a file in another app, and saving there uploads it back.
-- **Terminal**: an SSH session on any machine with SSH, from its Terminal row in the sidebar, in the same window as its files. More in tabs, as many as you like, starting in the folder you're browsing. Find, themes, fonts and text size.
+- **Terminal**: an SSH session on any machine with SSH, in a tab of its own from its Terminal row in the sidebar, as many as you like, starting in the folder you're browsing. Or ⌘J for one in a pane under the files, which can be moved out to a tab. Find, themes, fonts and text size.
 - **Snippets and quick actions**: the same saved commands as on the iPhone, in folders, from a menu. A quick action runs in a window that shows what it printed, and can carry on in a terminal.
 - **Menu bar**: commands of your own in a menu at the top of the screen, as actions or as switches with a checkmark (like turning sleep off and on). They run on a machine over SSH, asking for the password when `sudo` wants one, or as scripts of yours on the Mac. Your quick actions can go there too, each on the machine you choose. Unibrow can show in the Dock, the menu bar or both, and open at login.
 - **Your machines**: add them on the Mac, or import a backup from the iPhone, which brings its snippets too. Backups leave passwords out, so each is typed once.

@@ -8,7 +8,8 @@ struct MachineFormRequest: Identifiable {
 }
 
 /// One browser window, or a tab of one: machines and favorites down the
-/// side, and in the middle the open folder's files or a machine's terminal.
+/// side, and in the middle the open folder's files, with a terminal pane
+/// under them when it's asked for (⌘J); or a machine's terminal.
 struct BrowserWindow: View {
     /// What a tab starts by showing. nil for a window opened by itself.
     var tab: BrowserTab?
@@ -30,7 +31,7 @@ struct BrowserWindow: View {
                     // One view a shell: another machine's is a new one.
                     .id(ObjectIdentifier(terminal))
             } else {
-                BrowserDetail(model: model, machineForm: $model.machineForm)
+                FilesAndPane(model: model, machineForm: $model.machineForm)
                     .searchable(text: $model.filter, placement: .toolbar, prompt: "Filter")
             }
         }
@@ -38,14 +39,23 @@ struct BrowserWindow: View {
         .navigationSubtitle(model.subtitle)
         .toolbar { toolbar }
         .focusedSceneObject(model)
-        .focusedSceneObject(model.shownTerminal)
+        // The terminal tab, or the pane while it has the keyboard: the
+        // Terminal menu acts on it.
+        .focusedSceneObject(model.keyboardTerminal)
         .background(WindowReader { window in
             model.window = window
             if let window { BrowserTabs.arrived(window, as: tab) }
         })
         .onAppear(perform: openTab)
         .onChange(of: model.sidebarSelection) { _, item in
-            if let item { model.open(item) }
+            // A ⌘-click opens the row in a new tab, as in Finder.
+            let event = NSApp.currentEvent
+            let inNewTab = event.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.modifierFlags.contains(.command) } ?? false
+            if let item {
+                model.open(item, inNewTab: inNewTab)
+            } else {
+                model.sidebarCleared(inNewTab: inNewTab)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             // Not `onDisappear`, which also runs when the window is only out of sight.
@@ -60,6 +70,7 @@ struct BrowserWindow: View {
             case .settings: openSettings()
             case .terminal(let terminal): TerminalWindows.open(terminal, with: openWindow)
             case .quickAction(let quickAction): openWindow(id: TerminalWindows.quickAction, value: quickAction)
+            case .tab(let opening): BrowserTabs.open(opening, with: openWindow)
             }
         }
         .placePrompts(for: model)
@@ -80,11 +91,13 @@ struct BrowserWindow: View {
         guard let opening = tab?.opening, model.sidebarSelection == nil, model.shownTerminal == nil else { return }
         switch opening {
         case .item(let item):
-            model.sidebarSelection = item
+            model.start(with: item)
         case .location(let location):
             model.go(to: location)
         case .terminal(let request):
             model.showTerminal(on: request.machineID, request: request)
+        case .moved(let request):
+            if let terminal = app.takeMovingTerminal(for: request.token) { model.adopt(terminal) }
         }
     }
 
@@ -169,27 +182,125 @@ struct BrowserWindow: View {
                 .help("Read this folder again")
         }
         ToolbarItem {
-            Button {
-                guard let machine = model.machine else { return }
-                if let folder = model.terminalFolder {
-                    TerminalWindows.open(machine, in: folder, with: openWindow)
-                } else {
-                    TerminalWindows.open(machine, with: openWindow)
-                }
+            Menu {
+                Button(model.paneTerminal == nil ? "Show Terminal Pane" : "Hide Terminal Pane") { model.togglePane() }
+                Button("New Terminal Tab") { openTerminalTab() }
             } label: {
                 Label("Terminal", systemImage: "apple.terminal")
+            } primaryAction: {
+                openTerminalTab()
             }
-            .disabled(model.machine?.appearsInTerminal != true)
+            .disabled(!model.canShowPane)
             .help(terminalHelp)
         }
+    }
+
+    private func openTerminalTab() {
+        guard let machine = model.machine, machine.appearsInTerminal else { return }
+        TerminalWindows.open(model.newTerminalRequest(on: machine.id), with: openWindow)
     }
 
     private var terminalHelp: String {
         guard let machine = model.machine else { return "Open a terminal on this machine, in a new tab" }
         guard machine.appearsInTerminal else { return "\(machine.name) isn't set up to open terminals" }
-        return model.terminalFolder == nil
-            ? "Open a terminal on \(machine.name), in a new tab"
-            : "Open a terminal in this folder, in a new tab"
+        let place = model.terminalFolder == nil ? "on \(machine.name)" : "in this folder"
+        return "Open a terminal \(place) in a new tab, or under the files (⌘J)"
+    }
+}
+
+/// The files, and under them the pane with a shell on their machine while
+/// it's showing. The line between them can be dragged; the pane's height is
+/// remembered.
+private struct FilesAndPane: View {
+    @ObservedObject var model: BrowserModel
+    @Binding var machineForm: MachineFormRequest?
+    @AppStorage("mac_terminal_pane_height") private var paneHeight = 220.0
+    @State private var dragStart: Double?
+
+    /// Room the pane leaves for the files above it, and the least it takes.
+    private static let filesHeight = 160.0
+    private static let smallest = 90.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                BrowserDetail(model: model, machineForm: $machineForm)
+                if let pane = model.paneTerminal {
+                    divider(in: geometry.size.height)
+                    VStack(spacing: 0) {
+                        TerminalPaneBar(model: model, terminal: pane)
+                        TerminalPane(model: pane, isPane: true, takesKeyboard: model.paneTakesKeyboard)
+                            // One view a shell: another machine's is a new one.
+                            .id(ObjectIdentifier(pane))
+                    }
+                    .frame(height: height(in: geometry.size.height))
+                }
+            }
+        }
+    }
+
+    private func height(in total: Double, for wanted: Double? = nil) -> Double {
+        let largest = max(Self.smallest, total - Self.filesHeight)
+        return min(max(wanted ?? paneHeight, Self.smallest), largest)
+    }
+
+    private func divider(in total: Double) -> some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(height: 9)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.rowResize)
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { drag in
+                                let start = dragStart ?? height(in: total)
+                                dragStart = start
+                                paneHeight = height(in: total, for: start - drag.translation.height)
+                            }
+                            .onEnded { _ in dragStart = nil }
+                    )
+            }
+            .zIndex(1)
+    }
+}
+
+/// Along the top of the terminal pane: whose shell it is, and what can be
+/// done with it.
+private struct TerminalPaneBar: View {
+    @ObservedObject var model: BrowserModel
+    @ObservedObject var terminal: TerminalModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "apple.terminal")
+                .foregroundStyle(.secondary)
+            Text(terminal.title)
+                .fontWeight(.medium)
+                .lineLimit(1)
+            if !terminal.subtitle.isEmpty {
+                Text(terminal.subtitle)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Button { model.paneGoToFolder() } label: { Label("Go to This Folder", systemImage: "arrow.turn.down.right") }
+                .disabled(!model.paneCanGoToFolder)
+                .help("Type the way to the folder showing above into the shell")
+            Button { model.movePaneToNewTab() } label: { Label("Move to New Tab", systemImage: "macwindow.badge.plus") }
+                .help("Move this shell to a tab of its own, as it is")
+            Button { model.hidePane() } label: { Label("Hide", systemImage: "chevron.down") }
+                .help("Hide the pane (⌘J). The shell stays open.")
+            Button { model.closePaneShell() } label: { Label("Close", systemImage: "xmark") }
+                .help("Close the shell")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+        .background(.bar)
     }
 }
 

@@ -1359,8 +1359,7 @@ final class WindowCheck {
             await nothingToConnectTo(nas)
         }
         await terminalInSidebar(browser, demo)
-        // The browser window keeps its own, disconnected, until it closes.
-        let left = app.terminals.allObjects.filter { $0.window !== browser.window || $0.phase == .connected }.map { "terminal “\($0.title)” (\($0.phase), \($0.window == nil ? "no window" : "in a window"))" }
+        let left = app.terminals.allObjects.filter { $0.window != nil || $0.phase == .connected }.map { "terminal “\($0.title)” (\($0.phase), \($0.window == nil ? "no window" : "in a window"))" }
             + app.quickActions.allObjects.map { "quick action “\($0.title)” (\($0.window == nil ? "no window" : "in a window"))" }
         check(
             "no terminal tab or quick action window is left open", left.isEmpty,
@@ -1968,77 +1967,182 @@ final class WindowCheck {
         )
     }
 
-    /// A machine's terminal as a row of the sidebar: shown where its files
-    /// were, kept while the window shows them again, and another shell on
-    /// the same machine in a tab. With a server it's a real shell (its key
-    /// trusted by `shells`); without one, the terminal says there's nothing
-    /// to connect to.
+    /// A machine's terminal as a row of the sidebar, which opens a tab of
+    /// its own; a place chosen in a terminal tab, which does too; and the
+    /// pane under a tab's files (⌘J): kept while another machine's files
+    /// show, hidden and shown again, moved out to a tab as it is, and gone
+    /// when its shell ends. With a server they're real shells (its key
+    /// trusted by `shells`); without one, they say there's nothing to
+    /// connect to.
     private func terminalInSidebar(_ browser: BrowserModel, _ demo: DemoContent) async {
-        let nas = demo.machines[0]
+        let nas = demo.machines[0], web = demo.machines[1]
         let hasServer = DemoMode.terminalServer != nil
         let sftp = nas.placeID(of: .sftp(startFolder: nil))
-        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
+        let sftpItem = SidebarItem.place(machineID: nas.id, placeID: sftp)
+        browser.sidebarSelection = sftpItem
         _ = await wait(until: { browser.phase == .loaded && browser.location?.placeID == sftp && !browser.isListing })
         await go("/home/sam/docker", browser)
-        let folder = browser.location?.path
+        browser.window?.orderFront(nil)
 
+        // The Terminal row, chosen in a tab showing files: a new tab.
+        let before = Set(app.terminals.allObjects.map(ObjectIdentifier.init))
         browser.sidebarSelection = .terminal(machineID: nas.id)
-        let shown = await wait(until: { browser.shownTerminal?.request.machineID == nas.id && browser.shownTerminal?.window === browser.window })
+        var tab: TerminalModel?
+        _ = await wait(until: {
+            tab = self.app.terminals.allObjects.first { !before.contains(ObjectIdentifier($0)) && $0.window != nil }
+            return tab != nil
+        })
+        guard let tab else { return check("a machine's Terminal row opens a terminal", false) }
+        let joined = tab.window.map { browser.window?.tabbedWindows?.contains($0) == true } == true
+        _ = await wait(until: { browser.sidebarSelection == sftpItem })
         check(
-            "a machine's Terminal row in the sidebar shows a terminal in the same window",
-            shown && browser.window?.title == "Attic NAS", browser.window?.title ?? "no window"
+            "a machine's Terminal row opens its terminal in a new tab, and the tab with the files stays as it was",
+            joined && tab.window !== browser.window && browser.shownTerminal == nil && browser.location?.path == "/home/sam/docker"
+                && browser.sidebarSelection == sftpItem,
+            "\(browser.window?.tabbedWindows?.count ?? 0) tabs, files tab selects \(String(describing: browser.sidebarSelection))"
         )
-        guard let terminal = browser.shownTerminal else { return }
         if hasServer {
-            let connected = await wait(15, until: { terminal.phase == .connected && terminal.view != nil })
-            if connected, let view = terminal.view {
-                await settle(1_200)
-                await typeLine("printf 'kep%st\\n' -", into: view)
-                check("…which is a shell on the machine", await shows("kep-t", view), screen(view))
-            } else {
-                check("…which is a shell on the machine", false, "\(terminal.phase)")
-            }
-        } else {
-            _ = await wait(until: { if case .unavailable = terminal.phase { true } else { false } })
-            check("…which says when there's nothing to connect to", { if case .unavailable = terminal.phase { true } else { false } }(), "\(terminal.phase)")
+            let went = await wait(20, until: { tab.phase == .connected && tab.view?.text.contains("cd '/home/sam/docker'") == true })
+            check("…and it starts in the folder the files were in", went, tab.view.map(screen) ?? "\(tab.phase)")
         }
         await settle(600)
         picture("sidebar-terminal")
-        let view = terminal.view
 
-        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
-        let back = await wait(until: { browser.shownTerminal == nil })
-        check(
-            "choosing the place again goes back to the folder it was in",
-            back && browser.location?.path == folder && browser.phase == .loaded,
-            "\(back ? "back" : "still on the terminal"), \(browser.location?.path ?? "nowhere"), \(browser.phase), selected \(String(describing: browser.sidebarSelection))"
-        )
-        check("…and the shell stays open meanwhile", !hasServer || terminal.phase == .connected, "\(terminal.phase)")
-        browser.sidebarSelection = .terminal(machineID: nas.id)
-        let again = await wait(until: { browser.shownTerminal === terminal })
-        let kept = !hasServer || (terminal.view === view && terminal.view?.text.contains("kep-t") == true)
-        check("choosing Terminal again shows the same shell, with what was on its screen", again && kept)
-
-        // Another shell on the same machine is another tab.
-        browser.window?.orderFront(nil)
-        if let tab = await openTerminal(TerminalRequest(machineID: nas.id)) {
-            let joined = tab.window.map { browser.window?.tabbedWindows?.contains($0) == true } == true
+        // A place chosen in the terminal tab: a tab of files next to it.
+        if let tabModel = app.browsers.allObjects.first(where: { $0.window === tab.window }) {
+            let browsersBefore = Set(app.browsers.allObjects.map(ObjectIdentifier.init))
+            tab.window?.orderFront(nil)
+            tabModel.sidebarSelection = sftpItem
+            var files: BrowserModel?
+            _ = await wait(until: {
+                files = self.app.browsers.allObjects.first { !browsersBefore.contains(ObjectIdentifier($0)) && $0.location?.placeID == sftp && $0.window != nil }
+                return files != nil
+            })
+            _ = await wait(until: { tabModel.sidebarSelection == .terminal(machineID: nas.id) })
             check(
-                "another terminal on the same machine opens in a tab of the window, with a shell of its own",
-                tab !== terminal && tab.window !== browser.window && joined, "\(browser.window?.tabbedWindows?.count ?? 0) tabs"
+                "a place chosen in a terminal tab opens in a tab of files, and the terminal stays",
+                files != nil && tabModel.shownTerminal === tab && tabModel.location == nil && tabModel.sidebarSelection == .terminal(machineID: nas.id),
+                "selects \(String(describing: tabModel.sidebarSelection))"
             )
-            if hasServer { _ = await wait(15, until: { tab.phase == .connected }) }
-            await settle(800)
-            picture("terminal-tab")
-            await close(tab.window)
-            check("closing a tab leaves the window it was next to as it was", browser.shownTerminal === terminal && (!hasServer || terminal.phase == .connected))
+            await close(files?.window)
         } else {
-            check("another terminal on the same machine opened", false)
+            check("the terminal tab has a browser window of its own", false)
         }
+        await close(tab.window)
 
-        terminal.disconnect()
-        browser.sidebarSelection = .place(machineID: nas.id, placeID: sftp)
-        _ = await wait(until: { browser.shownTerminal == nil })
+        // An empty tab shows a terminal itself, as Open in New Tab does.
+        let opened = Set(app.terminals.allObjects.map(ObjectIdentifier.init))
+        browser.window?.orderFront(nil)
+        app.requestWindow(.tab(.item(.terminal(machineID: nas.id))))
+        var own: TerminalModel?
+        _ = await wait(until: {
+            own = self.app.terminals.allObjects.first { !opened.contains(ObjectIdentifier($0)) && $0.window != nil }
+            return own != nil
+        })
+        let ownModel = app.browsers.allObjects.first { $0.window != nil && $0.window === own?.window }
+        check(
+            "a tab with nothing in it yet shows the terminal itself",
+            own != nil && ownModel?.shownTerminal === own && ownModel?.sidebarSelection == .terminal(machineID: nas.id)
+        )
+        await close(own?.window)
+
+        // The pane: ⌘J.
+        browser.window?.orderFront(nil)
+        check("a tab showing a machine's files can have a pane with a shell", browser.canShowPane && browser.paneTerminal == nil)
+        browser.togglePane()
+        guard let pane = browser.paneTerminal else { return check("⌘J shows a pane under the files", false) }
+        check(
+            "⌘J shows a pane under the files with a shell on their machine, and the files stay",
+            pane.request.machineID == nas.id && pane.window === browser.window && browser.shownTerminal == nil && browser.location?.path == "/home/sam/docker"
+        )
+        if hasServer {
+            let ready = await wait(20, until: { pane.phase == .connected && pane.view?.text.contains("cd '/home/sam/docker'") == true })
+            check("…which starts in the folder that's open", ready, pane.view.map(screen) ?? "\(pane.phase)")
+            if ready, let view = pane.view {
+                _ = await wait(3, until: { browser.window?.firstResponder === view })
+                _ = await wait(3, until: { browser.keyboardTerminal === pane })
+                check(
+                    "…and takes the keyboard, so the file commands are off while it has it",
+                    browser.window?.firstResponder === view && browser.keyboardTerminal === pane
+                )
+                await settle(1_000)
+                await typeLine("printf 'pa%sne\\n' -", into: view)
+                check("what's typed in the pane reaches the shell", await shows("pa-ne", view), screen(view))
+                await go("/home/sam", browser)
+                browser.paneGoToFolder()
+                check("Go to This Folder types the way to the folder showing", await shows("cd '/home/sam'", view), screen(view))
+            }
+        } else {
+            _ = await wait(until: { if case .unavailable = pane.phase { true } else { false } })
+            check("…which says when there's nothing to connect to", { if case .unavailable = pane.phase { true } else { false } }(), "\(pane.phase)")
+        }
+        await settle(600)
+        picture("terminal-pane")
+
+        // Another machine's files, and back.
+        let webItem = SidebarItem.place(machineID: web.id, placeID: web.placeID(of: web.places[0]))
+        browser.sidebarSelection = webItem
+        _ = await wait(until: { browser.location?.machineID == web.id && browser.phase == .loaded })
+        check(
+            "going to another machine's files hides the pane and keeps its shell",
+            browser.paneTerminal == nil && browser.terminal(on: nas.id) === pane && browser.keyboardTerminal == nil && (!hasServer || pane.phase == .connected)
+        )
+        browser.sidebarSelection = sftpItem
+        _ = await wait(until: { browser.location?.placeID == sftp && browser.phase == .loaded })
+        let kept = !hasServer || pane.view?.text.contains("pa-ne") == true
+        _ = await wait(until: { browser.paneTerminal != nil })
+        await settle(400)
+        check(
+            "coming back shows the same shell, with what was on its screen, and leaves the keyboard with the files",
+            browser.paneTerminal === pane && kept && browser.keyboardTerminal == nil,
+            "keyboard with \(browser.keyboardTerminal == nil ? "the files" : "the pane")"
+        )
+
+        // Hidden and shown again.
+        browser.togglePane()
+        check("⌘J again hides it and keeps the shell", browser.paneTerminal == nil && browser.terminal(on: nas.id) === pane)
+        browser.togglePane()
+        check("…and once more shows the same one", browser.paneTerminal === pane)
+
+        // Moved out to a tab of its own.
+        let view = pane.view
+        browser.movePaneToNewTab()
+        let moved = await wait(until: { pane.window != nil && pane.window !== browser.window })
+        let movedModel = app.browsers.allObjects.first { $0.window != nil && $0.window === pane.window }
+        check(
+            "Move to New Tab takes the same shell to a tab of its own, next to the files",
+            moved && movedModel?.shownTerminal === pane && browser.paneTerminal == nil && browser.terminal(on: nas.id) == nil
+                && pane.window.map { browser.window?.tabbedWindows?.contains($0) == true } == true
+        )
+        if hasServer, let view {
+            check(
+                "…with the same view and what was on its screen, still connected",
+                pane.view === view && view.text.contains("pa-ne") && pane.phase == .connected, screen(view)
+            )
+            await settle(600)
+            await typeLine("printf 'mov%sed\\n' -", into: view)
+            check("…and it still takes what's typed", await shows("mov-ed", view), screen(view))
+        }
+        await settle(400)
+        picture("terminal-pane-moved")
+        await close(pane.window)
+
+        // A pane whose shell ends by itself goes with it.
+        browser.window?.orderFront(nil)
+        browser.togglePane()
+        if let second = browser.paneTerminal, second !== pane {
+            if hasServer, await wait(20, until: { second.phase == .connected && second.view != nil }), let view = second.view {
+                await settle(1_000)
+                await typeLine("exit", into: view)
+                check("a pane whose shell exits closes", await wait(until: { browser.paneTerminal == nil && browser.terminal(on: nas.id) == nil }))
+            } else {
+                browser.closePaneShell()
+                check("closing the pane's shell closes the pane", browser.paneTerminal == nil && browser.terminal(on: nas.id) == nil)
+            }
+        } else {
+            check("⌘J after a move opens a new shell in the pane", false)
+        }
+        await settle(300)
     }
 
     // MARK: Terminal helpers

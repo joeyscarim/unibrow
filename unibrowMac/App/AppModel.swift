@@ -43,6 +43,8 @@ final class AppModel: ObservableObject {
         case transfers, settings
         case terminal(TerminalRequest)
         case quickAction(QuickActionRequest)
+        /// A tab next to the browser window in front, showing this.
+        case tab(BrowserTab.Opening)
     }
 
     /// One ask for a window. Taken by the browser window that answers, so no
@@ -64,6 +66,9 @@ final class AppModel: ObservableObject {
     /// What terminals on their way to opening start with, by the
     /// number on their request.
     private var terminalStarts: [UUID: TerminalStart] = [:]
+    /// Shells on their way from one window to another (a pane taken out to
+    /// a tab of its own), by the number on their request.
+    private var movingTerminals: [UUID: TerminalModel] = [:]
 
     /// Passwords typed with "Remember" off: kept until the app quits.
     private var unsavedPasswords: [String: String] = [:]
@@ -210,6 +215,21 @@ final class AppModel: ObservableObject {
 
     func takeStart(for token: UUID) -> TerminalStart? {
         terminalStarts.removeValue(forKey: token)
+    }
+
+    /// Holds a terminal, shell and all, for the tab about to open with it.
+    /// If no tab takes it, it's hung up.
+    func handOver(_ terminal: TerminalModel) {
+        let token = terminal.request.token
+        movingTerminals[token] = terminal
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            self?.movingTerminals.removeValue(forKey: token)?.shutDown()
+        }
+    }
+
+    func takeMovingTerminal(for token: UUID) -> TerminalModel? {
+        movingTerminals.removeValue(forKey: token)
     }
 
     /// How many terminals have a shell open, and quick actions a command running.

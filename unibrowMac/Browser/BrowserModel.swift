@@ -192,8 +192,12 @@ final class BrowserModel: ObservableObject {
     /// A folder is being read, which the path bar shows with a spinner.
     @Published private(set) var isListing = false
 
-    /// The terminal the window shows in place of files, if it's showing one.
+    /// The terminal this tab is, if it's a terminal tab. A tab is files or a
+    /// terminal and stays that way: the other kind opens in a tab of its own.
     @Published private(set) var shownTerminal: TerminalModel?
+    /// The machines whose pane is showing under this tab's files. Going to
+    /// another machine's files hides it, and coming back shows it again.
+    @Published private var panesShown: Set<UUID> = []
     /// The snippet editor, opened from a terminal's toolbar.
     @Published var newSnippet: SnippetDraft?
 
@@ -204,14 +208,24 @@ final class BrowserModel: ObservableObject {
     weak var window: NSWindow? {
         didSet {
             guard window !== oldValue else { return }
-            for terminal in terminals.values { terminal.window = window }
+            shownTerminal?.window = window
+            for terminal in paneTerminals.values { terminal.window = window }
         }
     }
+
+    /// In a sheet's small browser, which has no tabs.
+    let isChooser: Bool
+    /// The pane takes the keyboard when it next appears: when it's asked
+    /// for, not when the tab comes back to its machine.
+    private(set) var paneTakesKeyboard = false
 
     private(set) var session: PlaceSession?
     /// The sidebar row the window last selected by itself, so that change
     /// isn't taken for a click.
     private var syncedSidebarItem: SidebarItem?
+    /// The row for what the tab shows, which the sidebar goes back to when a
+    /// click opens something in another tab instead.
+    private var shownItem: SidebarItem?
     private var allEntries: [RemoteFileEntry] = []
     private var loadTask: Task<Void, Never>?
     private var workTask: Task<Void, Never>?
@@ -221,17 +235,18 @@ final class BrowserModel: ObservableObject {
     /// request it's waiting on.
     private var passwordWaiter: (request: UUID, continuation: CheckedContinuation<String?, Never>)?
     private var observations: Set<AnyCancellable> = []
-    /// The window's shells, one a machine at most, kept while it shows
-    /// something else. Another shell on the same machine is another tab.
-    private var terminals: [UUID: TerminalModel] = [:]
-    /// What each shell says changed, passed on so the toolbar and the
-    /// sidebar keep up.
-    private var terminalObservations: [UUID: AnyCancellable] = [:]
+    /// The shells in the pane under the files, one a machine at most, kept
+    /// while it's hidden.
+    private var paneTerminals: [UUID: TerminalModel] = [:]
+    /// What each shell says changed, passed on so the toolbar, the sidebar
+    /// and the menus keep up; and for a pane, its shell ending.
+    private var terminalObservations: [ObjectIdentifier: Set<AnyCancellable>] = [:]
 
     /// - Parameter isChooser: true for the small browser a sheet picks a
     ///   folder with, which isn't a window of its own.
     init(isChooser: Bool = false) {
         app = .shared
+        self.isChooser = isChooser
         showsHiddenFiles = UserDefaults.standard.bool(forKey: Self.hiddenFilesKey)
         viewStyle = UserDefaults.standard.string(forKey: Self.viewStyleKey).flatMap(FileViewStyle.init(rawValue:)) ?? .list
         if !isChooser { app.browsers.add(self) }
@@ -316,20 +331,25 @@ final class BrowserModel: ObservableObject {
 
     // MARK: - Getting around
 
-    func open(_ item: SidebarItem) {
+    /// Opens a sidebar row: here, or in a new tab. A terminal is always a
+    /// new tab unless this one has nothing in it yet, and so is a place
+    /// chosen in a terminal tab. `inNewTab` is for a ⌘-click.
+    func open(_ item: SidebarItem, inNewTab: Bool = false) {
         // The window moved the selection itself, to show where it is.
         let wasSynced = item == syncedSidebarItem
         syncedSidebarItem = nil
         if wasSynced { return }
 
+        let isTerminal = if case .terminal = item { true } else { false }
+        let isEmpty = shownItem == nil && shownTerminal == nil && location == nil
+        if !isChooser, inNewTab || (!isEmpty && (isTerminal || shownTerminal != nil)) {
+            openInNewTab(item)
+            restoreSidebarSelection()
+            return
+        }
+        shownItem = item
         switch item {
         case .place(let machineID, let placeID):
-            // Back from a terminal to the place it was showing: the folder
-            // it was in, as it was.
-            if shownTerminal != nil, let location, location.machineID == machineID, location.placeID == placeID {
-                shownTerminal = nil
-                return
-            }
             go(to: Location(machineID: machineID, placeID: placeID, path: ""))
         case .terminal(let machineID):
             showTerminal(on: machineID)
@@ -341,15 +361,73 @@ final class BrowserModel: ObservableObject {
     }
 
     func go(to target: Location, addToHistory: Bool = true) {
-        if shownTerminal != nil {
-            shownTerminal = nil
-            syncSidebar(to: target)
+        // A terminal tab never turns into files.
+        guard shownTerminal == nil else {
+            app.requestWindow(.tab(.location(target)))
+            return
         }
+        // Coming back to a machine whose pane is open shows it, but leaves
+        // the keyboard with the files.
+        paneTakesKeyboard = false
         load(target, addToHistory: addToHistory)
     }
 
-    /// Reads a folder, without leaving a terminal that's showing: a reload
-    /// after an upload, say, happens behind it.
+    /// Shows what a new tab was opened for.
+    func start(with item: SidebarItem) {
+        syncedSidebarItem = nil
+        open(item)
+        if sidebarSelection != item, shownItem == item {
+            syncedSidebarItem = item
+            sidebarSelection = item
+        }
+    }
+
+    /// The sidebar row was deselected: by a ⌘-click on it, which opens it in
+    /// a new tab, or a click beside the rows. Either way it's selected again.
+    func sidebarCleared(inNewTab: Bool) {
+        guard !isChooser, let shownItem else { return }
+        if inNewTab { openInNewTab(shownItem) }
+        restoreSidebarSelection()
+    }
+
+    /// Opens a sidebar row in a tab next to this one: a terminal starts in
+    /// the folder that's open here, if it's on the same machine.
+    func openInNewTab(_ item: SidebarItem) {
+        if case .terminal(let machineID) = item {
+            app.requestWindow(.tab(.terminal(newTerminalRequest(on: machineID))))
+        } else {
+            app.requestWindow(.tab(.item(item)))
+        }
+    }
+
+    /// A new shell on the machine, which goes to the folder that's open here
+    /// if it's on that machine.
+    func newTerminalRequest(on machineID: UUID) -> TerminalRequest {
+        if location?.machineID == machineID, let folder = terminalFolder, let machine = machine(withID: machineID) {
+            return TerminalWindows.request(for: machine, in: folder)
+        }
+        return TerminalRequest(machineID: machineID)
+    }
+
+    /// Puts the sidebar's selection back on what the tab shows, once the
+    /// click that moved it is over.
+    private func restoreSidebarSelection() {
+        Task { @MainActor [weak self] in
+            guard let self, self.sidebarSelection != self.shownItem else { return }
+            self.syncedSidebarItem = self.shownItem
+            self.sidebarSelection = self.shownItem
+        }
+    }
+
+    /// Selects a row for what the tab shows, without it being taken for a click.
+    private func select(_ item: SidebarItem?) {
+        shownItem = item
+        guard sidebarSelection != item else { return }
+        syncedSidebarItem = item
+        sidebarSelection = item
+    }
+
+    /// Reads a folder.
     private func load(_ target: Location, addToHistory: Bool) {
         loadTask?.cancel()
         resolveHostKey(trusted: false)
@@ -396,7 +474,9 @@ final class BrowserModel: ObservableObject {
 
     /// Closes the connection and the shells, when the window closes.
     func shutDown() {
-        for machineID in Array(terminals.keys) { closeTerminal(on: machineID) }
+        for machineID in Array(paneTerminals.keys) { closePane(on: machineID) }
+        if let shownTerminal { stopWatching(shownTerminal) }
+        shownTerminal?.shutDown()
         loadTask?.cancel()
         workTask?.cancel()
         reloadTask?.cancel()
@@ -533,20 +613,15 @@ final class BrowserModel: ObservableObject {
     }
 
     private func syncSidebar(to place: Location) {
-        // A folder that finished loading behind a terminal leaves the
-        // terminal's row selected.
         guard shownTerminal == nil else { return }
         // A favorite stays selected only while the window is in its folder.
         if case .favorite(let id) = sidebarSelection,
            let favorite = app.favorites.favorites.first(where: { $0.id == id }),
            favorite.matches(machineID: place.machineID, placeID: place.placeID, path: place.path) {
+            shownItem = sidebarSelection
             return
         }
-        let item = SidebarItem.place(machineID: place.machineID, placeID: place.placeID)
-        if sidebarSelection != item {
-            syncedSidebarItem = item
-            sidebarSelection = item
-        }
+        select(.place(machineID: place.machineID, placeID: place.placeID))
     }
 
     private func closeSession() {
@@ -558,8 +633,15 @@ final class BrowserModel: ObservableObject {
     private func machinesChanged(_ machines: [Machine]) {
         guard app.demo == nil else { return }
         // A shell on a machine that was deleted, or that no longer has SSH.
-        for machineID in Array(terminals.keys) where machines.first(where: { $0.id == machineID })?.appearsInTerminal != true {
-            closeTerminal(on: machineID)
+        let hasSSH = { (id: UUID) in machines.first { $0.id == id }?.appearsInTerminal == true }
+        for machineID in Array(paneTerminals.keys) where !hasSSH(machineID) {
+            closePane(on: machineID)
+        }
+        if let shownTerminal, !hasSSH(shownTerminal.request.machineID) {
+            stopWatching(shownTerminal)
+            shownTerminal.shutDown()
+            self.shownTerminal = nil
+            select(nil)
         }
         guard let location else { return }
         // The machine was deleted, or the place turned off, while it was open.
@@ -572,54 +654,177 @@ final class BrowserModel: ObservableObject {
             selection = []
             history = []
             historyIndex = -1
-            sidebarSelection = nil
+            select(nil)
             phase = .empty
         }
     }
 
     // MARK: - Terminals
 
-    /// The window's shell on a machine, if it has one.
+    /// The tab's shell on a machine, if it has one: the terminal it is, or
+    /// the one in its pane.
     func terminal(on machineID: UUID) -> TerminalModel? {
-        terminals[machineID]
+        if let shownTerminal, shownTerminal.request.machineID == machineID { return shownTerminal }
+        return paneTerminals[machineID]
     }
 
-    /// Shows the window's shell on the machine, opening one if there isn't
-    /// one yet. A request is for a new tab's first shell, which may start
-    /// with something; otherwise the shell already there is shown as it was.
+    /// The terminal the window's keys go to: the one this tab is, or the
+    /// pane's while it has the keyboard. nil while the files have it.
+    var keyboardTerminal: TerminalModel? {
+        if let shownTerminal { return shownTerminal }
+        if let paneTerminal, paneTerminal.hasKeyboard { return paneTerminal }
+        return nil
+    }
+
+    /// Makes this tab a terminal on the machine. Only a tab that has nothing
+    /// in it yet becomes one; a request is for a new tab's shell, which may
+    /// start with something.
     func showTerminal(on machineID: UUID, request: TerminalRequest? = nil) {
-        let terminal: TerminalModel
-        if let existing = terminals[machineID], request == nil || existing.request == request {
-            terminal = existing
-        } else {
-            if terminals[machineID] != nil { closeTerminal(on: machineID) }
-            terminal = TerminalModel(request: request ?? TerminalRequest(machineID: machineID))
-            terminal.window = window
-            terminals[machineID] = terminal
-            terminalObservations[machineID] = terminal.objectWillChange
-                .sink { [weak self] _ in self?.objectWillChange.send() }
-        }
+        guard shownTerminal == nil, location == nil else { return }
+        adopt(TerminalModel(request: request ?? TerminalRequest(machineID: machineID)))
+    }
+
+    /// Makes this tab the terminal: a new one, or one with a shell already
+    /// open that's moved here from another tab's pane.
+    func adopt(_ terminal: TerminalModel) {
+        guard shownTerminal == nil, location == nil else { return terminal.shutDown() }
+        terminal.window = window
         shownTerminal = terminal
-        let item = SidebarItem.terminal(machineID: machineID)
-        if sidebarSelection != item {
-            syncedSidebarItem = item
-            sidebarSelection = item
+        watch(terminal, inPane: false)
+        select(.terminal(machineID: terminal.request.machineID))
+    }
+
+    private func watch(_ terminal: TerminalModel, inPane: Bool) {
+        var watching: Set<AnyCancellable> = [
+            terminal.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+        ]
+        if inPane {
+            // A pane's shell that ends by itself (`exit`) takes the pane with
+            // it. One that failed stays, to say why.
+            let machineID = terminal.request.machineID
+            terminal.$phase
+                .dropFirst()
+                .filter { $0 == .ended(nil) }
+                .sink { [weak self, weak terminal] _ in
+                    DispatchQueue.main.async {
+                        guard let self, let terminal, self.paneTerminals[machineID] === terminal, terminal.hasConnected else { return }
+                        self.closePane(on: machineID)
+                    }
+                }
+                .store(in: &watching)
+        }
+        terminalObservations[ObjectIdentifier(terminal)] = watching
+    }
+
+    private func stopWatching(_ terminal: TerminalModel) {
+        terminalObservations[ObjectIdentifier(terminal)] = nil
+    }
+
+    // MARK: The pane under the files
+
+    /// The shell showing in the pane under the files, if it's showing.
+    var paneTerminal: TerminalModel? {
+        guard shownTerminal == nil, let machineID = location?.machineID, panesShown.contains(machineID) else { return nil }
+        return paneTerminals[machineID]
+    }
+
+    /// Whether the files showing are on a machine a shell can be opened on.
+    var canShowPane: Bool {
+        shownTerminal == nil && machine?.appearsInTerminal == true
+    }
+
+    /// Shows the pane with a shell on the machine whose files are showing,
+    /// and gives it the keyboard; or hides it, leaving the shell open. The
+    /// first time, the shell starts in the open folder.
+    func togglePane() {
+        if paneTerminal != nil { return hidePane() }
+        guard canShowPane, let machine else { return }
+        if paneTerminals[machine.id] == nil {
+            let terminal = TerminalModel(request: newTerminalRequest(on: machine.id))
+            terminal.window = window
+            paneTerminals[machine.id] = terminal
+            watch(terminal, inPane: true)
+        }
+        paneTakesKeyboard = true
+        panesShown.insert(machine.id)
+        // Already in the window when the tab never let it go.
+        paneTerminals[machine.id]?.focus()
+    }
+
+    func hidePane() {
+        guard let pane = paneTerminal else { return }
+        let hadKeyboard = pane.hasKeyboard
+        panesShown.remove(pane.request.machineID)
+        pane.hasKeyboard = false
+        if hadKeyboard { focusFiles() }
+    }
+
+    /// Ends the pane's shell and closes the pane.
+    func closePaneShell() {
+        guard let pane = paneTerminal else { return }
+        let hadKeyboard = pane.hasKeyboard
+        closePane(on: pane.request.machineID)
+        if hadKeyboard { focusFiles() }
+    }
+
+    private func closePane(on machineID: UUID) {
+        panesShown.remove(machineID)
+        guard let terminal = paneTerminals.removeValue(forKey: machineID) else { return }
+        stopWatching(terminal)
+        terminal.shutDown()
+    }
+
+    /// Types the way to the open folder in the pane's shell.
+    func paneGoToFolder() {
+        guard let pane = paneTerminal, pane.canType, let folder = terminalFolder else { return }
+        pane.session?.send(Array(TerminalWindows.changeFolder(to: folder).utf8))
+        pane.focus()
+    }
+
+    /// Whether the pane's shell can be sent to the open folder.
+    var paneCanGoToFolder: Bool {
+        paneTerminal?.canType == true && terminalFolder != nil
+    }
+
+    /// Takes the pane's shell out to a tab of its own, as it is: the same
+    /// connection, and what was on its screen.
+    func movePaneToNewTab() {
+        guard let pane = paneTerminal else { return }
+        let machineID = pane.request.machineID
+        panesShown.remove(machineID)
+        paneTerminals[machineID] = nil
+        stopWatching(pane)
+        pane.window = nil
+        pane.hasKeyboard = false
+        app.handOver(pane)
+        focusFiles()
+        // The view leaves this window before the tab takes it, so this
+        // window letting go of it doesn't take it from the tab.
+        Task { @MainActor [app] in
+            let deadline = ContinuousClock.now + .seconds(2)
+            while pane.view?.window != nil, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            app.requestWindow(.tab(.moved(pane.request)))
         }
     }
 
-    /// Ends the window's shell on a machine.
-    private func closeTerminal(on machineID: UUID) {
-        guard let terminal = terminals.removeValue(forKey: machineID) else { return }
-        terminalObservations[machineID] = nil
-        terminal.shutDown()
-        guard shownTerminal === terminal else { return }
-        shownTerminal = nil
-        // Back to the files, if there are any.
-        if let location {
-            syncSidebar(to: location)
-        } else {
-            sidebarSelection = nil
+    /// Gives the keyboard back to the files: the list or the icons.
+    private func focusFiles() {
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.window, let content = window.contentView else { return }
+            if let files = Self.firstView(in: content, where: { $0 is FileTableView || $0 is FileIconCollectionView }) {
+                window.makeFirstResponder(files)
+            }
         }
+    }
+
+    private static func firstView(in view: NSView, where matches: (NSView) -> Bool) -> NSView? {
+        if matches(view), !view.isHiddenOrHasHiddenAncestor { return view }
+        for subview in view.subviews {
+            if let found = firstView(in: subview, where: matches) { return found }
+        }
+        return nil
     }
 
     private func applyFilterAndSort() {

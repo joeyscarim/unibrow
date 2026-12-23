@@ -64,17 +64,22 @@ enum TerminalWindows {
     }
 }
 
-/// A shell on one machine, where a browser window shows its files. The
-/// window keeps it while it shows something else; it ends when the window
-/// (or tab) closes.
+/// A shell on one machine: the whole of a terminal tab, or the pane under a
+/// tab's files. It ends when the tab closes.
 struct TerminalPane: View {
     @ObservedObject var model: TerminalModel
+    /// In the pane under the files: smaller, and it only takes the keyboard
+    /// when asked to.
+    var isPane = false
+    var takesKeyboard = true
     @AppStorage(AppTheme.terminalStorageKey) private var chosenTheme = AppTheme.default.rawValue
     @AppStorage(MacTerminalOptions.optionIsMetaKey) private var optionIsMeta = false
     private var preferences = StoredTerminalPreferences()
 
-    init(model: TerminalModel) {
+    init(model: TerminalModel, isPane: Bool = false, takesKeyboard: Bool = true) {
         self.model = model
+        self.isPane = isPane
+        self.takesKeyboard = takesKeyboard
     }
 
     private var theme: AppTheme {
@@ -85,10 +90,11 @@ struct TerminalPane: View {
         VStack(spacing: 0) {
             terminal
             if model.hasConnected, case .ended(let message) = model.phase {
-                EndedBar(message: message, theme: theme) { model.connect() }
+                // Return in a pane is the files' (opening what's selected).
+                EndedBar(message: message, theme: theme, returnReconnects: !isPane) { model.connect() }
             }
         }
-        .frame(minWidth: 420, minHeight: 240)
+        .frame(minWidth: isPane ? 0 : 420, minHeight: isPane ? 60 : 240)
         .onAppear { model.start() }
         .hostKeyTrustAlert(challenge: model.hostKeyChallenge) { model.resolveHostKey(trusted: $0) }
         .sheet(item: $model.passwordPrompt) { prompt in
@@ -111,7 +117,11 @@ struct TerminalPane: View {
                     // was on the screen and above it is still there.
                     reusing: model.view,
                     onMake: { model.view = $0 },
-                    onTitle: { model.setRemoteTitle($0) }
+                    onTitle: { model.setRemoteTitle($0) },
+                    takesKeyboard: takesKeyboard,
+                    onFocus: { [weak model = self.model] in
+                        if model?.hasKeyboard != $0 { model?.hasKeyboard = $0 }
+                    }
                 )
                 // Breathing room around the text; the color behind fills it.
                 .padding(.horizontal, 6)
@@ -175,6 +185,7 @@ struct TerminalPane: View {
 private struct EndedBar: View {
     let message: String?
     let theme: AppTheme
+    var returnReconnects = true
     let reconnect: () -> Void
 
     var body: some View {
@@ -186,8 +197,12 @@ private struct EndedBar: View {
                 .textSelection(.enabled)
                 .help(message ?? "")
             Spacer(minLength: 12)
-            Button("Reconnect", action: reconnect)
-                .keyboardShortcut(.defaultAction)
+            if returnReconnects {
+                Button("Reconnect", action: reconnect)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Reconnect", action: reconnect)
+            }
         }
         .font(.callout)
         .padding(.horizontal, 12)

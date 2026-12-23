@@ -31,6 +31,12 @@ struct TerminalSurface: NSViewRepresentable {
     var onMake: ((TerminalView) -> Void)?
     /// Called when a program names the window.
     var onTitle: ((String) -> Void)?
+    /// A shell's view takes the keyboard when it lands in a window. A pane
+    /// under the files only does when it's asked for, not each time the
+    /// window comes back to its machine.
+    var takesKeyboard = true
+    /// Told when a shell's view gets the keyboard and when it loses it.
+    var onFocus: ((Bool) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -52,6 +58,10 @@ struct TerminalSurface: NSViewRepresentable {
         }
         context.coordinator.onTitle = onTitle
         context.coordinator.attach(view, to: end)
+        if let shell = view as? ShellTerminalView {
+            shell.takesKeyboardOnArrival = takesKeyboard
+            shell.onFocus = onFocus
+        }
         onMake?(view)
         return view
     }
@@ -71,6 +81,10 @@ struct TerminalSurface: NSViewRepresentable {
             coordinator.appliedTheme = theme
         }
         apply(optionIsMeta, to: view)
+        if let shell = view as? ShellTerminalView {
+            shell.takesKeyboardOnArrival = takesKeyboard
+            shell.onFocus = onFocus
+        }
     }
 
     static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
@@ -88,6 +102,10 @@ struct TerminalSurface: NSViewRepresentable {
 
     final class Coordinator: NSObject, TerminalViewDelegate {
         private(set) var end: (any TerminalEnd)?
+        /// Which coordinator each end's output goes to. A shell moved to
+        /// another window (a pane taken out to a tab) has a new one there, and
+        /// the old one letting go mustn't cut it off.
+        private static var owners: [ObjectIdentifier: ObjectIdentifier] = [:]
         var appliedTheme: AppTheme?
         var appliedPreferences: TerminalPreferences?
         var onTitle: ((String) -> Void)?
@@ -102,6 +120,7 @@ struct TerminalSurface: NSViewRepresentable {
         func attach(_ view: TerminalView, to end: any TerminalEnd) {
             detach()
             self.end = end
+            Self.owners[ObjectIdentifier(end)] = ObjectIdentifier(self)
             reportedSize = false
             if let size {
                 reportedSize = true
@@ -115,7 +134,10 @@ struct TerminalSurface: NSViewRepresentable {
         func detach() {
             pendingResize?.cancel()
             pendingResize = nil
-            end?.onOutput = nil
+            if let end, Self.owners[ObjectIdentifier(end)] == ObjectIdentifier(self) {
+                Self.owners[ObjectIdentifier(end)] = nil
+                end.onOutput = nil
+            }
             end = nil
         }
 
@@ -189,15 +211,39 @@ nonisolated enum TerminalLinks {
     }
 }
 
-/// The terminal of a shell: takes the keyboard as soon as it's in a window.
+/// The terminal of a shell: takes the keyboard as soon as it's in a window,
+/// unless told not to, and says when it has it.
 final class ShellTerminalView: TerminalView {
+    var takesKeyboardOnArrival = true
+    var onFocus: ((Bool) -> Void)?
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else { return }
+        guard window != nil else {
+            // Taken out of the window, which doesn't always say it resigned.
+            report(false)
+            return
+        }
+        guard takesKeyboardOnArrival else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window, window.firstResponder !== self else { return }
             window.makeFirstResponder(self)
         }
+    }
+
+    /// Set when it becomes first responder and when it stops.
+    override var hasFocus: Bool {
+        get { super.hasFocus }
+        set {
+            super.hasFocus = newValue
+            report(newValue)
+        }
+    }
+
+    /// Later, since it can happen while SwiftUI is updating the window.
+    private func report(_ focused: Bool) {
+        guard let onFocus else { return }
+        DispatchQueue.main.async { onFocus(focused) }
     }
 
     /// The pointer turns to a hand only over what a click would open.

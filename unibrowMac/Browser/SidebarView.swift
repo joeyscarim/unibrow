@@ -88,11 +88,7 @@ struct SidebarView: View {
         if places.isEmpty, hasTerminal {
             machineLabel(machine, showsDot: true, reachability: app.reachability(of: machine, .ssh), detail: "Terminal")
                 .tag(SidebarItem.terminal(machineID: machine.id))
-                .contextMenu {
-                    openInNewTab(.terminal(machineID: machine.id))
-                    Divider()
-                    machineMenu(machine)
-                }
+                .contextMenu { machineMenu(machine) }
         } else if places.isEmpty {
             // Nothing to browse: listed so it can be edited.
             if !isChooser {
@@ -131,13 +127,12 @@ struct SidebarView: View {
                 }
                 if hasTerminal {
                     let item = SidebarItem.terminal(machineID: machine.id)
-                    // Filled while this window has a shell open there.
+                    // Filled while this tab, or its pane, has a shell open there.
                     let isOpen = model.terminal(on: machine.id)?.phase == .connected
                     childRow("Terminal", icon: isOpen ? "apple.terminal.fill" : "apple.terminal", reachability: app.reachability(of: machine, .ssh))
                         .tag(item)
-                        .help(isOpen ? "A shell is open in this window" : "Open a shell on \(machine.name) in this window")
+                        .help("Open a shell on \(machine.name) in a new tab")
                         .contextMenu {
-                            openInNewTab(item)
                             quickActions(on: machine)
                         }
                 }
@@ -164,13 +159,7 @@ struct SidebarView: View {
 
     /// Opens a row in a new tab of this window: for a terminal, another shell.
     private func openInNewTab(_ item: SidebarItem) -> some View {
-        Button("Open in New Tab") {
-            if case .terminal(let machineID) = item {
-                TerminalWindows.open(TerminalRequest(machineID: machineID), with: openWindow)
-            } else {
-                BrowserTabs.open(.item(item), with: openWindow)
-            }
-        }
+        Button("Open in New Tab") { model.openInNewTab(item) }
     }
 
     @ViewBuilder

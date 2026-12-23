@@ -34,8 +34,8 @@ struct TerminalCommands: Commands {
                 guard let frontMachine else { return }
                 // In a new tab. From a browser window showing files, it starts
                 // in the folder that's open.
-                if terminal == nil, quickAction == nil, let folder = browser?.terminalFolder {
-                    TerminalWindows.open(frontMachine, in: folder, with: openWindow)
+                if terminal == nil || terminal === browser?.paneTerminal, quickAction == nil, let browser {
+                    TerminalWindows.open(browser.newTerminalRequest(on: frontMachine.id), with: openWindow)
                 } else {
                     TerminalWindows.open(frontMachine, with: openWindow)
                 }
@@ -52,6 +52,13 @@ struct TerminalCommands: Commands {
                     Button(machine.name) { TerminalWindows.open(machine, with: openWindow) }
                 }
             }
+
+            // The pane under a tab's files, with a shell on their machine.
+            Button(browser?.paneTerminal == nil ? "Show Terminal Pane" : "Hide Terminal Pane") { browser?.togglePane() }
+                .keyboardShortcut("j")
+                .disabled(browser.map { $0.paneTerminal != nil || $0.canShowPane } != true)
+            Button("Move Terminal Pane to New Tab") { browser?.movePaneToNewTab() }
+                .disabled(browser?.paneTerminal == nil)
 
             Divider()
 

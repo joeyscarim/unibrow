@@ -105,10 +105,11 @@ struct BrowserCommands: Commands {
 
     /// The window in front while it shows files, unless its Copy To sheet is
     /// up: what's behind a sheet is out of reach until the sheet has gone.
-    /// With a terminal showing, these are all off, so keys like ⌘⌫ and ⌘D
-    /// never act on files that aren't in view.
+    /// In a terminal tab, or while the pane under the files has the
+    /// keyboard, these are all off, so keys like ⌘⌫ and ⌘D never act on
+    /// files when the typing is going to a shell.
     private var browser: BrowserModel? {
-        window?.copyRequest == nil && window?.shownTerminal == nil ? window : nil
+        window?.copyRequest == nil && window?.keyboardTerminal == nil ? window : nil
     }
 
     /// On while the window in front shows its folder that way; choosing it
