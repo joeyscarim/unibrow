@@ -6,6 +6,7 @@ import SwiftUI
 enum Guide: String, CaseIterable, Identifiable {
     case macFileSharing
     case macSSH
+    case macTouchpad
     case macWakeOnLAN
     case linuxSSH
     case smbOrSFTP
@@ -20,6 +21,7 @@ enum Guide: String, CaseIterable, Identifiable {
         switch self {
         case .macFileSharing: "File Sharing"
         case .macSSH: "Remote Login (SSH)"
+        case .macTouchpad: "Touchpad"
         case .macWakeOnLAN: "Wake on LAN"
         case .linuxSSH: "Turn On SSH"
         case .smbOrSFTP: "SMB or SFTP?"
@@ -34,6 +36,7 @@ enum Guide: String, CaseIterable, Identifiable {
         switch self {
         case .macFileSharing: "externaldrive.connected.to.line.below"
         case .macSSH, .linuxSSH: "apple.terminal"
+        case .macTouchpad: "computermouse"
         case .macWakeOnLAN: "power"
         case .smbOrSFTP: "arrow.triangle.branch"
         case .zshColors: "paintpalette"
@@ -45,7 +48,7 @@ enum Guide: String, CaseIterable, Identifiable {
 
     var device: Device {
         switch self {
-        case .macFileSharing, .macSSH, .macWakeOnLAN: .mac
+        case .macFileSharing, .macSSH, .macTouchpad, .macWakeOnLAN: .mac
         case .linuxSSH: .linux
         case .smbOrSFTP, .zshColors, .awayFromHome, .troubleshooting: .anyMachine
         case .shortcuts: .iPhone
@@ -57,6 +60,7 @@ enum Guide: String, CaseIterable, Identifiable {
         switch self {
         case .macFileSharing: MacFileSharingGuide()
         case .macSSH: MacSSHGuide()
+        case .macTouchpad: MacTouchpadGuide()
         case .macWakeOnLAN: MacWakeOnLANGuide()
         case .linuxSSH: LinuxSSHGuide()
         case .smbOrSFTP: SMBOrSFTPGuide()
@@ -261,6 +265,82 @@ private struct MacSSHGuide: View {
             }
 
             SSHInUnibrowSection()
+        }
+    }
+}
+
+private struct MacTouchpadGuide: View {
+    var body: some View {
+        GuidePage(.macTouchpad) {
+            Section {
+                Text("Use your iPhone as the Mac's mouse and keyboard: move and click the pointer, scroll, type, and work YouTube like a TV remote. It goes over the terminal's SSH connection, so there's nothing to install on the Mac.")
+            }
+
+            Section {
+                GuideStep(1, "Turn on **Remote Login**. See Remote Login (SSH).")
+                GuideStep(2, "Open **System Settings → Privacy & Security → Accessibility** and click **+**.")
+                GuideStep(3, "Press **⌘⇧G**, type **/usr/libexec/sshd-keygen-wrapper**, press Return, then click **Open**.")
+                GuideStep(4, "Make sure **sshd-keygen-wrapper** is switched on in the list.")
+            } header: {
+                Text("On the Mac")
+            } footer: {
+                Text("Everything that comes in over SSH runs through sshd-keygen-wrapper, so that's what macOS asks about, not Unibrow. Until it's allowed, the touchpad says so and nothing happens on the Mac. To jump straight to the Accessibility list, run this in the Mac's Terminal:")
+            }
+
+            Section {
+                GuideCommand(#"open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility""#)
+            }
+
+            Section {
+                GuideStep(1, "Open the Mac in **Terminal**.")
+                GuideStep(2, "Tap the mouse button: on the key bar above the keyboard, or under the terminal when the keyboard is hidden.")
+            } header: {
+                Text("In Unibrow")
+            } footer: {
+                Text("While the touchpad is open, the Mac's pointer is drawn bigger so it's easy to follow from across the room. It goes back to its size when you close the touchpad.")
+            }
+
+            Section {
+                DocRow(
+                    title: "Move",
+                    detail: "Slide a finger. Faster slides go further, like a trackpad.",
+                    systemImage: "hand.point.up.left"
+                )
+                DocRow(
+                    title: "Click",
+                    detail: "Tap to click and double-tap to double-click. Tap with two fingers to right-click. The L and R buttons click too.",
+                    systemImage: "cursorarrow.click"
+                )
+                DocRow(
+                    title: "Drag",
+                    detail: "Touch and hold, then slide.",
+                    systemImage: "hand.draw"
+                )
+                DocRow(
+                    title: "Scroll",
+                    detail: "Slide your thumb along the strip on the right. Flick it to keep going.",
+                    systemImage: "arrow.up.and.down"
+                )
+            } header: {
+                Text("The Touchpad")
+            }
+
+            Section {
+                Text("Tap the keyboard button at the bottom right of the touchpad. What you type goes to the Mac, and the key bar's esc, tab and arrows press the Mac's keys.")
+                Text("**ctrl**, **alt** and **cmd** hold ⌃, ⌥ and ⌘ for the next key, so **cmd** then **c** copies.")
+                Text("Tap the mouse button to go back to the touchpad, or the terminal button to type in the shell again.")
+            } header: {
+                Text("Type on the Mac")
+            }
+
+            Section {
+                Text("Tap the play button at the bottom right of the touchpad to swap the pad for a remote. It presses YouTube's keyboard shortcuts, so have a YouTube video open in the browser, in front.")
+                Text("The round pad plays and pauses in the middle, skips 10 seconds with ◀ ▶, and changes the volume with ▲ ▼. Beside it are full screen, search, jumping through the video, and the browser's back and zoom. Mute is at the bottom left.")
+            } header: {
+                Text("YouTube Remote")
+            } footer: {
+                Text("The touchpad remembers which one you used last.")
+            }
         }
     }
 }
