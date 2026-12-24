@@ -136,7 +136,8 @@ final class EditSessions: ObservableObject {
             let session = sessions[index]
             guard session.state != .uploading, session.state != .changedOnServer,
                   let now = FileStamp(fileAt: session.localURL) else { continue }
-            defer { sessions[index].lastSeen = now }
+            // Only when it changed: every write tells the windows watching.
+            defer { if session.lastSeen != now { sessions[index].lastSeen = now } }
             // Saved, and the same for a second: the other app has finished writing.
             guard now != session.synced, now != session.attempted, now == session.lastSeen else { continue }
             upload(session.id, evenIfChangedOnServer: false)

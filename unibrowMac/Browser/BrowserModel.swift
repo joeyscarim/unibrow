@@ -138,10 +138,14 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var entries: [RemoteFileEntry] = []
     @Published var selection: [RemoteFileEntry] = []
     @Published var sort = FileSort() {
-        didSet { if sort != oldValue { applyFilterAndSort() } }
+        didSet {
+            guard sort != oldValue else { return }
+            allEntries = sort.sorted(allEntries)
+            applyFilter()
+        }
     }
     @Published var filter = "" {
-        didSet { if filter != oldValue { applyFilterAndSort() } }
+        didSet { if filter != oldValue { applyFilter() } }
     }
     /// Each window has its own; the last one chosen is remembered for the next.
     @Published var viewStyle: FileViewStyle {
@@ -153,7 +157,7 @@ final class BrowserModel: ObservableObject {
         didSet {
             guard showsHiddenFiles != oldValue else { return }
             UserDefaults.standard.set(showsHiddenFiles, forKey: Self.hiddenFilesKey)
-            applyFilterAndSort()
+            applyFilter()
         }
     }
 
@@ -226,6 +230,8 @@ final class BrowserModel: ObservableObject {
     /// The row for what the tab shows, which the sidebar goes back to when a
     /// click opens something in another tab instead.
     private var shownItem: SidebarItem?
+    /// Everything in the folder, sorted. Filtering keeps the order, so typing
+    /// in the filter doesn't sort it again.
     private var allEntries: [RemoteFileEntry] = []
     private var loadTask: Task<Void, Never>?
     private var workTask: Task<Void, Never>?
@@ -557,15 +563,15 @@ final class BrowserModel: ObservableObject {
             let listed = try await session.fileSystem.contentsOfDirectory(at: path)
             guard !Task.isCancelled else { return }
             // Paths are built from names, whatever the server says they are.
-            allEntries = listed.compactMap { entry in
+            allEntries = sort.sorted(listed.compactMap { entry in
                 RemotePath.isSafeName(entry.name) ? entry.moved(to: RemotePath.join(path, entry.name)) : nil
-            }
+            })
             if location != resolved {
                 location = resolved
                 selection = []
                 if !filter.isEmpty { filter = "" }
             }
-            applyFilterAndSort()
+            applyFilter()
             if let path = revealPath {
                 // Select what was just made, renamed or left. The list scrolls to it.
                 if let revealed = entries.first(where: { $0.path == path }) {
@@ -827,13 +833,12 @@ final class BrowserModel: ObservableObject {
         return nil
     }
 
-    private func applyFilterAndSort() {
+    private func applyFilter() {
         let needle = filter.trimmingCharacters(in: .whitespaces)
-        let shown = allEntries.filter { entry in
+        entries = allEntries.filter { entry in
             if !showsHiddenFiles, entry.isHidden || entry.name.hasPrefix(".") { return false }
             return needle.isEmpty || entry.name.localizedCaseInsensitiveContains(needle)
         }
-        entries = sort.sorted(shown)
         // Keep what's still there selected.
         let paths = Set(entries.map(\.path))
         let kept = selection.filter { paths.contains($0.path) }

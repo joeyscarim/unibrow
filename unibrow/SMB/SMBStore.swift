@@ -251,15 +251,14 @@ final class SMBStore: ObservableObject {
         guard item.isDirectory else { return }
         guard folderItemCounts[item.path] == nil else { return }
         guard !loadingFolderCountPaths.contains(item.path) else { return }
-        guard fileSystem != nil else { return }
+        guard let fileSystem else { return }
 
         loadingFolderCountPaths.insert(item.path)
         defer { loadingFolderCountPaths.remove(item.path) }
 
-        do {
-            let items = try await directoryItems(at: item.path)
-            folderItemCounts[item.path] = items.count
-        } catch {
+        // Only counted, so not sorted.
+        if let entries = try? await fileSystem.contentsOfDirectory(at: item.path) {
+            folderItemCounts[item.path] = Self.items(from: entries, hideHiddenFiles: hideHiddenFiles).count
         }
     }
 

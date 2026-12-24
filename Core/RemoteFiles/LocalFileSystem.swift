@@ -177,7 +177,7 @@ nonisolated final class LocalFileSystem: RemoteFileSystem, @unchecked Sendable {
     func thumbnailWithoutDownloading(at path: String, maxPixelSize: Int) async throws -> CGImage? {
         try checkOpen()
         let fileURL = url(for: path)
-        guard !Self.isOnDevice(fileURL) else { return nil }
+        guard await !Self.isOnDevice(fileURL) else { return nil }
 
         let request = QLThumbnailGenerator.Request(
             fileAt: fileURL,
@@ -243,7 +243,9 @@ nonisolated final class LocalFileSystem: RemoteFileSystem, @unchecked Sendable {
     // MARK: - Downloading
 
     /// The file at `path`, downloaded to this device first if it's only in
-    /// iCloud or another app's storage.
+    /// iCloud or another app's storage. Off the caller's actor (the main one,
+    /// from Files), since asking for the download can block.
+    @concurrent
     private func downloadedURL(for path: String) async throws -> URL {
         let fileURL = url(for: path)
         if downloadedPaths.withLock({ $0.contains(path) }) {
@@ -252,7 +254,7 @@ nonisolated final class LocalFileSystem: RemoteFileSystem, @unchecked Sendable {
         // A file already here is read as it is. Asking the system to download
         // one is a call that waits for its file provider to answer, and blocks
         // a thread while it does, so it's only made for a file that needs it.
-        guard !Self.isOnDevice(fileURL) else {
+        guard await !Self.isOnDevice(fileURL) else {
             _ = downloadedPaths.withLock { $0.insert(path) }
             return fileURL
         }
@@ -265,8 +267,10 @@ nonisolated final class LocalFileSystem: RemoteFileSystem, @unchecked Sendable {
     }
 
     /// False for a file in iCloud (or another app's storage) that hasn't been
-    /// downloaded. Anything else counts as here.
-    private static func isOnDevice(_ url: URL) -> Bool {
+    /// downloaded. Anything else counts as here. Off the caller's actor: Files
+    /// asks for every tile, and the answer can come from another process.
+    @concurrent
+    private static func isOnDevice(_ url: URL) async -> Bool {
         guard let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
               values.isUbiquitousItem == true,
               let status = values.ubiquitousItemDownloadingStatus

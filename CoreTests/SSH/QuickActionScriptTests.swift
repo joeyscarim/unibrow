@@ -175,6 +175,20 @@ struct QuickActionScriptTests {
         #expect(QuickActionRun.strippingEscapes(colored) == "red\nnext\nline end")
     }
 
+    @Test func copiedOutputKeepsTheLatestCharacters() {
+        var output = CommandOutput()
+        output.append("start\n")
+        #expect(output.text == "start\n")
+
+        // Well past the limit, in pieces, with characters of more than one byte.
+        let piece = String(repeating: "é", count: 999) + "\n"
+        for _ in 0..<1_000 { output.append(piece) }
+        output.append("end")
+        #expect(output.text.count == QuickActionRun.maxOutput)
+        #expect(output.text.hasSuffix(piece + "end"))
+        #expect(!output.text.contains("start"))
+    }
+
     @Test func shortcutsRunTheCommandInALoginShell() {
         #expect(QuickActionRun.commandLine(for: "echo it's\r\ndone") == "exec $SHELL -l -c 'echo it'\\''s\ndone'")
     }

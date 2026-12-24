@@ -43,6 +43,7 @@ struct MediaGalleryGrid: View {
                         onSelect(item)
                     } label: {
                         GalleryTile(
+                            thumbnails: smbStore.thumbnails,
                             entry: smbStore.thumbnails.entry(for: item),
                             item: item,
                             isVideo: smbStore.isVideoFile(item.name)
@@ -100,8 +101,8 @@ struct MediaGalleryGrid: View {
 /// One square, center-cropped thumbnail. Loads its thumbnail when it scrolls into
 /// view, and only redraws when its own thumbnail changes.
 private struct GalleryTile: View {
-    @EnvironmentObject private var smbStore: SMBStore
-
+    /// Not the store, which would redraw every tile whenever it changes.
+    let thumbnails: ThumbnailLoader
     let entry: ThumbnailEntry
     let item: SMBItem
     let isVideo: Bool
@@ -137,10 +138,10 @@ private struct GalleryTile: View {
             .contentShape(Rectangle())
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
-            .onAppear { smbStore.thumbnails.didAppear(entry) }
-            .onDisappear { smbStore.thumbnails.didDisappear(entry) }
+            .onAppear { thumbnails.didAppear(entry) }
+            .onDisappear { thumbnails.didDisappear(entry) }
             .task(id: entry.id) {
-                await smbStore.thumbnails.load(item)
+                await thumbnails.load(item)
             }
     }
 }

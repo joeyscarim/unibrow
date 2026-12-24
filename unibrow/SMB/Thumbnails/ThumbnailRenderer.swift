@@ -8,7 +8,7 @@ import UIKit
 nonisolated enum ThumbnailRenderer {
     /// Longest side of a cached thumbnail, in pixels. Big enough to stay sharp in the
     /// 3-across gallery on a 3x screen (tiles are ~400px and center-cropped).
-    /// Changing this should also change the version in `ThumbnailLoader.cacheKey`.
+    /// Changing this should also change the version in `ThumbnailLoader.unhashedKey`.
     static let maxPixelSize = 480
 
     // MARK: - Disk cache

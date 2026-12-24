@@ -121,12 +121,14 @@ final class ThumbnailLoader {
     /// The thumbnail state for a photo or video. Views read `image`, `isPreview`
     /// and `failed` from it, and only redraw when this entry changes.
     func entry(for item: SMBItem) -> ThumbnailEntry {
-        let key = cacheKey(for: item)
-        if let entry = entries[key] {
+        // Looked up for every tile on every redraw, so the hash is only worked
+        // out for a new entry.
+        let unhashed = unhashedKey(for: item)
+        if let entry = entries[unhashed] {
             return entry
         }
-        let entry = ThumbnailEntry(key: key, memoryCache: memoryCache)
-        entries[key] = entry
+        let entry = ThumbnailEntry(key: Self.hashed(unhashed), memoryCache: memoryCache)
+        entries[unhashed] = entry
         return entry
     }
 
@@ -447,13 +449,17 @@ final class ThumbnailLoader {
 
     // MARK: - Keys
 
-    private func cacheKey(for item: SMBItem) -> String {
+    /// Which thumbnail `item` has. Its hash is the cache key (`ThumbnailEntry.key`).
+    private func unhashedKey(for item: SMBItem) -> String {
         // Bump to regenerate cached thumbnails: "480" is the current size (was 200),
         // and "b" marks image thumbnails made from the whole file with transparency kept.
         let version = MediaFileTypes.isImage(item.name) ? "|480b" : "|480"
-        let raw = "\(namespace)|\(item.path.lowercased())|\(item.size ?? 0)\(version)"
-        // Hashed, so the cache file's name doesn't say which file it's for.
-        return SHA256.hash(data: Data(raw.utf8))
+        return "\(namespace)|\(item.path.lowercased())|\(item.size ?? 0)\(version)"
+    }
+
+    /// Hashed, so the cache file's name doesn't say which file it's for.
+    private static func hashed(_ key: String) -> String {
+        SHA256.hash(data: Data(key.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
     }

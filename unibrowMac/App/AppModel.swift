@@ -253,8 +253,10 @@ final class AppModel: ObservableObject {
     // MARK: Dock
 
     private func updateDockBadge() {
+        // Called on every progress tick, so the Dock is only told of a new count.
         let active = queue.activeCount
-        NSApp.dockTile.badgeLabel = active > 0 ? String(active) : nil
+        let label = active > 0 ? String(active) : nil
+        if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
     }
 
     // MARK: Backups

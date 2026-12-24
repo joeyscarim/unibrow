@@ -7,8 +7,9 @@ import UIKit
 /// stay the same however big the folder is.
 struct ImageGalleryView: View {
     let smbStore: SMBStore
-    let allItems: [SMBItem]
-    let selectedItem: SMBItem
+    /// The folder's photos, picked out once: the view redraws on every frame
+    /// of the pull down that closes it.
+    private let imageItems: [SMBItem]
 
     /// Longest side of a photo as shown, in pixels. Covers a 12MP iPhone photo
     /// at full size; bigger ones are scaled down to keep memory in check.
@@ -23,17 +24,11 @@ struct ImageGalleryView: View {
 
     init(smbStore: SMBStore, allItems: [SMBItem], selectedItem: SMBItem) {
         self.smbStore = smbStore
-        self.allItems = allItems
-        self.selectedItem = selectedItem
+        imageItems = allItems.filter { !$0.isDirectory && smbStore.isImageFile($0.name) }
         // Start on the tapped photo, so the first download is the right one.
-        let images = allItems.filter { !$0.isDirectory && smbStore.isImageFile($0.name) }
-        _selectedIndex = State(initialValue: images.firstIndex { $0.path == selectedItem.path } ?? 0)
+        _selectedIndex = State(initialValue: imageItems.firstIndex { $0.path == selectedItem.path } ?? 0)
     }
     @State private var dismissDragOffset: CGFloat = 0
-
-    private var imageItems: [SMBItem] {
-        allItems.filter { !$0.isDirectory && smbStore.isImageFile($0.name) }
-    }
 
     private var safeSelectedIndex: Int {
         guard !imageItems.isEmpty else { return 0 }

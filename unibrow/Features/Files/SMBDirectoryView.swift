@@ -511,6 +511,7 @@ struct SMBDirectoryView: View {
 
         } else if smbStore.isImageFile(item.name) || smbStore.isVideoFile(item.name) {
             MediaThumbnail(
+                thumbnails: smbStore.thumbnails,
                 entry: smbStore.thumbnails.entry(for: item),
                 item: item,
                 isVideo: smbStore.isVideoFile(item.name),
@@ -620,8 +621,8 @@ struct SMBDirectoryView: View {
 /// A photo or video's thumbnail in the Files grid or list. Loads it while on
 /// screen, and redraws only when its own thumbnail changes.
 private struct MediaThumbnail: View {
-    @EnvironmentObject private var smbStore: SMBStore
-
+    /// Not the store, which would redraw every tile whenever it changes.
+    let thumbnails: ThumbnailLoader
     let entry: ThumbnailEntry
     let item: SMBItem
     let isVideo: Bool
@@ -629,10 +630,10 @@ private struct MediaThumbnail: View {
 
     var body: some View {
         content
-            .onAppear { smbStore.thumbnails.didAppear(entry) }
-            .onDisappear { smbStore.thumbnails.didDisappear(entry) }
+            .onAppear { thumbnails.didAppear(entry) }
+            .onDisappear { thumbnails.didDisappear(entry) }
             .task(id: entry.id) {
-                await smbStore.thumbnails.load(item)
+                await thumbnails.load(item)
             }
     }
 

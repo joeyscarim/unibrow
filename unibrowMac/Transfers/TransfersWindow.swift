@@ -17,7 +17,7 @@ struct TransfersWindow: View {
             } else {
                 List {
                     ForEach(queue.jobs.reversed()) { job in
-                        TransferRow(job: job)
+                        TransferRow(job: job, queue: queue)
                     }
                 }
                 .listStyle(.inset)
@@ -53,7 +53,9 @@ struct TransfersWindow: View {
 
 struct TransferRow: View {
     @ObservedObject var job: TransferJob
-    @EnvironmentObject private var queue: TransferQueue
+    /// Only for the buttons. Not observed, so a row redraws when its own job
+    /// moves rather than whenever any of them does.
+    let queue: TransferQueue
     @State private var showsProblems = false
 
     var body: some View {

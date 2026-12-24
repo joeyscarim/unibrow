@@ -249,10 +249,12 @@ final class TerminalModel: ObservableObject {
     }
 
     /// A program named the window. The name is whatever the machine sent, so
-    /// it's kept to one short line.
+    /// it's kept to one short line. Shells often send the same name at every
+    /// prompt, which is skipped so the window doesn't redraw for nothing.
     func setRemoteTitle(_ title: String) {
         let line = title.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
-        remoteTitle = String(String(String.UnicodeScalarView(line)).prefix(120))
+        let shortened = String(String(String.UnicodeScalarView(line)).prefix(120))
+        if remoteTitle != shortened { remoteTitle = shortened }
     }
 
 }

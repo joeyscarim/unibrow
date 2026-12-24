@@ -171,13 +171,23 @@ nonisolated final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             permissions = existing & 0o777
         }
 
-        // Whatever an earlier try left goes first, and then the file has to
-        // be new. If something is still there the open fails rather than
-        // writing into it: a link left under this name could point anywhere.
-        try? await sftp.remove(at: path)
+        // The file has to be new. If something is there the open fails rather
+        // than writing into it: a link left under this name could point
+        // anywhere. Whatever an earlier try left is removed then, and the open
+        // tried once more. Usually nothing is, so that's one less round trip
+        // for each file in a folder.
         var attributes = SFTPFileAttributes()
         attributes.permissions = permissions
-        let file = try await sftp.openFile(filePath: path, flags: [.write, .create, .forceCreate], attributes: attributes)
+        let create = { [sftp, attributes] in
+            try await sftp.openFile(filePath: path, flags: [.write, .create, .forceCreate], attributes: attributes)
+        }
+        let file: SFTPFile
+        do {
+            file = try await create()
+        } catch {
+            try? await sftp.remove(at: path)
+            file = try await create()
+        }
         return SFTPFileWriter(file: OpenFile(value: file), permissions: permissions)
     }
 

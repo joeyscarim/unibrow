@@ -230,7 +230,7 @@ enum QuickActionIntentRunner {
         }
         defer { lease.release() }
 
-        var output = ""
+        var output = CommandOutput()
         var exitCode: Int?
         do {
             try await lease.client.withExec(QuickActionRun.commandLine(for: command)) { inbound, _ in
@@ -238,10 +238,7 @@ enum QuickActionIntentRunner {
                     for try await chunk in inbound {
                         switch chunk {
                         case .stdout(let buffer), .stderr(let buffer):
-                            output += QuickActionRun.strippingEscapes(String(buffer: buffer))
-                            if output.count > QuickActionRun.maxOutput {
-                                output = String(output.suffix(QuickActionRun.maxOutput))
-                            }
+                            output.append(QuickActionRun.strippingEscapes(String(buffer: buffer)))
                         }
                     }
                     exitCode = 0
@@ -256,7 +253,7 @@ enum QuickActionIntentRunner {
                 throw QuickActionIntentError(SSHSession.describe(error))
             }
         }
-        return Result(output: output, exitCode: exitCode ?? 0)
+        return Result(output: output.text, exitCode: exitCode ?? 0)
     }
 }
 

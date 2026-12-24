@@ -21,7 +21,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
     }
 
     /// Output kept for Copy, in characters. Anything earlier is dropped.
-    static let maxOutput = 200_000
+    nonisolated static let maxOutput = 200_000
     /// Raw output kept while no view shows it yet, in bytes.
     private static let maxPendingOutput = 1_000_000
 
@@ -47,7 +47,8 @@ final class QuickActionRun: ObservableObject, Identifiable {
     /// another password may be all it needs. Set before `state` says failed.
     private(set) var signInWasRefused = false
     /// What the command printed, without colors, for Copy. The latest `maxOutput` characters.
-    private(set) var output = ""
+    var output: String { printed.text }
+    private var printed = CommandOutput()
 
     /// Receives the terminal bytes to show. Set by the sheet's terminal view.
     var onOutput: ((ArraySlice<UInt8>) -> Void)? {
@@ -171,7 +172,7 @@ final class QuickActionRun: ObservableObject, Identifiable {
 
         state = .connecting
         signInWasRefused = false
-        output = ""
+        printed = CommandOutput()
         hasOutput = false
         parser = QuickActionOutputParser(script: QuickActionScript())
         lastShellOutputAt = nil
@@ -334,11 +335,9 @@ final class QuickActionRun: ObservableObject, Identifiable {
     private func show(_ bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
         emit(bytes[...])
-        output += Self.strippingEscapes(String(decoding: bytes, as: UTF8.self))
-        if output.count > Self.maxOutput {
-            output = String(output.suffix(Self.maxOutput))
-        }
-        if !hasOutput, output.contains(where: { !$0.isWhitespace }) {
+        let text = Self.strippingEscapes(String(decoding: bytes, as: UTF8.self))
+        printed.append(text)
+        if !hasOutput, text.contains(where: { !$0.isWhitespace }) {
             hasOutput = true
         }
     }
@@ -409,5 +408,23 @@ struct QuickActionHandoff {
     func discard() {
         shell.close()
         lease.release()
+    }
+}
+
+/// What a command printed, for Copy: the latest `QuickActionRun.maxOutput`
+/// characters. A chatty command sends a lot of small pieces, and characters
+/// can only be counted by going through all of them, so the size is checked
+/// in bytes (which a string knows already) and it's only trimmed once it's
+/// twice the limit. Adding a piece costs the same however much came before.
+nonisolated struct CommandOutput: Sendable {
+    private var kept = ""
+
+    var text: String { String(kept.suffix(QuickActionRun.maxOutput)) }
+
+    mutating func append(_ piece: String) {
+        kept += piece
+        if kept.utf8.count > 2 * QuickActionRun.maxOutput {
+            kept = String(kept.suffix(QuickActionRun.maxOutput))
+        }
     }
 }
