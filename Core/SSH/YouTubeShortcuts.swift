@@ -63,7 +63,7 @@ extension YouTubeShortcut {
 
     /// Jumps to the start and a few points along the video (YouTube's 0 to 9
     /// keys go to that tenth of it).
-    static let jumps: [YouTubeShortcut] = [0, 2, 5, 7].map { tenth in
+    static let jumps: [YouTubeShortcut] = [0, 2, 4, 6, 8].map { tenth in
         let digit = Character(String(tenth))
         return YouTubeShortcut(tenth == 0 ? "Jump to Start" : "Jump to \(tenth * 10)%", "", digit)
     }

@@ -18,11 +18,11 @@ struct YouTubeControls: View {
         HStack(spacing: 0) {
             // YouTube's.
             KeyCapsule {
-                key(Shortcut.fullScreen)
+                key(Shortcut.fullScreen, at: .top)
                 divider
                 key(Shortcut.search)
                 divider
-                JumpMenu(send: send)
+                JumpMenu(send: send, end: .bottom)
             }
             Spacer(minLength: 12)
             DirectionPad(send: send)
@@ -31,13 +31,13 @@ struct YouTubeControls: View {
             Spacer(minLength: 12)
             // The browser's.
             KeyCapsule {
-                key(Shortcut.back)
+                key(Shortcut.back, at: .top)
                 divider
                 key(Shortcut.browserFullScreen)
                 divider
                 key(Shortcut.zoomIn)
                 divider
-                key(Shortcut.zoomOut)
+                key(Shortcut.zoomOut, at: .bottom)
             }
         }
         .padding(.horizontal, 6)
@@ -49,10 +49,11 @@ struct YouTubeControls: View {
     }
 
     /// A section of a capsule; the capsule is its background.
-    private func key(_ shortcut: YouTubeShortcut) -> some View {
+    private func key(_ shortcut: YouTubeShortcut, at end: KeyCapsuleEnd? = nil) -> some View {
         RemoteKey(shortcut: shortcut, shape: Rectangle(), restingOpacity: 0, send: send) {
             Image(systemName: shortcut.systemImage)
                 .font(.system(size: 15))
+                .offset(y: end?.iconNudge ?? 0)
         }
         .frame(height: capsuleKeyHeight)
     }
@@ -65,6 +66,21 @@ struct YouTubeControls: View {
 /// The height of a key in a `KeyCapsule`.
 private let capsuleKeyHeight: CGFloat = 42
 
+/// The key at a capsule's rounded end. Its corners are cut away, so an icon
+/// at its true center looks too close to the end; it goes a little toward
+/// the middle instead.
+private enum KeyCapsuleEnd {
+    case top
+    case bottom
+
+    var iconNudge: CGFloat {
+        switch self {
+        case .top: 2
+        case .bottom: -2
+        }
+    }
+}
+
 /// Keys stacked in one tall capsule, so a group reads as one.
 private struct KeyCapsule<Content: View>: View {
     @ViewBuilder let content: () -> Content
@@ -72,7 +88,7 @@ private struct KeyCapsule<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0, content: content)
-            .frame(width: 44)
+            .frame(width: 50)
             .background(Capsule().fill(theme.terminalForeground.opacity(0.1)))
             .clipShape(Capsule())
     }
@@ -92,6 +108,7 @@ private struct KeyCapsuleDivider: View {
 /// seldom needed.
 private struct JumpMenu: View {
     let send: (YouTubeShortcut) -> Void
+    var end: KeyCapsuleEnd? = nil
 
     var body: some View {
         Menu {
@@ -103,6 +120,7 @@ private struct JumpMenu: View {
         } label: {
             Image(systemName: "arrow.right.to.line")
                 .font(.system(size: 15))
+                .offset(y: end?.iconNudge ?? 0)
                 .frame(maxWidth: .infinity)
                 .frame(height: capsuleKeyHeight)
                 .contentShape(Rectangle())

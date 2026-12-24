@@ -34,9 +34,9 @@ struct YouTubeShortcutsTests {
     }
 
     @Test func jumpsAreTheDigits() {
-        #expect(YouTubeShortcut.jumps.map(\.jumpPercent) == [0, 20, 50, 70])
+        #expect(YouTubeShortcut.jumps.map(\.jumpPercent) == [0, 20, 40, 60, 80])
         #expect(shortcut("Jump to Start").command == .key(code: 29, modifiers: [], text: "0"))
-        #expect(shortcut("Jump to 50%").command == .key(code: 23, modifiers: [], text: "5"))
+        #expect(shortcut("Jump to 40%").command == .key(code: 21, modifiers: [], text: "4"))
         #expect(shortcut("Play or Pause").jumpPercent == nil)
     }
 
