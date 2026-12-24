@@ -249,6 +249,13 @@ nonisolated final class LocalFileSystem: RemoteFileSystem, @unchecked Sendable {
         if downloadedPaths.withLock({ $0.contains(path) }) {
             return fileURL
         }
+        // A file already here is read as it is. Asking the system to download
+        // one is a call that waits for its file provider to answer, and blocks
+        // a thread while it does, so it's only made for a file that needs it.
+        guard !Self.isOnDevice(fileURL) else {
+            _ = downloadedPaths.withLock { $0.insert(path) }
+            return fileURL
+        }
         // A coordinated read waits for the file to be here, downloading it if
         // it isn't. Starting the download first doesn't hurt and can be quicker.
         try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
