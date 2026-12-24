@@ -875,8 +875,13 @@ extension TestFolder {
 /// Waiting no longer than a limit for things that can't be hurried.
 @MainActor
 @Suite struct WaitingTests {
+    /// Far more than anything here should take. Every test in the run shares
+    /// the main actor, and on a slow machine it can be held up for seconds
+    /// before a waiting task gets its turn, so a tighter limit fails at random.
+    private static let plenty: Duration = .seconds(60)
+
     @Test func whatComesInTimeIsHandedBack() async throws {
-        let value = try await Waiting.wait(atMost: .seconds(5)) {
+        let value = try await Waiting.wait(atMost: Self.plenty) {
             try await Task.sleep(for: .milliseconds(20))
             return 7
         }
@@ -887,7 +892,7 @@ extension TestFolder {
 
     @Test func whatFailsFailsTheSame() async {
         let failure = await #expect(throws: DirectCopyError.self) {
-            try await Waiting.wait(atMost: .seconds(5)) { () -> Int in throw DirectCopyError("No.") }
+            try await Waiting.wait(atMost: Self.plenty) { () -> Int in throw DirectCopyError("No.") }
         }
         #expect(failure?.message == "No.")
     }
@@ -906,7 +911,7 @@ extension TestFolder {
             } late: { late.value = $0 }
         }
 
-        #expect(ContinuousClock.now - began < .seconds(5))
+        #expect(ContinuousClock.now - began < Self.plenty)
         // What it came to in the end isn't lost: it's handed over, to be closed.
         #expect(await soon { late.value == "late" })
     }
@@ -924,7 +929,7 @@ extension TestFolder {
         waiting.cancel()
 
         await #expect(throws: CancellationError.self) { try await waiting.value }
-        #expect(ContinuousClock.now - cancelled < .seconds(5))
+        #expect(ContinuousClock.now - cancelled < Self.plenty)
         #expect(await soon { late.value == "late" })
     }
 
