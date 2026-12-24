@@ -78,8 +78,9 @@ final class TerminalKeyboardController: ObservableObject {
         view.onFocusChange = { [weak self] in self?.focusChanged($0) }
 
         let keyBar = TerminalKeyBar(terminalView: view)
-        keyBar.onToggleSnippets = { [weak self] in self?.toggleSnippets() }
-        keyBar.onToggleTouchpad = { [weak self] in self?.toggleTouchpad() }
+        keyBar.onShowKeyboard = { [weak self] in self?.showKeyboard() }
+        keyBar.onShowSnippets = { [weak self] in self?.showSnippets() }
+        keyBar.onShowTouchpad = { [weak self] in self?.showTouchpad() }
         keyBar.onMacKey = { [weak self] code in self?.pressMacKey(code) }
         keyBar.onToggleMacModifier = { [weak self] modifier in
             self?.macModifiers.formSymmetricDifference(modifier)
@@ -126,16 +127,6 @@ final class TerminalKeyboardController: ObservableObject {
     /// Puts away the keyboard or snippets panel (e.g. before a sheet opens).
     func hide() {
         _ = terminalView?.resignFirstResponder()
-    }
-
-    func toggleSnippets() {
-        setInputMode(inputMode == .snippets ? .keyboard : .snippets)
-    }
-
-    /// From the touchpad back to the keyboard; from anything else (typing on
-    /// the Mac included) to the touchpad.
-    func toggleTouchpad() {
-        setInputMode(inputMode == .touchpad ? .keyboard : .touchpad)
     }
 
     private func makePanelHost(_ content: AnyView) -> InputPanelHostView {
