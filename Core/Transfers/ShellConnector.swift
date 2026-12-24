@@ -188,7 +188,8 @@ nonisolated struct MadeUpMachines: Sendable {
     }
 
     /// Makes copies between the machines crawl, so one can be caught
-    /// half-way. Only what goes through `ssh` slows down.
+    /// half-way. Only what goes through `ssh` slows down. Turning it off
+    /// speeds up copies already going, too.
     func setSlow(_ slow: Bool) {
         let flag = root.appendingPathComponent("slow")
         if slow {
@@ -269,7 +270,8 @@ nonisolated struct MadeUpMachines: Sendable {
       echo "$target: Permission denied (publickey,password)." >&2; exit 255
     fi
     if [ -f "$UNIBROW_MADE_UP/slow" ]; then
-      /usr/bin/perl -e '$| = 1; while (sysread(STDIN, $b, 65536)) { print $b; select(undef, undef, undef, 0.05) }' | HOME="$home" sh -c "$*"
+      # Looks at the switch between pieces, so turning it off speeds up a copy already going.
+      /usr/bin/perl -e '$| = 1; $slow = shift; while (sysread(STDIN, $b, 65536)) { print $b; select(undef, undef, undef, 0.05) if -e $slow }' "$UNIBROW_MADE_UP/slow" | HOME="$home" sh -c "$*"
     else
       HOME="$home" exec sh -c "$*"
     fi

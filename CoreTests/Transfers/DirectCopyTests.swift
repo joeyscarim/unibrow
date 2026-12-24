@@ -437,6 +437,7 @@ import Testing
         // The NAS is still sending: nothing was stopped or deleted.
         #expect(jobFiles.count == 2)
 
+        machines.setSlow(false)
         line.isDown = false
         try await copy.run(progress: progress)
 
@@ -473,6 +474,7 @@ import Testing
         #expect(jobFiles.count == 2)
 
         // Trying again finds the same copy and sees it through.
+        machines.setSlow(false)
         line.isDown = false
         try await copy.run(progress: progress)
         #expect(try miniDisk.data("film.mkv") == contents)
@@ -540,6 +542,7 @@ import Testing
         #expect(unreached?.message.hasPrefix("Couldn't reach NAS to stop the copy") == true)
         #expect(ContinuousClock.now - stopped < .seconds(20))
 
+        machines.setSlow(false)
         line.isQuiet = false
         try await copy.run(progress: progress)
         #expect(try miniDisk.data("film.mkv") == contents)
@@ -559,7 +562,7 @@ import Testing
         var request = sending("film.mkv", from: through(sender, nas))
         request.destination = through(receiver, mini)
         let progress = TransferProgress()
-        let copy = DirectCopy(request)
+        let copy = DirectCopy(request, receiverRetryGap: .seconds(1))
 
         let running = Task { try await copy.run(progress: progress) }
         #expect(await isPartWayThrough(progress))
@@ -802,6 +805,7 @@ import Testing
         #expect(message.hasPrefix("Couldn't reach NAS to stop the copy"))
         #expect(!copying.carriesOnAlone)
 
+        machines.setSlow(false)
         line.isDown = false
         queue.retry(copying)
         #expect(await copying.waitUntilOver() == .finished)

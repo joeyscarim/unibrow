@@ -68,7 +68,12 @@ unibrowMac/         The Mac app
 unibrowMacIcons/    The icons to choose from on the Mac, built into the app and the plug-in
 unibrowDockTile/    The Dock tile plug-in, which keeps the chosen icon in the Dock
 
-CoreTests/          Tests of Core, with a real SSH server for some (Support/LoopbackSSHServer)
+CoreTests/          Tests of Core, in folders named like Core's
+├── RemoteFiles/      Paths, previews, the Files app, SMB's rules, SFTP against a real server
+├── SSH/              Machine info, quick actions, snippets, the Mac remote, the terminal against a real server
+├── Shared/           Shell words
+├── Transfers/        Copies, deletes, the queue, direct copies between machines
+└── Support/          Test folders, a file system that fails on cue, and the real SSH server (LoopbackSSHServer)
 ```
 
 Some names are older than what they hold: `SMBStore` and `SMBItem` serve SFTP places and Files app folders too, and `unibrow/SMB/Thumbnails` makes thumbnails for all of them.

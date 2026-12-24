@@ -85,16 +85,25 @@ final class DirectCopy {
     /// How long the machines get to answer each thing they're asked while
     /// the copy is watched.
     private let wait: Duration
+    /// The least time between tries at reaching a receiving machine that
+    /// stopped answering.
+    private let receiverRetryGap: Duration
 
     /// The copy started on the source machine and not yet known to be over.
     /// It outlives a try that lost touch with the machine, so trying again
     /// picks the same copy up rather than starting a second one beside it.
     private var running: (id: String, total: Int64)?
 
-    init(_ request: Request, patience: Int = DirectCopy.usualPatience, wait: Duration = MachineShell.usualWait) {
+    init(
+        _ request: Request,
+        patience: Int = DirectCopy.usualPatience,
+        wait: Duration = MachineShell.usualWait,
+        receiverRetryGap: Duration = .seconds(5)
+    ) {
         self.request = request
         self.patience = patience
         self.wait = wait
+        self.receiverRetryGap = receiverRetryGap
     }
 
     /// The source machine has been asked to start the copy, and it isn't
@@ -117,7 +126,7 @@ final class DirectCopy {
         guard DirectTransferScripts.isSafeName(request.name) else {
             throw DirectCopyError("“\(request.name)” can't be used as a name there.")
         }
-        let shells = Shells(request)
+        let shells = Shells(request, receiverRetryGap: receiverRetryGap)
         defer { shells.close() }
         do {
             try await shells.open()
@@ -535,9 +544,11 @@ private final class Shells {
     private let request: DirectCopy.Request
     private var opened: (sender: MachineShell, receiver: MachineShell?)?
     private var lastReceiverTry = ContinuousClock.now
+    private let receiverRetryGap: Duration
 
-    init(_ request: DirectCopy.Request) {
+    init(_ request: DirectCopy.Request, receiverRetryGap: Duration) {
         self.request = request
+        self.receiverRetryGap = receiverRetryGap
     }
 
     var sender: MachineShell {
@@ -573,10 +584,11 @@ private final class Shells {
     }
 
     /// The receiving end again, if it's a machine of its own. Not more than
-    /// every few seconds: this is asked for on every look at the progress.
+    /// every few seconds (`receiverRetryGap`): this is asked for on every
+    /// look at the progress.
     func reconnectReceiver() async {
         guard let destination = request.destination, opened != nil,
-              ContinuousClock.now - lastReceiverTry > .seconds(5) else { return }
+              ContinuousClock.now - lastReceiverTry > receiverRetryGap else { return }
         lastReceiverTry = .now
         opened?.receiver?.close()
         opened?.receiver = try? await Self.open(destination)
