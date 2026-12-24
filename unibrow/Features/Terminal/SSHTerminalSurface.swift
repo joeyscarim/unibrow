@@ -11,7 +11,7 @@ struct SSHTerminalSurface: UIViewRepresentable {
     let preferences: TerminalPreferences
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(session: session)
+        Coordinator(session: session, keyboard: keyboard)
     }
 
     func makeUIView(context: Context) -> TerminalView {
@@ -54,15 +54,20 @@ struct SSHTerminalSurface: UIViewRepresentable {
 
     final class Coordinator: NSObject, TerminalViewDelegate {
         let session: SSHSession
+        private weak var keyboard: TerminalKeyboardController?
         var appliedTheme: AppTheme?
         var appliedPreferences: TerminalPreferences?
 
-        init(session: SSHSession) {
+        init(session: SSHSession, keyboard: TerminalKeyboardController) {
             self.session = session
+            self.keyboard = keyboard
         }
 
+        /// Typing goes to the shell, or to the Mac while the keyboard types on it.
         func send(source: TerminalView, data: ArraySlice<UInt8>) {
-            session.send(Array(data))
+            let bytes = Array(data)
+            if keyboard?.sendToMac(bytes) == true { return }
+            session.send(bytes)
         }
 
         private var pendingResize: DispatchWorkItem?

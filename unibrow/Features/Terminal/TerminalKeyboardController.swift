@@ -3,14 +3,23 @@ import UIKit
 import Combine
 import SwiftTerm
 
-/// Owns what sits in the keyboard area under the terminal: the regular keyboard
-/// or the snippets panel, plus the key bar above both. Also tells SwiftUI whether
+/// Owns what sits in the keyboard area under the terminal: the regular keyboard,
+/// the snippets panel or the touchpad, plus the key bar above them. The
+/// keyboard can also type on the Mac the touchpad controls. Also tells SwiftUI whether
 /// either is showing, so the session screen can offer a way to bring them back.
 @MainActor
 final class TerminalKeyboardController: ObservableObject {
     enum InputMode {
         case keyboard
         case snippets
+        case touchpad
+        /// The regular keyboard, typing on the Mac instead of in the terminal.
+        case macKeyboard
+
+        /// Whether the Mac is being controlled (by the touchpad or its keyboard).
+        var controlsMac: Bool {
+            self == .touchpad || self == .macKeyboard
+        }
     }
 
     @Published private(set) var isKeyboardVisible = false
@@ -21,6 +30,19 @@ final class TerminalKeyboardController: ObservableObject {
 
     /// Builds the snippets panel's SwiftUI content; set by the session screen.
     var makeSnippetPanel: (() -> AnyView)?
+    /// Builds the touchpad panel's SwiftUI content; set by the session screen.
+    var makeTouchpadPanel: (() -> AnyView)?
+    /// Called when the touchpad or the Mac keyboard shows (true) and when
+    /// both have gone (false), so the session screen can start and stop
+    /// controlling the Mac.
+    var onControlsMacChange: ((Bool) -> Void)?
+    /// Keys and text for the Mac, while the keyboard types on it.
+    var onMacCommands: (([RemoteMacScript.Command]) -> Void)?
+
+    /// The key bar's ⌃ ⌥ ⌘ for the Mac, for the next key.
+    private var macModifiers: MacModifiers = [] {
+        didSet { keyBar?.setMacModifiers(macModifiers) }
+    }
 
     private weak var terminalView: FocusTrackingTerminalView?
     private weak var keyBar: TerminalKeyBar?
@@ -56,6 +78,11 @@ final class TerminalKeyboardController: ObservableObject {
 
         let keyBar = TerminalKeyBar(terminalView: view)
         keyBar.onToggleSnippets = { [weak self] in self?.toggleSnippets() }
+        keyBar.onToggleTouchpad = { [weak self] in self?.toggleTouchpad() }
+        keyBar.onMacKey = { [weak self] code in self?.pressMacKey(code) }
+        keyBar.onToggleMacModifier = { [weak self] modifier in
+            self?.macModifiers.formSymmetricDifference(modifier)
+        }
         view.inputAccessoryView = keyBar
 
         self.terminalView = view
@@ -71,6 +98,30 @@ final class TerminalKeyboardController: ObservableObject {
         setInputMode(.snippets)
     }
 
+    func showTouchpad() {
+        setInputMode(.touchpad)
+    }
+
+    func showMacKeyboard() {
+        setInputMode(.macKeyboard)
+    }
+
+    /// What the terminal view would have sent the shell, while the keyboard
+    /// types on the Mac. Returns false (and takes nothing) otherwise.
+    func sendToMac(_ bytes: [UInt8]) -> Bool {
+        guard inputMode == .macKeyboard else { return false }
+        let commands = TerminalKeyTranslator.commands(for: bytes, modifiers: macModifiers)
+        macModifiers = []
+        onMacCommands?(commands)
+        return true
+    }
+
+    private func pressMacKey(_ code: Int) {
+        guard inputMode == .macKeyboard else { return }
+        onMacCommands?([.key(code: code, modifiers: macModifiers, text: nil)])
+        macModifiers = []
+    }
+
     /// Puts away the keyboard or snippets panel (e.g. before a sheet opens).
     func hide() {
         _ = terminalView?.resignFirstResponder()
@@ -80,18 +131,41 @@ final class TerminalKeyboardController: ObservableObject {
         setInputMode(inputMode == .snippets ? .keyboard : .snippets)
     }
 
+    /// From the touchpad back to the keyboard; from anything else (typing on
+    /// the Mac included) to the touchpad.
+    func toggleTouchpad() {
+        setInputMode(inputMode == .touchpad ? .keyboard : .touchpad)
+    }
+
+    private func makePanelHost(_ content: AnyView) -> InputPanelHostView {
+        InputPanelHostView(
+            height: lastKeyboardHeight,
+            content: content,
+            outlineColor: (keyBar?.keyColor ?? .label).withAlphaComponent(0.18)
+        )
+    }
+
     private func setInputMode(_ mode: InputMode) {
         guard let terminalView else { return }
 
-        if mode == .snippets {
-            let content = makeSnippetPanel?() ?? AnyView(EmptyView())
-            terminalView.inputView = SnippetPanelHostView(height: lastKeyboardHeight, content: content)
-        } else {
+        switch mode {
+        case .keyboard, .macKeyboard:
             terminalView.inputView = nil
+        case .snippets:
+            let content = makeSnippetPanel?() ?? AnyView(EmptyView())
+            terminalView.inputView = makePanelHost(content)
+        case .touchpad:
+            let content = makeTouchpadPanel?() ?? AnyView(EmptyView())
+            terminalView.inputView = makePanelHost(content)
         }
 
+        let controlledMac = inputMode.controlsMac
         inputMode = mode
-        keyBar?.setShowingSnippets(mode == .snippets)
+        macModifiers = []
+        keyBar?.setInputMode(mode)
+        if controlledMac != mode.controlsMac {
+            onControlsMacChange?(mode.controlsMac)
+        }
 
         if terminalView.isFirstResponder {
             UIView.performWithoutAnimation {
@@ -108,9 +182,14 @@ final class TerminalKeyboardController: ObservableObject {
         }
         // Next time the terminal is focused (e.g. tapping it), start from the keyboard.
         if !isFocused, inputMode != .keyboard {
+            let controlledMac = inputMode.controlsMac
             terminalView?.inputView = nil
             inputMode = .keyboard
-            keyBar?.setShowingSnippets(false)
+            macModifiers = []
+            keyBar?.setInputMode(.keyboard)
+            if controlledMac {
+                onControlsMacChange?(false)
+            }
         }
     }
 
@@ -129,12 +208,18 @@ final class TerminalKeyboardController: ObservableObject {
     }
 }
 
-/// Hosts the SwiftUI snippets panel as the terminal's input view (in place of the keyboard).
-final class SnippetPanelHostView: UIInputView {
+/// Hosts a SwiftUI panel (snippets or the touchpad) as the terminal's input view,
+/// in place of the keyboard.
+final class InputPanelHostView: UIInputView {
     private let height: CGFloat
     private let hostingController: UIHostingController<AnyView>
+    /// A hairline along the top that curves down the sides, like the system
+    /// keyboard's edge, between the panel and the key bar above.
+    private let outline = CAShapeLayer()
 
-    init(height: CGFloat, content: AnyView) {
+    private static let cornerRadius: CGFloat = 26
+
+    init(height: CGFloat, content: AnyView, outlineColor: UIColor) {
         self.height = height
         self.hostingController = UIHostingController(rootView: content)
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: height), inputViewStyle: .default)
@@ -151,6 +236,29 @@ final class SnippetPanelHostView: UIInputView {
             hosted.topAnchor.constraint(equalTo: topAnchor),
             hosted.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+
+        outline.fillColor = nil
+        outline.strokeColor = outlineColor.cgColor
+        outline.lineWidth = 0.5
+        layer.addSublayer(outline)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let inset = outline.lineWidth / 2
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        let radius = Self.cornerRadius
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+        path.addArc(withCenter: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius,
+                    startAngle: .pi, endAngle: .pi * 1.5, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
+        path.addArc(withCenter: CGPoint(x: rect.maxX - radius, y: rect.minY + radius), radius: radius,
+                    startAngle: .pi * 1.5, endAngle: 0, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        outline.frame = bounds
+        outline.path = path.cgPath
     }
 
     required init?(coder: NSCoder) {

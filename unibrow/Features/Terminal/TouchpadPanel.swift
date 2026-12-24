@@ -1,0 +1,432 @@
+import SwiftUI
+import UIKit
+
+/// What the touchpad panel can ask of the session screen.
+struct TouchpadPanelActions {
+    /// Brings up the keyboard, typing on the Mac.
+    let showMacKeyboard: () -> Void
+}
+
+/// Shown in place of the keyboard: a touchpad that moves and clicks the
+/// pointer on the Mac at the other end (see `RemoteMac`), a strip beside it
+/// that scrolls, and left and right buttons under them. The pad can swap for
+/// YouTube's controls (media), and stays swapped next time. Either way the
+/// keyboard (typing on the Mac) and the switch between the two sit in the
+/// same spots at the bottom right.
+struct TouchpadPanel: View {
+    @ObservedObject var remote: RemoteMac
+    let actions: TouchpadPanelActions
+    @Environment(\.appTheme) private var theme
+    @AppStorage("touchpadShowsYouTube") private var showsYouTube = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Group {
+                    if showsYouTube {
+                        YouTubeControls(remote: remote)
+                            .opacity(remote.state == .ready ? 1 : 0.3)
+                    } else {
+                        HStack(spacing: 8) {
+                            TouchpadSurface(remote: remote)
+                                .background(padBackground)
+                            ScrollStrip(remote: remote)
+                                .frame(width: 46)
+                                .background(padBackground)
+                                .overlay { ridges }
+                        }
+                    }
+                }
+                .allowsHitTesting(remote.state == .ready)
+
+                status
+                    .padding(16)
+            }
+
+            bottomRow
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .foregroundStyle(theme.terminalForeground)
+        .background(theme.terminalBarBackground)
+    }
+
+    /// In sixths: L takes three (the most-used button) and R, the keyboard
+    /// and the switch one each. With the remote showing, its jumps take L's
+    /// and R's place, so the keyboard and the switch don't move.
+    private var bottomRow: some View {
+        GeometryReader { geometry in
+            let spacing: CGFloat = 8
+            let sixth = (geometry.size.width - spacing * 3) / 6
+            HStack(spacing: spacing) {
+                if showsYouTube {
+                    YouTubeJumpBar(remote: remote)
+                        .frame(width: sixth * 4 + spacing)
+                } else {
+                    button { remote.click(.left) } label: {
+                        Text("L")
+                            .opacity(0.45)
+                            .accessibilityLabel("Left Click")
+                    }
+                    .frame(width: sixth * 3)
+                    button { remote.click(.right) } label: {
+                        Text("R")
+                            .opacity(0.45)
+                            .accessibilityLabel("Right Click")
+                    }
+                    .frame(width: sixth)
+                }
+                button(action: actions.showMacKeyboard) {
+                    Image(systemName: "keyboard")
+                        .accessibilityLabel("Type on the Mac")
+                }
+                .frame(width: sixth)
+                button { showsYouTube.toggle() } label: {
+                    Image(systemName: showsYouTube ? "computermouse" : "play.rectangle")
+                        .accessibilityLabel(showsYouTube ? "Touchpad" : "YouTube Remote")
+                }
+                .frame(width: sixth)
+            }
+        }
+        .frame(height: 44)
+        .disabled(remote.state != .ready)
+    }
+
+    private var padBackground: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(theme.terminalForeground.opacity(0.08))
+    }
+
+    /// Grip lines down the middle of the scroll strip.
+    private var ridges: some View {
+        VStack(spacing: 7) {
+            ForEach(0..<7, id: \.self) { _ in
+                Capsule()
+                    .frame(width: 16, height: 2)
+            }
+        }
+        .opacity(0.25)
+        .allowsHitTesting(false)
+    }
+
+    private func button(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            label()
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.terminalForeground.opacity(0.12))
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch remote.state {
+        case .stopped, .starting:
+            ProgressView()
+                .tint(theme.terminalForeground)
+                .accessibilityLabel("Starting the touchpad")
+
+        case .ready where remote.needsAccessibility:
+            Text("Nothing will happen on the Mac until it lets SSH control it: in System Settings → Privacy & Security, allow /usr/libexec/sshd-keygen-wrapper.")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .allowsHitTesting(false)
+
+        case .ready:
+            EmptyView()
+
+        case .notMac:
+            message("The touchpad controls a Mac. This machine isn't one.")
+
+        case .failed(let error):
+            VStack(spacing: 10) {
+                message(error)
+                Button("Try Again") { remote.start() }
+                    .buttonStyle(.bordered)
+                    .tint(theme.accent)
+            }
+        }
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+    }
+}
+
+/// The touch surface: a finger slides the pointer, a tap clicks, a double tap
+/// double-clicks, a two-finger tap right-clicks, and touching and holding
+/// before sliding drags.
+private struct TouchpadSurface: UIViewRepresentable {
+    let remote: RemoteMac
+
+    func makeUIView(context: Context) -> TouchpadView {
+        TouchpadView(remote: remote)
+    }
+
+    func updateUIView(_ view: TouchpadView, context: Context) {
+        view.remote = remote
+    }
+}
+
+final class TouchpadView: UIView {
+    var remote: RemoteMac
+
+    private var lastPanTranslation = CGPoint.zero
+    private var lastDragLocation = CGPoint.zero
+    private let clickFeedback = UIImpactFeedbackGenerator(style: .light)
+    private let dragFeedback = UIImpactFeedbackGenerator(style: .medium)
+
+    init(remote: RemoteMac) {
+        self.remote = remote
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+        isAccessibilityElement = true
+        accessibilityLabel = "Touchpad"
+        accessibilityTraits = .allowsDirectInteraction
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.maximumNumberOfTouches = 1
+        addGestureRecognizer(pan)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.require(toFail: doubleTap)
+        addGestureRecognizer(tap)
+
+        let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTapped))
+        twoFingerTap.numberOfTouchesRequired = 2
+        addGestureRecognizer(twoFingerTap)
+
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        hold.minimumPressDuration = 0.35
+        addGestureRecognizer(hold)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Faster slides go further, like a trackpad's acceleration: twice the
+    /// finger's distance when slow, up to five and a half times when quick.
+    private func gain(forSpeed speed: CGFloat) -> CGFloat {
+        2 + min(speed / 400, 3.5)
+    }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            lastPanTranslation = .zero
+            fallthrough
+        case .changed:
+            let translation = pan.translation(in: self)
+            let dx = translation.x - lastPanTranslation.x
+            let dy = translation.y - lastPanTranslation.y
+            lastPanTranslation = translation
+            let velocity = pan.velocity(in: self)
+            let gain = gain(forSpeed: hypot(velocity.x, velocity.y))
+            remote.move(dx: dx * gain, dy: dy * gain)
+        default:
+            break
+        }
+    }
+
+    @objc private func tapped() {
+        clickFeedback.impactOccurred()
+        remote.click(.left)
+    }
+
+    @objc private func doubleTapped() {
+        clickFeedback.impactOccurred()
+        remote.click(.double)
+    }
+
+    @objc private func twoFingerTapped() {
+        clickFeedback.impactOccurred()
+        remote.click(.right)
+    }
+
+    /// Dragging moves without acceleration, so what's held lands where it's aimed.
+    @objc private func held(_ hold: UILongPressGestureRecognizer) {
+        let location = hold.location(in: self)
+        switch hold.state {
+        case .began:
+            dragFeedback.impactOccurred()
+            lastDragLocation = location
+            remote.beginDrag()
+        case .changed:
+            let dx = location.x - lastDragLocation.x
+            let dy = location.y - lastDragLocation.y
+            lastDragLocation = location
+            remote.move(dx: dx * 2, dy: dy * 2)
+        case .ended, .cancelled, .failed:
+            remote.endDrag()
+        default:
+            break
+        }
+    }
+}
+
+/// The strip beside the touchpad that scrolls, for a thumb: like a laptop
+/// touchpad's edge, sliding down goes down the page. Like a trackpad, it
+/// scrolls a little less than the thumb moves, about as far when it moves
+/// fast; a quick flick glides on briefly. A light tick marks each stretch
+/// scrolled.
+private struct ScrollStrip: UIViewRepresentable {
+    let remote: RemoteMac
+
+    func makeUIView(context: Context) -> ScrollStripView {
+        ScrollStripView(remote: remote)
+    }
+
+    func updateUIView(_ view: ScrollStripView, context: Context) {
+        view.remote = remote
+    }
+}
+
+final class ScrollStripView: UIView {
+    var remote: RemoteMac
+
+    private var lastTranslation: CGFloat = 0
+    /// How fast the thumb slid, in points per second.
+    private var speed: CGFloat = 0
+    /// Points per second still to scroll after a flick.
+    private var glide: CGFloat = 0
+    private var glideLink: CADisplayLink?
+    private var sinceTick: CGFloat = 0
+    private let tick = UISelectionFeedbackGenerator()
+
+    private static let tickDistance: CGFloat = 60
+    /// Flicks slower than this just stop.
+    private static let glideThreshold: CGFloat = 700
+
+    init(remote: RemoteMac) {
+        self.remote = remote
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isAccessibilityElement = true
+        accessibilityLabel = "Scroll"
+        accessibilityTraits = .adjustable
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.maximumNumberOfTouches = 1
+        addGestureRecognizer(pan)
+
+        // A touch stops a glide, as on the phone.
+        let touch = UILongPressGestureRecognizer(target: self, action: #selector(touched))
+        touch.minimumPressDuration = 0
+        touch.cancelsTouchesInView = false
+        touch.delegate = self
+        addGestureRecognizer(touch)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            stopGliding()
+        }
+    }
+
+    override func accessibilityIncrement() {
+        scroll(by: -60)
+    }
+
+    override func accessibilityDecrement() {
+        scroll(by: 60)
+    }
+
+    /// A bit under the thumb's distance at its usual pace, up to about as
+    /// far when it's quick.
+    private var gain: CGFloat {
+        0.6 + min(max(speed - 300, 0) / 1500, 0.6)
+    }
+
+    /// Slides down the strip by `distance` points (negative is up).
+    private func scroll(by distance: CGFloat) {
+        // Down the page is the content moving up.
+        remote.scroll(dx: 0, dy: -distance * gain)
+        sinceTick += abs(distance)
+        if sinceTick >= Self.tickDistance {
+            sinceTick = 0
+            tick.selectionChanged()
+        }
+    }
+
+    @objc private func touched(_ touch: UILongPressGestureRecognizer) {
+        if touch.state == .began {
+            stopGliding()
+        }
+    }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            stopGliding()
+            lastTranslation = 0
+            tick.prepare()
+            fallthrough
+        case .changed:
+            let translation = pan.translation(in: self).y
+            speed = abs(pan.velocity(in: self).y)
+            scroll(by: translation - lastTranslation)
+            lastTranslation = translation
+        case .ended:
+            let velocity = pan.velocity(in: self).y
+            if abs(velocity) > Self.glideThreshold {
+                startGliding(velocity * 0.35)
+            }
+        default:
+            break
+        }
+    }
+
+    private func startGliding(_ velocity: CGFloat) {
+        glide = velocity
+        let link = CADisplayLink(target: self, selector: #selector(glided))
+        link.add(to: .main, forMode: .common)
+        glideLink = link
+    }
+
+    @objc private func glided(_ link: CADisplayLink) {
+        let elapsed = CGFloat(link.targetTimestamp - link.timestamp)
+        speed = abs(glide)
+        scroll(by: glide * elapsed)
+        // Slows faster than a phone's scrolling, so it doesn't run away.
+        glide *= pow(0.995, elapsed * 1000)
+        if abs(glide) < 60 {
+            stopGliding()
+        }
+    }
+
+    private func stopGliding() {
+        glideLink?.invalidate()
+        glideLink = nil
+        glide = 0
+        speed = 0
+    }
+}
+
+extension ScrollStripView: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+}

@@ -3,6 +3,9 @@ import SwiftUI
 struct SSHSessionView: View {
     @ObservedObject var session: SSHSession
     @StateObject private var keyboard = TerminalKeyboardController()
+    /// The Mac at the other end, driven by the touchpad and its keyboard over
+    /// this session's connection.
+    @StateObject private var remote: RemoteMac
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
     private let terminalPreferences = StoredTerminalPreferences()
@@ -11,18 +14,36 @@ struct SSHSessionView: View {
     @State private var snippetToEdit: SSHSnippet?
     @State private var folderPrompt: FolderPrompt?
 
+    init(session: SSHSession) {
+        self.session = session
+        _remote = StateObject(wrappedValue: RemoteMac { [weak session] in
+            guard let session else { throw CancellationError() }
+            return try await session.acquireLease(purpose: .touchpad)
+        })
+    }
+
     var body: some View {
         terminal
             .navigationTitle(session.connection.name)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 configureSnippetPanel()
+                configureTouchpadPanel()
                 if session.state == .idle {
                     session.connect()
                 }
             }
+            .onDisappear {
+                remote.stop()
+            }
             .onChange(of: theme) { _, _ in
                 configureSnippetPanel()
+                configureTouchpadPanel()
+            }
+            .onChange(of: session.state) { _, state in
+                if state != .connected {
+                    remote.stop()
+                }
             }
             .modifier(SnippetSheets(
                 newSnippet: $newSnippet,
@@ -56,7 +77,8 @@ struct SSHSessionView: View {
                 if session.state == .connected && keyboard.keyboardOverlap == 0 {
                     TerminalBottomBar(
                         onShowSnippets: { keyboard.showSnippets() },
-                        onShowKeyboard: { keyboard.showKeyboard() }
+                        onShowKeyboard: { keyboard.showKeyboard() },
+                        onShowTouchpad: { keyboard.showTouchpad() }
                     )
                 }
             }
@@ -114,6 +136,33 @@ struct SSHSessionView: View {
                     .environment(\.appTheme, theme)
                     .tint(theme.accent)
             )
+        }
+    }
+
+    /// Gives the keyboard controller the touchpad panel, and controls the
+    /// Mac while the touchpad or its keyboard shows.
+    private func configureTouchpadPanel() {
+        let actions = TouchpadPanelActions(
+            showMacKeyboard: { [weak keyboard] in keyboard?.showMacKeyboard() }
+        )
+        let remote = remote
+        let theme = theme
+        keyboard.makeTouchpadPanel = {
+            AnyView(
+                TouchpadPanel(remote: remote, actions: actions)
+                    .environment(\.appTheme, theme)
+                    .tint(theme.accent)
+            )
+        }
+        keyboard.onControlsMacChange = { [weak remote] controlling in
+            if controlling {
+                remote?.start()
+            } else {
+                remote?.stop()
+            }
+        }
+        keyboard.onMacCommands = { [weak remote] commands in
+            remote?.send(commands)
         }
     }
 

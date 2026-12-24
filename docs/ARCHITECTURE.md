@@ -32,7 +32,7 @@ Core/               Shared by both apps
 ├── Machines/         Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
 ├── RemoteFiles/      RemoteFileSystem protocol; SMB, SFTP and local-folder versions; AVFoundation loader; preview rules
 ├── Transfers/        Copy engine, transfer jobs and queue, deleting, how a place is connected to, copies a machine does itself
-├── SSH/              Connection pool, terminal sessions and their settings, SFTP, snippets and their store, quick actions, Get Info, Test Connection, known hosts
+├── SSH/              Connection pool, terminal sessions and their settings, SFTP, snippets and their store, quick actions, controlling a Mac from the touchpad, Get Info, Test Connection, known hosts
 ├── SMB/              Saved share connections and Models/ (SMBItem, sort order)
 ├── Security/         Keychain access and encrypted file storage
 ├── Backup/           The backup file (AppBackup)
@@ -45,7 +45,7 @@ unibrow/            The iPhone app
 │   ├── Files/          Machines → places → folders, favorites, Quick Look; Copy To in SendTo/
 │   ├── Gallery/        Full-screen photo viewer
 │   ├── Video/          Apple's player, VLC, and the stream VLC reads
-│   ├── Terminal/       Terminal tab, session screen, key bar, snippets, quick actions
+│   ├── Terminal/       Terminal tab, session screen, key bar, snippets, touchpad, quick actions
 │   ├── Machines/       The Machines page, machine form and Get Info
 │   └── Settings/       The other Settings pages, including these docs
 ├── SMB/              SMBStore (Files' store, whatever the protocol) and Thumbnails/

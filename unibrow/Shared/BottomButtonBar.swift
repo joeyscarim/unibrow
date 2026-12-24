@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A bottom strip of equal-width rounded buttons, used under the terminal
-/// (Keyboard / Snippets) and in folders (Files / Gallery).
+/// (Keyboard / Snippets / Mouse) and in folders (Files / Gallery).
 struct BottomButtonBar: View {
     struct Item: Identifiable {
         let title: String
@@ -15,12 +15,14 @@ struct BottomButtonBar: View {
     let items: [Item]
     let background: Color
     let foreground: Color
+    /// Shows just the icons; the titles stay for VoiceOver.
+    var iconsOnly = false
 
     var body: some View {
         HStack(spacing: 10) {
             ForEach(items) { item in
                 Button(action: item.action) {
-                    Label(item.title, systemImage: item.systemImage)
+                    label(item)
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -38,24 +40,38 @@ struct BottomButtonBar: View {
         .padding(.vertical, 8)
         .background(background)
     }
+
+    @ViewBuilder
+    private func label(_ item: Item) -> some View {
+        if iconsOnly {
+            Image(systemName: item.systemImage)
+                .accessibilityLabel(item.title)
+        } else {
+            Label(item.title, systemImage: item.systemImage)
+        }
+    }
 }
 
 /// Shown under the terminal while the keyboard is hidden: one tap brings back
-/// either the keyboard or the snippets panel.
+/// the keyboard, the snippets panel or the touchpad.
 struct TerminalBottomBar: View {
     @Environment(\.appTheme) private var theme
 
     let onShowSnippets: () -> Void
     let onShowKeyboard: () -> Void
+    let onShowTouchpad: () -> Void
 
     var body: some View {
         BottomButtonBar(
             items: [
                 .init(title: "Keyboard", systemImage: "keyboard", action: onShowKeyboard),
                 .init(title: "Snippets", systemImage: "curlybraces", action: onShowSnippets),
+                .init(title: "Mouse", systemImage: "computermouse", action: onShowTouchpad),
             ],
             background: theme.terminalBarBackground,
-            foreground: theme.terminalForeground
+            foreground: theme.terminalForeground,
+            iconsOnly: true
         )
     }
 }
+

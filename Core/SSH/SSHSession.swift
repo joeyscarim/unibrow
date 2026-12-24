@@ -211,6 +211,13 @@ final class SSHSession: ObservableObject {
         }
     }
 
+    /// Another claim on this machine's connection, for a channel beside the
+    /// shell (the touchpad's). Never asks about the host key: the shell's
+    /// sign-in already settled it.
+    func acquireLease(purpose: SSHConnectionPool.Purpose) async throws -> SSHLease {
+        try await pool.acquire(connection, authentication: authentication, purpose: purpose) { _ in false }
+    }
+
     // MARK: - Host key approval
 
     func resolveHostKey(trusted: Bool) {
