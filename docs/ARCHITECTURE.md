@@ -32,7 +32,7 @@ Core/               Shared by both apps
 ├── Machines/         Machine model, MachinesStore, passwords, status checks, migration, favorites, Files app folders
 ├── RemoteFiles/      RemoteFileSystem protocol; SMB, SFTP and local-folder versions; AVFoundation loader; preview rules
 ├── Transfers/        Copy engine, transfer jobs and queue, deleting, how a place is connected to, copies a machine does itself
-├── SSH/              Connection pool, terminal sessions and their settings, SFTP, snippets and their store, quick actions, controlling a Mac from the touchpad, Get Info, Test Connection, known hosts
+├── SSH/              Connection pool, terminal sessions and their settings, SFTP, snippets and their store, quick actions, controlling a Mac or Linux computer from the touchpad, Get Info, Test Connection, known hosts
 ├── SMB/              Saved share connections and Models/ (SMBItem, sort order)
 ├── Security/         Keychain access and encrypted file storage
 ├── Backup/           The backup file (AppBackup)
@@ -70,7 +70,7 @@ unibrowDockTile/    The Dock tile plug-in, which keeps the chosen icon in the Do
 
 CoreTests/          Tests of Core, in folders named like Core's
 ├── RemoteFiles/      Paths, previews, the Files app, SMB's rules, SFTP against a real server
-├── SSH/              Machine info, quick actions, snippets, the Mac remote, the terminal against a real server
+├── SSH/              Machine info, quick actions, snippets, the touchpad's remote control, the terminal against a real server
 ├── Shared/           Shell words
 ├── Transfers/        Copies, deletes, the queue, direct copies between machines
 └── Support/          Test folders, a file system that fails on cue, and the real SSH server (LoopbackSSHServer)

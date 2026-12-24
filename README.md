@@ -30,8 +30,8 @@
   - **SSH sessions**: sized to your screen, with a key bar.
   - **Snippets**: saved commands, organized in folders.
   - **Quick actions**: run a snippet without opening a terminal.
-  - **Touchpad**: move, click and scroll a Mac's pointer from the phone, and type on the Mac. Nothing to install on it.
-  - **YouTube controls**: buttons for the YouTube keyboard shortcuts you need most, pressed on the Mac.
+  - **Touchpad**: move, click and scroll the pointer of a Mac or a Linux computer from the phone, and type on it. Nothing to install on it.
+  - **YouTube controls**: buttons for the YouTube keyboard shortcuts you need most, pressed on the computer.
   - **Shortcuts and Siri**: run a quick action and get its output back.
   - **Appearance**: font, size, cursor and more.
 - **Settings** · [See it in action](docs/screenshots/settings.md)

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// YouTube's keyboard shortcuts as a TV remote, pressed on the Mac (see
+/// YouTube's keyboard shortcuts as a TV remote, pressed on the computer (see
 /// `YouTubeShortcut`): a round pad in the middle (play/pause at its center,
 /// ◀ ▶ ten seconds back and forward, ▲ ▼ volume), YouTube's other keys to
 /// its left (full screen, search, jumps in a menu) and the browser's (back,
@@ -10,7 +10,7 @@ import UIKit
 /// volume and seeking repeat while held. Shown in the touchpad panel in place of the pad; keys
 /// go to the app in front, so the video's page needs to be.
 struct YouTubeControls: View {
-    let remote: RemoteMac
+    let remote: RemoteComputer
 
     private typealias Shortcut = YouTubeShortcut
 
@@ -45,7 +45,7 @@ struct YouTubeControls: View {
     }
 
     private func send(_ shortcut: YouTubeShortcut) {
-        remote.send([shortcut.command])
+        remote.press(shortcut)
     }
 
     /// A section of a capsule; the capsule is its background.

@@ -3,24 +3,25 @@ import Combine
 import Citadel
 import NIOCore
 
-/// Moves, clicks and scrolls the pointer of a Mac over SSH, and types on it.
-/// The terminal's touchpad and its Mac keyboard drive it.
+/// Moves, clicks and scrolls the pointer of a Mac or a Linux PC over SSH, and
+/// types on it. The terminal's touchpad and its keyboard drive it.
 ///
-/// It runs one small script on the Mac, on its own channel beside the shell:
-/// `osascript` posting the events itself (see `RemoteMacScript`), so nothing
-/// needs installing and nothing starts per event. The Mac answers each line it
+/// It runs one small script on the computer, on its own channel beside the
+/// shell (see `RemoteComputerScript`): on a Mac `osascript` posting the events
+/// itself, on Linux Python making a virtual mouse and keyboard. Nothing needs
+/// installing and nothing starts per event. The computer answers each line it
 /// has acted on, and only a couple of lines are in flight at a time: movement
 /// made meanwhile adds up and goes in the next one, so a slow network never
 /// leaves the pointer catching up. While the script starts, what's done on
 /// the touchpad waits and goes once it's ready, so it starts out of sight.
 @MainActor
-final class RemoteMac: ObservableObject {
+final class RemoteComputer: ObservableObject {
     enum State: Equatable {
         case stopped
         case starting
         case ready
-        /// The machine isn't a Mac.
-        case notMac
+        /// The script can't control this machine.
+        case unsupported(RemoteComputerScript.Unsupported)
         case failed(String)
     }
 
@@ -31,6 +32,8 @@ final class RemoteMac: ObservableObject {
     }
 
     @Published private(set) var state = State.stopped
+    /// Known once the script is ready.
+    @Published private(set) var system: RemoteSystem?
     /// macOS hasn't let SSH control the computer, so nothing will happen on it.
     @Published private(set) var needsAccessibility = false
 
@@ -43,7 +46,7 @@ final class RemoteMac: ObservableObject {
     private var task: Task<Void, Never>?
     private var runID: UUID?
 
-    private var queue: [RemoteMacScript.Command] = []
+    private var queue: [Pending] = []
     private var inFlight = 0
     private var isDragging = false
     /// Movement and scrolling under a whole point, kept for the next one.
@@ -59,7 +62,7 @@ final class RemoteMac: ObservableObject {
         switch state {
         case .starting, .ready:
             return
-        case .stopped, .notMac, .failed:
+        case .stopped, .unsupported, .failed:
             break
         }
         state = .starting
@@ -85,8 +88,8 @@ final class RemoteMac: ObservableObject {
     /// is held, this drags.
     func move(dx: Double, dy: Double) {
         guard let (x, y) = whole(dx, dy, &moveRemainder) else { return }
-        if case .move(let lastX, let lastY)? = queue.last {
-            queue[queue.count - 1] = .move(dx: lastX + x, dy: lastY + y)
+        if case .command(.move(let lastX, let lastY))? = queue.last {
+            queue[queue.count - 1] = .command(.move(dx: lastX + x, dy: lastY + y))
         } else {
             enqueue(.move(dx: x, dy: y))
         }
@@ -97,8 +100,8 @@ final class RemoteMac: ObservableObject {
     /// a finger sliding down a page does.
     func scroll(dx: Double, dy: Double) {
         guard let (x, y) = whole(dx, dy, &scrollRemainder) else { return }
-        if case .scroll(let lastX, let lastY)? = queue.last {
-            queue[queue.count - 1] = .scroll(dx: lastX + x, dy: lastY + y)
+        if case .command(.scroll(let lastX, let lastY))? = queue.last {
+            queue[queue.count - 1] = .command(.scroll(dx: lastX + x, dy: lastY + y))
         } else {
             enqueue(.scroll(dx: x, dy: y))
         }
@@ -132,10 +135,18 @@ final class RemoteMac: ObservableObject {
     // MARK: - Keyboard
 
     /// Types text and presses keys, in order.
-    func send(_ commands: [RemoteMacScript.Command]) {
+    func send(_ commands: [RemoteComputerScript.Command]) {
         for command in commands {
             enqueue(command)
         }
+        flush()
+    }
+
+    /// Presses one of YouTube's (or the browser's) shortcuts, as the computer
+    /// has it.
+    func press(_ shortcut: YouTubeShortcut) {
+        guard isTakingInput else { return }
+        queue.append(.shortcut(shortcut))
         flush()
     }
 
@@ -158,14 +169,14 @@ final class RemoteMac: ObservableObject {
         return (x, y)
     }
 
-    private func enqueue(_ command: RemoteMacScript.Command) {
+    private func enqueue(_ command: RemoteComputerScript.Command) {
         guard isTakingInput else { return }
-        queue.append(command)
+        queue.append(.command(command))
     }
 
     private func flush() {
-        guard state == .ready, inFlight < Self.window, !queue.isEmpty, let stdin else { return }
-        let line = RemoteMacScript.line(for: queue)
+        guard state == .ready, let system, inFlight < Self.window, !queue.isEmpty, let stdin else { return }
+        let line = RemoteComputerScript.line(for: queue.map { $0.command(on: system) })
         queue.removeAll()
         inFlight += 1
         Task {
@@ -192,7 +203,7 @@ final class RemoteMac: ObservableObject {
                 return
             }
             self.lease = lease
-            try await lease.client.withExec(RemoteMacScript.command) { inbound, outbound in
+            try await lease.client.withExec(RemoteComputerScript.command) { inbound, outbound in
                 guard self.runID == id else { return }
                 self.stdin = outbound
                 for try await chunk in inbound {
@@ -215,9 +226,10 @@ final class RemoteMac: ObservableObject {
     }
 
     private func received(_ line: String) {
-        switch RemoteMacScript.Reply(line) {
-        case .ready:
+        switch RemoteComputerScript.Reply(line) {
+        case .ready(let system):
             // What was done while it started goes now.
+            self.system = system
             inFlight = 0
             state = .ready
             flush()
@@ -226,9 +238,9 @@ final class RemoteMac: ObservableObject {
         case .done:
             inFlight = max(0, inFlight - 1)
             flush()
-        case .notMac:
+        case .unsupported(let reason):
             reset()
-            state = .notMac
+            state = .unsupported(reason)
         case .other:
             break
         }
@@ -242,14 +254,34 @@ final class RemoteMac: ObservableObject {
         lease?.release()
         lease = nil
         reset()
-        if state != .notMac {
-            state = error.map { .failed(SSHSession.describe($0)) }
-                ?? .failed("The Mac stopped taking input.")
+        if case .unsupported = state { return }
+        state = error.map { .failed(SSHSession.describe($0)) }
+            ?? .failed("The computer stopped taking input.")
+    }
+
+    /// Waiting to go. A shortcut becomes its keys once the script is ready,
+    /// when it's known which computer it's for.
+    private enum Pending {
+        case command(RemoteComputerScript.Command)
+        case shortcut(YouTubeShortcut)
+
+        func command(on system: RemoteSystem) -> RemoteComputerScript.Command {
+            switch self {
+            case .command(let command): command
+            case .shortcut(let shortcut): shortcut.command(on: system)
+            }
         }
     }
 }
 
-/// Modifier keys held for a key pressed on the Mac.
+/// The kind of computer `RemoteComputer` controls.
+nonisolated enum RemoteSystem: String, Equatable {
+    case mac
+    case linux
+}
+
+/// Modifier keys held for a key pressed on the computer. On Linux, ⌥ is Alt
+/// and ⌘ is the Super (Windows) key.
 nonisolated struct MacModifiers: OptionSet, Hashable {
     let rawValue: Int
 
@@ -269,13 +301,15 @@ nonisolated struct MacModifiers: OptionSet, Hashable {
     }
 }
 
-/// Mac virtual key codes (as on a US keyboard).
+/// Mac virtual key codes (as on a US keyboard). Keys go to the computer as
+/// these, Linux's included: its script turns them into its own.
 nonisolated enum MacKeyCode {
     static let returnKey = 36
     static let tab = 48
     static let space = 49
     static let delete = 51
     static let escape = 53
+    static let f11 = 103
     static let home = 115
     static let pageUp = 116
     static let forwardDelete = 117
@@ -314,8 +348,8 @@ nonisolated enum MacKeyCode {
     ]
 }
 
-/// What runs on the Mac for `RemoteMac`, and the lines it's sent.
-nonisolated enum RemoteMacScript {
+/// What runs on the computer for `RemoteComputer`, and the lines it's sent.
+nonisolated enum RemoteComputerScript {
     enum Command: Equatable {
         /// Relative, in points. Drags while the button is down.
         case move(dx: Int, dy: Int)
@@ -342,19 +376,37 @@ nonisolated enum RemoteMacScript {
         }
     }
 
+    /// Why the script can't control a machine.
+    enum Unsupported: String, Equatable {
+        /// Neither a Mac nor Linux.
+        case system
+        /// Linux without Python 3.
+        case noPython = "no-python"
+        /// Linux that won't let this account make a virtual mouse.
+        case noUinput = "no-uinput"
+    }
+
     enum Reply: Equatable {
-        case ready
+        case ready(RemoteSystem)
         case untrusted
         case done
-        case notMac
+        case unsupported(Unsupported)
         case other
 
         init(_ line: String) {
-            switch line.trimmingCharacters(in: .whitespacesAndNewlines) {
-            case marker + "ready": self = .ready
-            case marker + "untrusted": self = .untrusted
-            case marker + "done": self = .done
-            case marker + "not-mac": self = .notMac
+            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix(marker) else {
+                self = .other
+                return
+            }
+            let words = line.dropFirst(marker.count).split(separator: " ", maxSplits: 1).map(String.init)
+            switch (words.first, words.count > 1 ? words[1] : nil) {
+            case ("ready", let system?):
+                self = RemoteSystem(rawValue: system).map(Reply.ready) ?? .other
+            case ("untrusted", nil): self = .untrusted
+            case ("done", nil): self = .done
+            case ("unsupported", let reason?):
+                self = Unsupported(rawValue: reason).map(Reply.unsupported) ?? .other
             default: self = .other
             }
         }
@@ -371,9 +423,19 @@ nonisolated enum RemoteMacScript {
         DirectTransferScripts.shellCommand(script)
     }
 
+    /// A Mac runs `javaScript`, Linux `python`; anything else, or a Linux
+    /// that can't run it, says why not.
     static let script = """
-        if [ "$(uname)" != Darwin ]; then echo '\(marker)not-mac'; exit 0; fi
-        exec /usr/bin/osascript -l JavaScript -e \(DirectTransferScripts.quote(javaScript))
+        case "$(uname)" in
+        Darwin)
+          exec /usr/bin/osascript -l JavaScript -e \(DirectTransferScripts.quote(javaScript)) ;;
+        Linux)
+          command -v python3 >/dev/null 2>&1 || { echo '\(marker)unsupported no-python'; exit 0; }
+          [ -w /dev/uinput ] || { echo '\(marker)unsupported no-uinput'; exit 0; }
+          exec python3 -I -u -c \(DirectTransferScripts.quote(python)) ;;
+        *)
+          echo '\(marker)unsupported system' ;;
+        esac
         """
 
     /// Posts the events with CoreGraphics. Keeps its own idea of where the
@@ -542,7 +604,7 @@ nonisolated enum RemoteMacScript {
 
         if (!$.AXIsProcessTrusted()) say("untrusted");
         enlargePointer();
-        say("ready");
+        say("ready mac");
         var pending = "";
         while (true) {
           var data = stdin.availableData;
@@ -562,6 +624,159 @@ nonisolated enum RemoteMacScript {
         restorePointer();
         "";
         """#
+
+    /// Makes a virtual mouse and keyboard with the kernel's uinput, and moves,
+    /// clicks, scrolls and presses keys with it. Being a device of its own, it
+    /// works under Wayland and X11 alike, in a desktop or a game's, and needs
+    /// only Python 3 and write access to /dev/uinput: Steam's device rules
+    /// (steam-devices, as on Bazzite and SteamOS) give it to whoever is
+    /// logged in at the computer. The device goes when the script ends.
+    ///
+    /// Keys come as Mac key codes. One that types a character is pressed by
+    /// that character, as a US keyboard types it; a character no key types
+    /// there (é, emoji) can't be typed. Moves go through the desktop's pointer
+    /// acceleration, as a real mouse's do.
+    static let python = #"""
+        import base64, fcntl, os, struct, sys, time
+
+        def say(word):
+            sys.stdout.write("\#(marker)" + word + "\n")
+            sys.stdout.flush()
+
+        EV_SYN, EV_KEY, EV_REL = 0, 1, 2
+        REL_X, REL_Y, REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES = 0, 1, 6, 8, 11, 12
+        BTN_LEFT, BTN_RIGHT = 0x110, 0x111
+        # A wheel's notch is 120 of these; this many go to a point scrolled.
+        SCROLL_UNITS = 2
+        # Between presses, so a burst of keys arrives as a person's would.
+        PAUSE = 0.004
+
+        def open_device():
+            fd = os.open("/dev/uinput", os.O_WRONLY)
+            fcntl.ioctl(fd, 0x40045564, EV_KEY)  # UI_SET_EVBIT
+            fcntl.ioctl(fd, 0x40045564, EV_REL)
+            for code in list(range(1, 249)) + [BTN_LEFT, BTN_RIGHT]:
+                fcntl.ioctl(fd, 0x40045565, code)  # UI_SET_KEYBIT
+            for code in (REL_X, REL_Y, REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES):
+                fcntl.ioctl(fd, 0x40045566, code)  # UI_SET_RELBIT
+            # UI_DEV_SETUP: on the virtual bus, by a name it can be told by.
+            fcntl.ioctl(fd, 0x405C5503, struct.pack("=4H80sI", 0x06, 0, 0, 1, b"Unibrow Touchpad", 0))
+            fcntl.ioctl(fd, 0x5501)  # UI_DEV_CREATE
+            # The desktop takes a moment to start reading a new device.
+            time.sleep(0.5)
+            return fd
+
+        def send(events):
+            os.write(fd, b"".join(struct.pack("llHHi", 0, 0, *e) for e in events + [(EV_SYN, 0, 0)]))
+
+        def press(code, down):
+            send([(EV_KEY, code, 1 if down else 0)])
+            time.sleep(PAUSE)
+
+        def move(dx, dy):
+            send([(EV_REL, axis, value) for axis, value in ((REL_X, dx), (REL_Y, dy)) if value])
+
+        wheel = {REL_HWHEEL: 0, REL_WHEEL: 0}
+        def scroll(dx, dy):
+            # Positive dy moves the content down, as a wheel turned up does;
+            # positive dx moves it right, as a wheel turned left does.
+            events = []
+            for axis, fine, value in ((REL_HWHEEL, REL_HWHEEL_HI_RES, -dx), (REL_WHEEL, REL_WHEEL_HI_RES, dy)):
+                if not value:
+                    continue
+                units = value * SCROLL_UNITS
+                events.append((EV_REL, fine, units))
+                # Whole notches too, for what reads only those.
+                wheel[axis] += units
+                notches = int(wheel[axis] / 120)
+                if notches:
+                    wheel[axis] -= notches * 120
+                    events.append((EV_REL, axis, notches))
+            if events:
+                send(events)
+
+        def click(right, count):
+            button = BTN_RIGHT if right else BTN_LEFT
+            for _ in range(count):
+                press(button, True)
+                press(button, False)
+
+        held = False
+        def hold(down):
+            global held
+            held = down
+            press(BTN_LEFT, down)
+
+        # Characters, by the key that types them on a US keyboard and whether
+        # it takes shift.
+        KEYS = {" ": (57, False)}
+        for plain, shifted, first in (
+            ("1234567890-=", "!@#$%^&*()_+", 2),
+            ("qwertyuiop[]", "QWERTYUIOP{}", 16),
+            ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30),
+            ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43),
+        ):
+            for i in range(len(plain)):
+                KEYS[plain[i]] = (first + i, False)
+                KEYS[shifted[i]] = (first + i, True)
+        # Mac key codes of the keys that type nothing: return, tab, space,
+        # delete, escape, F11, home, page up, forward delete, end, page down,
+        # and the arrows.
+        SPECIAL = {
+            36: 28, 48: 15, 49: 57, 51: 14, 53: 1, 103: 87, 115: 102, 116: 104,
+            117: 111, 119: 107, 121: 109, 123: 105, 124: 106, 125: 108, 126: 103,
+        }
+        # The Mac's modifier flags: ⌘ is Super, ⌃ Ctrl, ⌥ Alt and ⇧ Shift.
+        MODIFIERS = ((0x100000, 125), (0x40000, 29), (0x80000, 56), (0x20000, 42))
+
+        def key(code, flags, text):
+            if text:
+                if text not in KEYS:
+                    return
+                code, shift = KEYS[text]
+                if shift:
+                    flags |= 0x20000
+            elif code in SPECIAL:
+                code = SPECIAL[code]
+            else:
+                return
+            modifiers = [m for bit, m in MODIFIERS if flags & bit]
+            for m in modifiers:
+                press(m, True)
+            press(code, True)
+            press(code, False)
+            for m in reversed(modifiers):
+                press(m, False)
+
+        def decode(text):
+            return base64.b64decode(text).decode("utf-8", "replace")
+
+        def run(command):
+            p = command.split(" ")
+            if p[0] == "m": move(int(p[1]), int(p[2]))
+            elif p[0] == "s": scroll(int(p[1]), int(p[2]))
+            elif p[0] == "c": click(p[1] == "r", int(p[2]))
+            elif p[0] == "d": hold(True)
+            elif p[0] == "u": hold(False)
+            elif p[0] == "t":
+                for ch in decode(p[1]):
+                    key(0, 0, ch)
+            elif p[0] == "k": key(int(p[1]), int(p[2]), decode(p[3]) if len(p) > 3 else None)
+
+        fd = open_device()
+        say("ready linux")
+        try:
+            for line in sys.stdin.buffer:
+                for command in line.decode("utf-8", "replace").strip().split(";"):
+                    try:
+                        run(command)
+                    except Exception:
+                        pass
+                say("done")
+        finally:
+            if held:
+                press(BTN_LEFT, False)
+        """#
 }
 
 /// Turns what the terminal view sends for a keystroke (text, or the bytes a
@@ -570,8 +785,8 @@ nonisolated enum RemoteMacScript {
 nonisolated enum TerminalKeyTranslator {
     /// `modifiers` (the key bar's ⌃ ⌥ ⌘) apply to the first key only, as the
     /// terminal's do.
-    static func commands(for bytes: [UInt8], modifiers: MacModifiers = []) -> [RemoteMacScript.Command] {
-        var commands: [RemoteMacScript.Command] = []
+    static func commands(for bytes: [UInt8], modifiers: MacModifiers = []) -> [RemoteComputerScript.Command] {
+        var commands: [RemoteComputerScript.Command] = []
         var text = ""
         var pending = modifiers
 

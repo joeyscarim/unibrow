@@ -37,7 +37,7 @@ final class TerminalKeyboardController: ObservableObject {
     /// controlling the Mac.
     var onControlsMacChange: ((Bool) -> Void)?
     /// Keys and text for the Mac, while the keyboard types on it.
-    var onMacCommands: (([RemoteMacScript.Command]) -> Void)?
+    var onMacCommands: (([RemoteComputerScript.Command]) -> Void)?
 
     /// The key bar's ⌃ ⌥ ⌘ for the Mac, for the next key.
     private var macModifiers: MacModifiers = [] {

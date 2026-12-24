@@ -1,21 +1,35 @@
 import Foundation
 
-/// One of YouTube's keyboard shortcuts (or the browser's, for going back), as
-/// the key to press on the Mac. They work in the browser with a YouTube
-/// video's page in front.
+/// One of YouTube's keyboard shortcuts (or the browser's, for going back,
+/// zooming and full screen), as the key to press on the computer. They work in
+/// the browser with a YouTube video's page in front.
 nonisolated struct YouTubeShortcut: Identifiable, Equatable {
+    typealias Command = RemoteComputerScript.Command
+
     let title: String
     let systemImage: String
-    /// The key as YouTube's help shows it, e.g. "K", "⇧N" or "⌘[".
+    /// The key on a Mac, as YouTube's help shows it, e.g. "K", "⇧N" or "⌘[".
     let keyLabel: String
-    let command: RemoteMacScript.Command
+    private let macCommand: Command
+    /// The same on Linux. YouTube's own keys are, but the browser's differ.
+    private let linuxCommand: Command
 
     var id: String { title }
 
+    func command(on system: RemoteSystem) -> Command {
+        switch system {
+        case .mac: macCommand
+        case .linux: linuxCommand
+        }
+    }
+
     /// A key that types `character` (shift added when it needs it), held
-    /// with `modifiers`.
-    private init(_ title: String, _ systemImage: String, _ character: Character, modifiers: MacModifiers = []) {
-        let (code, shift) = MacKeyCode.key(for: character) ?? (0, false)
+    /// with `modifiers`; on Linux, `linux` if it's different there.
+    private init(
+        _ title: String, _ systemImage: String, _ character: Character,
+        modifiers: MacModifiers = [], linux: Command? = nil
+    ) {
+        let shift = MacKeyCode.key(for: character)?.shift ?? false
         self.title = title
         self.systemImage = systemImage
         // In the Mac's order: ⌃ ⌥ ⇧ ⌘.
@@ -24,7 +38,8 @@ nonisolated struct YouTubeShortcut: Identifiable, Equatable {
             + (shift && character.isLetter ? "⇧" : "")
             + (modifiers.contains(.command) ? "⌘" : "")
             + String(character).uppercased()
-        self.command = .key(code: code, modifiers: shift ? modifiers.union(.shift) : modifiers, text: String(character))
+        self.macCommand = Self.key(character, modifiers)
+        self.linuxCommand = linux ?? macCommand
     }
 
     /// A key that types nothing (the arrows).
@@ -32,7 +47,13 @@ nonisolated struct YouTubeShortcut: Identifiable, Equatable {
         self.title = title
         self.systemImage = systemImage
         self.keyLabel = keyLabel
-        self.command = .key(code: code, modifiers: [], text: nil)
+        self.macCommand = .key(code: code, modifiers: [], text: nil)
+        self.linuxCommand = macCommand
+    }
+
+    private static func key(_ character: Character, _ modifiers: MacModifiers = []) -> Command {
+        let (code, shift) = MacKeyCode.key(for: character) ?? (0, false)
+        return .key(code: code, modifiers: shift ? modifiers.union(.shift) : modifiers, text: String(character))
     }
 }
 
@@ -44,13 +65,24 @@ extension YouTubeShortcut {
     static let volumeDown = YouTubeShortcut("Volume Down", "speaker.minus.fill", keyLabel: "↓", code: MacKeyCode.down)
     static let mute = YouTubeShortcut("Mute", "speaker.slash.fill", "m")
     static let fullScreen = YouTubeShortcut("Full Screen", "arrow.up.left.and.arrow.down.right", "f")
-    /// The browser's zoom (⌘= and ⌘−, as Chrome and Safari have them).
-    static let zoomIn = YouTubeShortcut("Zoom In", "plus.magnifyingglass", "=", modifiers: .command)
-    static let zoomOut = YouTubeShortcut("Zoom Out", "minus.magnifyingglass", "-", modifiers: .command)
-    /// The browser's own full screen (Chrome's ⌃⌘F), its window rather than the video.
-    static let browserFullScreen = YouTubeShortcut("Browser Full Screen", "macwindow", "f", modifiers: [.control, .command])
-    /// The browser's Back (Chrome's and Safari's ⌘[).
-    static let back = YouTubeShortcut("Back", "arrow.uturn.backward", "[", modifiers: .command)
+    /// The browser's zoom (⌘= and ⌘−, as Chrome and Safari have them; Ctrl on Linux).
+    static let zoomIn = YouTubeShortcut(
+        "Zoom In", "plus.magnifyingglass", "=", modifiers: .command, linux: key("=", .control)
+    )
+    static let zoomOut = YouTubeShortcut(
+        "Zoom Out", "minus.magnifyingglass", "-", modifiers: .command, linux: key("-", .control)
+    )
+    /// The browser's own full screen (Chrome's ⌃⌘F, F11 on Linux), its window
+    /// rather than the video.
+    static let browserFullScreen = YouTubeShortcut(
+        "Browser Full Screen", "macwindow", "f", modifiers: [.control, .command],
+        linux: .key(code: MacKeyCode.f11, modifiers: [], text: nil)
+    )
+    /// The browser's Back (Chrome's and Safari's ⌘[, Alt+Left on Linux).
+    static let back = YouTubeShortcut(
+        "Back", "arrow.uturn.backward", "[", modifiers: .command,
+        linux: .key(code: MacKeyCode.left, modifiers: .option, text: nil)
+    )
     static let search = YouTubeShortcut("Search", "magnifyingglass", "/")
 
     /// Every one on the controls.

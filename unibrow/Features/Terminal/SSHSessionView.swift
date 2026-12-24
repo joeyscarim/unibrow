@@ -3,9 +3,9 @@ import SwiftUI
 struct SSHSessionView: View {
     @ObservedObject var session: SSHSession
     @StateObject private var keyboard = TerminalKeyboardController()
-    /// The Mac at the other end, driven by the touchpad and its keyboard over
+    /// The computer at the other end, driven by the touchpad and its keyboard over
     /// this session's connection.
-    @StateObject private var remote: RemoteMac
+    @StateObject private var remote: RemoteComputer
     @EnvironmentObject private var snippetsStore: SSHSnippetsStore
     @Environment(\.appTheme) private var theme
     private let terminalPreferences = StoredTerminalPreferences()
@@ -16,7 +16,7 @@ struct SSHSessionView: View {
 
     init(session: SSHSession) {
         self.session = session
-        _remote = StateObject(wrappedValue: RemoteMac { [weak session] in
+        _remote = StateObject(wrappedValue: RemoteComputer { [weak session] in
             guard let session else { throw CancellationError() }
             return try await session.acquireLease(purpose: .touchpad)
         })

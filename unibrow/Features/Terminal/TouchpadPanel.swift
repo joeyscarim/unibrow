@@ -8,13 +8,13 @@ struct TouchpadPanelActions {
 }
 
 /// Shown in place of the keyboard: a touchpad that moves and clicks the
-/// pointer on the Mac at the other end (see `RemoteMac`), a strip beside it
+/// pointer on the computer at the other end (see `RemoteComputer`), a strip beside it
 /// that scrolls, and left and right buttons under them. The pad can swap for
 /// YouTube's controls (media), and stays swapped next time. Either way the
 /// keyboard (typing on the Mac) and the switch between the two sit in the
 /// same spots at the bottom right.
 struct TouchpadPanel: View {
-    @ObservedObject var remote: RemoteMac
+    @ObservedObject var remote: RemoteComputer
     let actions: TouchpadPanelActions
     @Environment(\.appTheme) private var theme
     @AppStorage("touchpadShowsYouTube") private var showsYouTube = false
@@ -66,7 +66,7 @@ struct TouchpadPanel: View {
             let sixth = Self.sixth(of: geometry.size.width)
             HStack(spacing: spacing) {
                 if showsYouTube {
-                    button { remote.send([YouTubeShortcut.mute.command]) } label: {
+                    button { remote.press(.mute) } label: {
                         Image(systemName: YouTubeShortcut.mute.systemImage)
                             .accessibilityLabel(YouTubeShortcut.mute.title)
                     }
@@ -94,7 +94,7 @@ struct TouchpadPanel: View {
                 }
                 button(action: actions.showMacKeyboard) {
                     Image(systemName: "keyboard")
-                        .accessibilityLabel("Type on the Mac")
+                        .accessibilityLabel("Type on the Computer")
                 }
                 .frame(width: sixth)
                 button { showsYouTube.toggle() } label: {
@@ -164,7 +164,7 @@ struct TouchpadPanel: View {
     private var isUsable: Bool {
         switch remote.state {
         case .stopped, .starting, .ready: true
-        case .notMac, .failed: false
+        case .unsupported, .failed: false
         }
     }
 
@@ -183,8 +183,14 @@ struct TouchpadPanel: View {
         case .ready:
             EmptyView()
 
-        case .notMac:
-            message("The touchpad controls a Mac. This machine isn't one.")
+        case .unsupported(.system):
+            message("The touchpad controls a Mac or a Linux computer. This machine is neither.")
+
+        case .unsupported(.noPython):
+            message("The touchpad needs Python 3 on this computer to control it.")
+
+        case .unsupported(.noUinput):
+            message("This computer won't let your account make a virtual mouse. Log in at the computer itself; if this still shows, install Steam's device rules (steam-devices).")
 
         case .failed(let error):
             VStack(spacing: 10) {
@@ -207,7 +213,7 @@ struct TouchpadPanel: View {
 /// double-clicks, a two-finger tap right-clicks, and touching and holding
 /// before sliding drags.
 private struct TouchpadSurface: UIViewRepresentable {
-    let remote: RemoteMac
+    let remote: RemoteComputer
 
     func makeUIView(context: Context) -> TouchpadView {
         TouchpadView(remote: remote)
@@ -219,14 +225,14 @@ private struct TouchpadSurface: UIViewRepresentable {
 }
 
 final class TouchpadView: UIView {
-    var remote: RemoteMac
+    var remote: RemoteComputer
 
     private var lastPanTranslation = CGPoint.zero
     private var lastDragLocation = CGPoint.zero
     private let clickFeedback = UIImpactFeedbackGenerator(style: .light)
     private let dragFeedback = UIImpactFeedbackGenerator(style: .medium)
 
-    init(remote: RemoteMac) {
+    init(remote: RemoteComputer) {
         self.remote = remote
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -326,7 +332,7 @@ final class TouchpadView: UIView {
 /// fast; a quick flick glides on briefly. A light tick marks each stretch
 /// scrolled.
 private struct ScrollStrip: UIViewRepresentable {
-    let remote: RemoteMac
+    let remote: RemoteComputer
 
     func makeUIView(context: Context) -> ScrollStripView {
         ScrollStripView(remote: remote)
@@ -338,7 +344,7 @@ private struct ScrollStrip: UIViewRepresentable {
 }
 
 final class ScrollStripView: UIView {
-    var remote: RemoteMac
+    var remote: RemoteComputer
 
     private var lastTranslation: CGFloat = 0
     /// How fast the thumb slid, in points per second.
@@ -353,7 +359,7 @@ final class ScrollStripView: UIView {
     /// Flicks slower than this just stop.
     private static let glideThreshold: CGFloat = 700
 
-    init(remote: RemoteMac) {
+    init(remote: RemoteComputer) {
         self.remote = remote
         super.init(frame: .zero)
         backgroundColor = .clear

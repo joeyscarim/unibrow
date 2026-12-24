@@ -10,7 +10,7 @@ import SwiftTerm
 /// starting at the right end (the arrows), faded at the edge that has more. Sits on a theme-colored panel with
 /// rounded top corners.
 ///
-/// While the keyboard types on the Mac (see `RemoteMac`), the keys press the
+/// While the keyboard types on the Mac (see `RemoteComputer`), the keys press the
 /// Mac's keys instead, ctrl and alt hold the Mac's ⌃ and ⌥, a cmd key shows
 /// for ⌘, and the touchpad tile stays lit just as on the touchpad (it goes
 /// back to the touchpad; the keyboard tile goes back to the shell). With the touchpad showing, the keys
@@ -394,7 +394,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
             button.configuration?.baseBackgroundColor = isSelected ? fill.withAlphaComponent(0.25) : .clear
             button.accessibilityTraits = isSelected ? [.button, .selected] : .button
         }
-        touchpadButton.accessibilityValue = typesOnMac ? "Typing on the Mac" : nil
+        touchpadButton.accessibilityValue = typesOnMac ? "Typing on the computer" : nil
     }
 
     private func restyleKeys() {

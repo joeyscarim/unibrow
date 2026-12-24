@@ -9,6 +9,7 @@ enum Guide: String, CaseIterable, Identifiable {
     case macTouchpad
     case macWakeOnLAN
     case linuxSSH
+    case linuxTouchpad
     case smbOrSFTP
     case zshColors
     case awayFromHome
@@ -24,6 +25,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .macTouchpad: "Touchpad"
         case .macWakeOnLAN: "Wake on LAN"
         case .linuxSSH: "Turn On SSH"
+        case .linuxTouchpad: "Touchpad"
         case .smbOrSFTP: "SMB or SFTP?"
         case .zshColors: "Colors in zsh"
         case .awayFromHome: "Away From Home"
@@ -36,7 +38,7 @@ enum Guide: String, CaseIterable, Identifiable {
         switch self {
         case .macFileSharing: "externaldrive.connected.to.line.below"
         case .macSSH, .linuxSSH: "apple.terminal"
-        case .macTouchpad: "computermouse"
+        case .macTouchpad, .linuxTouchpad: "computermouse"
         case .macWakeOnLAN: "power"
         case .smbOrSFTP: "arrow.triangle.branch"
         case .zshColors: "paintpalette"
@@ -49,7 +51,7 @@ enum Guide: String, CaseIterable, Identifiable {
     var device: Device {
         switch self {
         case .macFileSharing, .macSSH, .macTouchpad, .macWakeOnLAN: .mac
-        case .linuxSSH: .linux
+        case .linuxSSH, .linuxTouchpad: .linux
         case .smbOrSFTP, .zshColors, .awayFromHome, .troubleshooting: .anyMachine
         case .shortcuts: .iPhone
         }
@@ -63,6 +65,7 @@ enum Guide: String, CaseIterable, Identifiable {
         case .macTouchpad: MacTouchpadGuide()
         case .macWakeOnLAN: MacWakeOnLANGuide()
         case .linuxSSH: LinuxSSHGuide()
+        case .linuxTouchpad: LinuxTouchpadGuide()
         case .smbOrSFTP: SMBOrSFTPGuide()
         case .zshColors: ZshColorsGuide()
         case .awayFromHome: AwayFromHomeGuide()
@@ -368,6 +371,33 @@ private struct LinuxSSHGuide: View {
             }
 
             SSHInUnibrowSection()
+        }
+    }
+}
+
+private struct LinuxTouchpadGuide: View {
+    var body: some View {
+        GuidePage(.linuxTouchpad) {
+            Section {
+                Text("Use your iPhone as the computer's mouse and keyboard, and work YouTube like a TV remote, as on a Mac (see the Mac's Touchpad guide for how). It works on any desktop, Wayland or X11, and in Steam's Game Mode.")
+            }
+
+            Section {
+                GuideStep(1, "Turn on SSH. See Turn On SSH.")
+                GuideStep(2, "Log in at the computer itself, as the user Unibrow signs in with over SSH.")
+            } header: {
+                Text("On the Computer")
+            } footer: {
+                Text("The touchpad adds a virtual mouse and keyboard while it's open, which needs Python 3 and Steam's device rules. Bazzite and SteamOS have both. Elsewhere, install Steam or its steam-devices package; the touchpad says if something's missing.")
+            }
+
+            Section {
+                Text("Typing goes by the keys of a US keyboard, so the computer's keyboard layout should be US too. Characters a US keyboard can't type, like é and emoji, are left out.")
+                Text("**cmd** on the key bar is the Super key. Hold **ctrl** for shortcuts like copy and paste.")
+                Text("The pointer isn't drawn bigger, as it is on a Mac, and it speeds up with faster slides as the computer's own mouse does.")
+            } header: {
+                Text("Differences From a Mac")
+            }
         }
     }
 }
