@@ -4,16 +4,16 @@ import SwiftTerm
 /// Replaces SwiftTerm's built-in keyboard accessory row with a cleaner one:
 /// borderless text keys (esc, tab, ctrl, alt), triangle arrow keys that
 /// auto-repeat while held, a tile on the left that hides the keyboard, and
-/// three tiles on the right, keyboard, snippets and touchpad, with the one
-/// showing lit (like the bar under the terminal while the keyboard is
+/// three joined tiles on the right, keyboard (a terminal icon), snippets and
+/// touchpad, with the one showing lit (like the bar under the terminal while the keyboard is
 /// hidden). When the keys don't fit between the tiles they scroll sideways,
-/// faded at the edge that has more. Sits on a theme-colored panel with
+/// starting at the right end (the arrows), faded at the edge that has more. Sits on a theme-colored panel with
 /// rounded top corners.
 ///
 /// While the keyboard types on the Mac (see `RemoteMac`), the keys press the
 /// Mac's keys instead, ctrl and alt hold the Mac's ⌃ and ⌥, a cmd key shows
-/// for ⌘, and the touchpad tile is filled (it goes back to the touchpad; the
-/// keyboard tile goes back to the shell). With the touchpad showing, the keys
+/// for ⌘, and the touchpad tile stays lit just as on the touchpad (it goes
+/// back to the touchpad; the keyboard tile goes back to the shell). With the touchpad showing, the keys
 /// are hidden (they'd type into the shell).
 final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewDelegate {
     private weak var terminalView: TerminalView?
@@ -29,6 +29,11 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
     private let keyArea = UIView()
     private let keyScroll = UIScrollView()
     private let keyFade = CAGradientLayer()
+    /// The keys' width and the space for them at the last layout.
+    private var lastKeyWidths = CGSize.zero
+    /// Keyboard, snippets and touchpad, joined.
+    private let switcher = UIView()
+    private var segmentDividers: [UIView] = []
 
     /// Called by the right-hand tiles, to show the keyboard (typing in the
     /// shell), the snippets panel or the touchpad in the keyboard's place.
@@ -65,6 +70,8 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
 
     private static let barHeight: CGFloat = 46
     private static let tileWidth: CGFloat = 40
+    /// Each of the joined keyboard, snippets and touchpad tiles.
+    private static let segmentWidth: CGFloat = 46
     /// The narrowest a key gets, so each stays an easy tap.
     private static let minKeyWidth: CGFloat = 30
     /// How far the fade reaches in from an edge with more keys past it.
@@ -169,28 +176,39 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
             fillWidth,
         ])
 
-        keyboardButton = makeTileKey(
-            symbol: "keyboard",
+        keyboardButton = makeSegment(
+            symbol: "apple.terminal",
             accessibilityLabel: "Keyboard",
             action: #selector(showKeyboardTapped)
         )
-        snippetsButton = makeTileKey(
+        snippetsButton = makeSegment(
             symbol: "curlybraces",
             accessibilityLabel: "Snippets",
             action: #selector(showSnippetsTapped)
         )
-        touchpadButton = makeTileKey(
+        touchpadButton = makeSegment(
             symbol: "computermouse",
             accessibilityLabel: "Touchpad",
             action: #selector(showTouchpadTapped)
         )
+        // One control, split by full-height lines (like the touchpad's L and R).
+        let segments = UIStackView(arrangedSubviews: [
+            keyboardButton, makeSegmentDivider(), snippetsButton, makeSegmentDivider(), touchpadButton,
+        ])
+        segments.axis = .horizontal
+        segments.alignment = .fill
+        segments.translatesAutoresizingMaskIntoConstraints = false
+        switcher.layer.cornerRadius = 10
+        switcher.layer.cornerCurve = .continuous
+        switcher.clipsToBounds = true
+        switcher.addSubview(segments)
         let dismissButton = makeTileKey(
             symbol: "chevron.down",
             accessibilityLabel: "Hide Keyboard",
             action: #selector(dismissKeyboard)
         )
 
-        let row = UIStackView(arrangedSubviews: [dismissButton, keyArea, keyboardButton, snippetsButton, touchpadButton])
+        let row = UIStackView(arrangedSubviews: [dismissButton, keyArea, switcher])
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 6
@@ -203,12 +221,14 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
             row.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
             keyArea.heightAnchor.constraint(equalTo: row.heightAnchor),
-            keyboardButton.widthAnchor.constraint(equalToConstant: Self.tileWidth),
-            keyboardButton.heightAnchor.constraint(equalTo: row.heightAnchor),
-            snippetsButton.widthAnchor.constraint(equalToConstant: Self.tileWidth),
-            snippetsButton.heightAnchor.constraint(equalTo: row.heightAnchor),
-            touchpadButton.widthAnchor.constraint(equalToConstant: Self.tileWidth),
-            touchpadButton.heightAnchor.constraint(equalTo: row.heightAnchor),
+            switcher.heightAnchor.constraint(equalTo: row.heightAnchor),
+            segments.leadingAnchor.constraint(equalTo: switcher.leadingAnchor),
+            segments.trailingAnchor.constraint(equalTo: switcher.trailingAnchor),
+            segments.topAnchor.constraint(equalTo: switcher.topAnchor),
+            segments.bottomAnchor.constraint(equalTo: switcher.bottomAnchor),
+            keyboardButton.widthAnchor.constraint(equalToConstant: Self.segmentWidth),
+            snippetsButton.widthAnchor.constraint(equalToConstant: Self.segmentWidth),
+            touchpadButton.widthAnchor.constraint(equalToConstant: Self.segmentWidth),
             dismissButton.widthAnchor.constraint(equalToConstant: Self.tileWidth),
             dismissButton.heightAnchor.constraint(equalTo: row.heightAnchor),
         ])
@@ -222,6 +242,14 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
         // Only scrolls when the keys don't fit; a scroll view that can't
         // scroll doesn't hold back the keys' touch-downs.
         keyScroll.isScrollEnabled = keyScroll.contentSize.width > keyScroll.bounds.width + 0.5
+        // Starts at the right end, with the arrows showing, and goes back
+        // there when the keys change (cmd while typing on the Mac) or the
+        // space does.
+        let widths = CGSize(width: keyScroll.contentSize.width, height: keyScroll.bounds.width)
+        if widths != lastKeyWidths {
+            lastKeyWidths = widths
+            keyScroll.contentOffset.x = max(0, widths.width - widths.height)
+        }
         updateKeyFade()
     }
 
@@ -297,9 +325,28 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
         return button
     }
 
+    private func makeSegment(symbol: String, accessibilityLabel: String, action: Selector) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.image = UIImage(systemName: symbol)
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        config.background.cornerRadius = 0
+
+        let button = UIButton(configuration: config)
+        button.addTarget(self, action: action, for: .touchUpInside)
+        button.accessibilityLabel = accessibilityLabel
+        return button
+    }
+
+    private func makeSegmentDivider() -> UIView {
+        let divider = UIView()
+        divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        segmentDividers.append(divider)
+        return divider
+    }
+
     /// Lights the tile of what's showing in the keyboard's place. While
-    /// typing on the Mac, the touchpad tile is filled instead and the
-    /// modifier keys are the Mac's.
+    /// typing on the Mac, the touchpad tile stays lit and the modifier keys
+    /// are the Mac's.
     func setInputMode(_ newMode: TerminalKeyboardController.InputMode) {
         let wasOnMac = typesOnMac
         mode = newMode
@@ -327,22 +374,24 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback, UIScrollViewD
         refreshModifierButtons()
     }
 
-    /// Plain tiles, with the one for what's showing tinted in the accent
-    /// (as in the bar under the terminal) and the touchpad tile filled while
-    /// the keyboard types on the Mac.
+    /// The joined tiles, with the one for what's showing tinted in the accent
+    /// (as in the bar under the terminal). Typing on the Mac counts as the
+    /// touchpad's, so going from the touchpad to its keyboard leaves the
+    /// touchpad tile as it was.
     private func styleTiles() {
         guard keyboardButton != nil else { return }
+        switcher.backgroundColor = keyColor.withAlphaComponent(0.12)
+        for divider in segmentDividers {
+            divider.backgroundColor = keyColor.withAlphaComponent(0.15)
+        }
         let fill = accentColor.resolvedColor(with: traitCollection)
         let tiles: [(UIButton, TerminalKeyboardController.InputMode)] = [
             (keyboardButton, .keyboard), (snippetsButton, .snippets), (touchpadButton, .touchpad),
         ]
         for (button, tileMode) in tiles {
-            let isSelected = mode == tileMode
-            let filled = typesOnMac && button === touchpadButton
-            button.configuration?.baseForegroundColor =
-                filled ? fill.contrastingTextColor : isSelected ? fill : keyColor
-            button.configuration?.baseBackgroundColor =
-                filled ? fill : isSelected ? fill.withAlphaComponent(0.25) : keyColor.withAlphaComponent(0.12)
+            let isSelected = mode == tileMode || (typesOnMac && tileMode == .touchpad)
+            button.configuration?.baseForegroundColor = isSelected ? fill : keyColor
+            button.configuration?.baseBackgroundColor = isSelected ? fill.withAlphaComponent(0.25) : .clear
             button.accessibilityTraits = isSelected ? [.button, .selected] : .button
         }
         touchpadButton.accessibilityValue = typesOnMac ? "Typing on the Mac" : nil

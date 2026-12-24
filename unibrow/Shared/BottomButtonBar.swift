@@ -68,7 +68,7 @@ struct TerminalBottomBar: View {
     var body: some View {
         BottomButtonBar(
             items: [
-                .init(title: "Keyboard", systemImage: "keyboard", action: onShowKeyboard),
+                .init(title: "Keyboard", systemImage: "apple.terminal", action: onShowKeyboard),
                 .init(title: "Snippets", systemImage: "curlybraces", action: onShowSnippets),
                 .init(title: "Mouse", systemImage: "computermouse", action: onShowTouchpad),
             ],
