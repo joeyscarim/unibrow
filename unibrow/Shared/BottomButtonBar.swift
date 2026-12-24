@@ -24,7 +24,10 @@ struct BottomButtonBar: View {
                 Button(action: item.action) {
                     label(item)
                         .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
+                        // Stretches to the tallest button (see fixedSize below),
+                        // so a short symbol like the keyboard doesn't make a
+                        // shorter button.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.vertical, 10)
                         .background {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -36,6 +39,7 @@ struct BottomButtonBar: View {
                 .accessibilityAddTraits(item.isSelected ? .isSelected : [])
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(background)
