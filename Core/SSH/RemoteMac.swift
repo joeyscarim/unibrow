@@ -11,7 +11,8 @@ import NIOCore
 /// needs installing and nothing starts per event. The Mac answers each line it
 /// has acted on, and only a couple of lines are in flight at a time: movement
 /// made meanwhile adds up and goes in the next one, so a slow network never
-/// leaves the pointer catching up.
+/// leaves the pointer catching up. While the script starts, what's done on
+/// the touchpad waits and goes once it's ready, so it starts out of sight.
 @MainActor
 final class RemoteMac: ObservableObject {
     enum State: Equatable {
@@ -115,7 +116,7 @@ final class RemoteMac: ObservableObject {
 
     /// Holds the button down; moves until `endDrag` drag what's under the pointer.
     func beginDrag() {
-        guard state == .ready, !isDragging else { return }
+        guard isTakingInput, !isDragging else { return }
         isDragging = true
         enqueue(.buttonDown)
         flush()
@@ -140,8 +141,13 @@ final class RemoteMac: ObservableObject {
 
     // MARK: - Sending
 
+    /// Ready, or starting (what comes meanwhile waits in the queue).
+    private var isTakingInput: Bool {
+        state == .ready || state == .starting
+    }
+
     private func whole(_ dx: Double, _ dy: Double, _ remainder: inout (x: Double, y: Double)) -> (Int, Int)? {
-        guard state == .ready else { return nil }
+        guard isTakingInput else { return nil }
         remainder.x += dx
         remainder.y += dy
         let x = Int(remainder.x.rounded(.towardZero))
@@ -153,12 +159,12 @@ final class RemoteMac: ObservableObject {
     }
 
     private func enqueue(_ command: RemoteMacScript.Command) {
-        guard state == .ready else { return }
+        guard isTakingInput else { return }
         queue.append(command)
     }
 
     private func flush() {
-        guard inFlight < Self.window, !queue.isEmpty, let stdin else { return }
+        guard state == .ready, inFlight < Self.window, !queue.isEmpty, let stdin else { return }
         let line = RemoteMacScript.line(for: queue)
         queue.removeAll()
         inFlight += 1
@@ -211,14 +217,17 @@ final class RemoteMac: ObservableObject {
     private func received(_ line: String) {
         switch RemoteMacScript.Reply(line) {
         case .ready:
-            reset()
+            // What was done while it started goes now.
+            inFlight = 0
             state = .ready
+            flush()
         case .untrusted:
             needsAccessibility = true
         case .done:
             inFlight = max(0, inFlight - 1)
             flush()
         case .notMac:
+            reset()
             state = .notMac
         case .other:
             break

@@ -25,7 +25,7 @@ struct TouchpadPanel: View {
                 Group {
                     if showsYouTube {
                         YouTubeControls(remote: remote)
-                            .opacity(remote.state == .ready ? 1 : 0.3)
+                            .opacity(isUsable ? 1 : 0.3)
                     } else {
                         HStack(spacing: 8) {
                             TouchpadSurface(remote: remote)
@@ -37,7 +37,7 @@ struct TouchpadPanel: View {
                         }
                     }
                 }
-                .allowsHitTesting(remote.state == .ready)
+                .allowsHitTesting(isUsable)
 
                 status
                     .padding(16)
@@ -53,25 +53,31 @@ struct TouchpadPanel: View {
     }
 
     /// In sixths: L takes three (the most-used button) and R, the keyboard
-    /// and the switch one each. With the remote showing, its jumps take L's
-    /// and R's place, so the keyboard and the switch don't move.
+    /// and the switch one each. With the remote showing, mute takes L's
+    /// place, so the keyboard and the switch don't move.
     private var bottomRow: some View {
         GeometryReader { geometry in
             let spacing: CGFloat = 8
             let sixth = (geometry.size.width - spacing * 3) / 6
             HStack(spacing: spacing) {
                 if showsYouTube {
-                    YouTubeJumpBar(remote: remote)
-                        .frame(width: sixth * 4 + spacing)
+                    button { remote.send([YouTubeShortcut.mute.command]) } label: {
+                        Image(systemName: YouTubeShortcut.mute.systemImage)
+                            .accessibilityLabel(YouTubeShortcut.mute.title)
+                    }
+                    .frame(width: sixth)
+                    Spacer(minLength: 0)
                 } else {
                     button { remote.click(.left) } label: {
                         Text("L")
+                            .font(.footnote.weight(.light))
                             .opacity(0.45)
                             .accessibilityLabel("Left Click")
                     }
                     .frame(width: sixth * 3)
                     button { remote.click(.right) } label: {
                         Text("R")
+                            .font(.footnote.weight(.light))
                             .opacity(0.45)
                             .accessibilityLabel("Right Click")
                     }
@@ -90,7 +96,7 @@ struct TouchpadPanel: View {
             }
         }
         .frame(height: 44)
-        .disabled(remote.state != .ready)
+        .disabled(!isUsable)
     }
 
     private var padBackground: some View {
@@ -127,13 +133,19 @@ struct TouchpadPanel: View {
         .buttonStyle(.plain)
     }
 
+    /// Usable while it starts too: what's done meanwhile waits for it.
+    private var isUsable: Bool {
+        switch remote.state {
+        case .stopped, .starting, .ready: true
+        case .notMac, .failed: false
+        }
+    }
+
     @ViewBuilder
     private var status: some View {
         switch remote.state {
         case .stopped, .starting:
-            ProgressView()
-                .tint(theme.terminalForeground)
-                .accessibilityLabel("Starting the touchpad")
+            EmptyView()
 
         case .ready where remote.needsAccessibility:
             Text("Nothing will happen on the Mac until it lets SSH control it: in System Settings → Privacy & Security, allow /usr/libexec/sshd-keygen-wrapper.")

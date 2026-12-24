@@ -46,28 +46,29 @@ final class TerminalKeyboardController: ObservableObject {
 
     private weak var terminalView: FocusTrackingTerminalView?
     private weak var keyBar: TerminalKeyBar?
-    private var keyboardHeightObserver: NSObjectProtocol?
+    private var keyboardObservers: [NSObjectProtocol] = []
 
     /// Height of the last software keyboard seen (without the key bar), so the
     /// snippets panel can take exactly its place.
     private var lastKeyboardHeight: CGFloat = 290
 
     init() {
-        keyboardHeightObserver = NotificationCenter.default.addObserver(
-            forName: UIResponder.keyboardWillChangeFrameNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            MainActor.assumeIsolated {
-                self?.recordKeyboardFrame(frame)
-            }
-        }
+        let center = NotificationCenter.default
+        keyboardObservers = [
+            center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                MainActor.assumeIsolated { self?.recordKeyboardFrame(frame) }
+            },
+            center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                MainActor.assumeIsolated { self?.recordKeyboardHeight(frame) }
+            },
+        ]
     }
 
     deinit {
-        if let keyboardHeightObserver {
-            NotificationCenter.default.removeObserver(keyboardHeightObserver)
+        for observer in keyboardObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -199,9 +200,18 @@ final class TerminalKeyboardController: ObservableObject {
         if keyboardOverlap != overlap {
             keyboardOverlap = overlap
         }
+    }
 
-        guard inputMode == .keyboard, isKeyboardVisible else { return }
-        let height = frame.height - (keyBar?.intrinsicContentSize.height ?? 0)
+    /// Notes the keyboard's height under the key bar, once it has settled.
+    /// Only when the bar is at the keyboard frame's top: some frames (coming
+    /// back from the background, say) leave the bar out, and taking the bar
+    /// off those made the panels come up a bar's height short.
+    private func recordKeyboardHeight(_ frame: CGRect) {
+        guard inputMode == .keyboard, isKeyboardVisible,
+              let keyBar, let window = keyBar.window else { return }
+        let bar = window.convert(keyBar.convert(keyBar.bounds, to: window), to: window.screen.coordinateSpace)
+        guard abs(bar.minY - frame.minY) < 1 else { return }
+        let height = frame.maxY - bar.maxY
         if height > 150 {
             lastKeyboardHeight = height
         }

@@ -4,10 +4,10 @@ import UIKit
 /// YouTube's keyboard shortcuts as a TV remote, pressed on the Mac (see
 /// `YouTubeShortcut`): a round pad in the middle (play/pause at its center,
 /// ◀ ▶ ten seconds back and forward, ▲ ▼ volume), YouTube's other keys to
-/// its left and the browser's (back, full screen, zoom) to its right. Keys
-/// act as soon as they're touched, like a remote's, and volume and seeking
-/// repeat while held. The jumps are in the panel's bottom row
-/// (`YouTubeJumpBar`). Shown in the touchpad panel in place of the pad; keys
+/// its left (full screen, search, jumps in a menu) and the browser's (back,
+/// full screen, zoom) to its right, each group one capsule; mute is in the
+/// panel's bottom row. Keys act as soon as they're touched, like a remote's, and
+/// volume and seeking repeat while held. Shown in the touchpad panel in place of the pad; keys
 /// go to the app in front, so the video's page needs to be.
 struct YouTubeControls: View {
     let remote: RemoteMac
@@ -17,26 +17,28 @@ struct YouTubeControls: View {
     var body: some View {
         HStack(spacing: 0) {
             // YouTube's.
-            VStack(spacing: 6) {
-                key(Shortcut.mute)
+            KeyCapsule {
                 key(Shortcut.fullScreen)
+                divider
                 key(Shortcut.search)
+                divider
+                JumpMenu(send: send)
             }
-            .frame(width: 44)
             Spacer(minLength: 12)
             DirectionPad(send: send)
                 .aspectRatio(1, contentMode: .fit)
                 .padding(14)
             Spacer(minLength: 12)
             // The browser's.
-            VStack(spacing: 6) {
+            KeyCapsule {
                 key(Shortcut.back)
+                divider
                 key(Shortcut.browserFullScreen)
+                divider
                 key(Shortcut.zoomIn)
+                divider
                 key(Shortcut.zoomOut)
             }
-            .frame(width: 44)
-            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.horizontal, 6)
         .padding(.top, 4)
@@ -46,56 +48,83 @@ struct YouTubeControls: View {
         remote.send([shortcut.command])
     }
 
+    /// A section of a capsule; the capsule is its background.
     private func key(_ shortcut: YouTubeShortcut) -> some View {
-        RemoteKey(shortcut: shortcut, shape: Circle(), send: send) {
+        RemoteKey(shortcut: shortcut, shape: Rectangle(), restingOpacity: 0, send: send) {
             Image(systemName: shortcut.systemImage)
                 .font(.system(size: 15))
         }
-        .frame(width: 38, height: 38)
+        .frame(height: capsuleKeyHeight)
+    }
+
+    private var divider: some View {
+        KeyCapsuleDivider()
     }
 }
 
-/// YouTube's jumps (0%, 20%, …) as one bar in sections, like a segmented
-/// control, for the panel's bottom row; a section lights up while pressed.
-struct YouTubeJumpBar: View {
-    let remote: RemoteMac
+/// The height of a key in a `KeyCapsule`.
+private let capsuleKeyHeight: CGFloat = 42
+
+/// Keys stacked in one tall capsule, so a group reads as one.
+private struct KeyCapsule<Content: View>: View {
+    @ViewBuilder let content: () -> Content
     @Environment(\.appTheme) private var theme
 
-    private static let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(YouTubeShortcut.jumps.enumerated()), id: \.element.id) { index, jump in
-                if index > 0 {
-                    Rectangle()
-                        .fill(theme.terminalForeground.opacity(0.15))
-                        .frame(width: 1)
-                        .padding(.vertical, 11)
-                }
-                RemoteKey(shortcut: jump, shape: Rectangle(), restingOpacity: 0, send: send) {
-                    Text("\(jump.jumpPercent ?? 0)%")
-                        .font(.footnote.weight(.medium))
-                        .monospacedDigit()
-                }
-            }
-        }
-        .background(Self.shape.fill(theme.terminalForeground.opacity(0.12)))
-        .clipShape(Self.shape)
-    }
-
-    private func send(_ shortcut: YouTubeShortcut) {
-        remote.send([shortcut.command])
+        VStack(spacing: 0, content: content)
+            .frame(width: 44)
+            .background(Capsule().fill(theme.terminalForeground.opacity(0.1)))
+            .clipShape(Capsule())
     }
 }
 
-/// The round pad: four arcs around a play/pause button.
+private struct KeyCapsuleDivider: View {
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        Rectangle()
+            .fill(theme.terminalForeground.opacity(0.15))
+            .frame(height: 1)
+            .padding(.horizontal, 10)
+    }
+}
+
+/// YouTube's jumps (start, 20%, …) in a menu behind one key, as they're
+/// seldom needed.
+private struct JumpMenu: View {
+    let send: (YouTubeShortcut) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(YouTubeShortcut.jumps) { jump in
+                Button(jump.jumpPercent == 0 ? "Start" : "\(jump.jumpPercent ?? 0)%") {
+                    send(jump)
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.right.to.line")
+                .font(.system(size: 15))
+                .frame(maxWidth: .infinity)
+                .frame(height: capsuleKeyHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Jump To")
+    }
+}
+
+/// The round pad: one disc, its four quarters keys (each lights up while
+/// pressed), around a play/pause button.
 private struct DirectionPad: View {
     let send: (YouTubeShortcut) -> Void
+    @Environment(\.appTheme) private var theme
 
     private typealias Shortcut = YouTubeShortcut
 
     var body: some View {
         ZStack {
+            Circle()
+                .fill(theme.terminalForeground.opacity(0.1))
             segment(.up, Shortcut.volumeUp, "speaker.plus.fill")
             segment(.down, Shortcut.volumeDown, "speaker.minus.fill")
             segment(.left, Shortcut.back10, "gobackward.10")
@@ -108,7 +137,7 @@ private struct DirectionPad: View {
     }
 
     private func segment(_ direction: PadSegment.Direction, _ shortcut: YouTubeShortcut, _ symbol: String) -> some View {
-        RemoteKey(shortcut: shortcut, shape: PadSegment(direction: direction), repeats: true, send: send) {
+        RemoteKey(shortcut: shortcut, shape: PadSegment(direction: direction), repeats: true, restingOpacity: 0, send: send) {
             GeometryReader { geometry in
                 let radius = min(geometry.size.width, geometry.size.height) / 2
                 let offset = direction.unit
@@ -229,14 +258,13 @@ private struct PadSegment: Shape {
 
     static let innerRadius: CGFloat = 0.4
     static let labelRadius: CGFloat = 0.7
-    private static let gapDegrees = 2.5
 
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let outer = min(rect.width, rect.height) / 2
         let inner = outer * Self.innerRadius
-        let start = Angle(degrees: direction.angle - 45 + Self.gapDegrees)
-        let end = Angle(degrees: direction.angle + 45 - Self.gapDegrees)
+        let start = Angle(degrees: direction.angle - 45)
+        let end = Angle(degrees: direction.angle + 45)
         var path = Path()
         path.addArc(center: center, radius: outer, startAngle: start, endAngle: end, clockwise: false)
         path.addArc(center: center, radius: inner, startAngle: end, endAngle: start, clockwise: true)
@@ -248,7 +276,7 @@ private struct PadSegment: Shape {
 /// The play/pause button in the middle of the pad.
 private struct PadCenter: Shape {
     func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height) / 2 * (PadSegment.innerRadius - 0.05)
+        let radius = min(rect.width, rect.height) / 2 * PadSegment.innerRadius
         return Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: radius * 2, height: radius * 2))
     }
 }
