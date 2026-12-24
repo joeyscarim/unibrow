@@ -202,15 +202,25 @@ final class TerminalKeyboardController: ObservableObject {
         }
     }
 
-    /// Notes the keyboard's height under the key bar, once it has settled.
-    /// Only when the bar is at the keyboard frame's top: some frames (coming
-    /// back from the background, say) leave the bar out, and taking the bar
-    /// off those made the panels come up a bar's height short.
+    /// Once the keyboard has settled, goes by where the key bar actually is.
+    /// Some frames (coming back from the background, say) leave the bar out:
+    /// taken as they were, the bar color behind the keyboard's corners fell
+    /// short of them, and panels came up a bar's height short.
     private func recordKeyboardHeight(_ frame: CGRect) {
-        guard inputMode == .keyboard, isKeyboardVisible,
-              let keyBar, let window = keyBar.window else { return }
+        guard let keyBar, let window = keyBar.window else { return }
         let bar = window.convert(keyBar.convert(keyBar.bounds, to: window), to: window.screen.coordinateSpace)
-        guard abs(bar.minY - frame.minY) < 1 else { return }
+        let barOnTop = abs(bar.minY - frame.minY) < 1
+        let barLeftOut = abs(bar.maxY - frame.minY) < 1
+        guard barOnTop || barLeftOut else { return }
+
+        let screenHeight = window.screen.bounds.height
+        let overlap = max(0, screenHeight - bar.minY)
+        if keyboardOverlap != overlap {
+            keyboardOverlap = overlap
+        }
+
+        // The keyboard's own height, under the bar.
+        guard inputMode == .keyboard, isKeyboardVisible else { return }
         let height = frame.maxY - bar.maxY
         if height > 150 {
             lastKeyboardHeight = height

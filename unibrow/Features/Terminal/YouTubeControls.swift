@@ -85,7 +85,6 @@ private struct KeyCapsuleDivider: View {
         Rectangle()
             .fill(theme.terminalForeground.opacity(0.15))
             .frame(height: 1)
-            .padding(.horizontal, 10)
     }
 }
 

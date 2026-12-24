@@ -27,13 +27,18 @@ struct TouchpadPanel: View {
                         YouTubeControls(remote: remote)
                             .opacity(isUsable ? 1 : 0.3)
                     } else {
-                        HStack(spacing: 8) {
-                            TouchpadSurface(remote: remote)
-                                .background(padBackground)
-                            ScrollStrip(remote: remote)
-                                .frame(width: 46)
-                                .background(padBackground)
-                                .overlay { ridges }
+                        // One pad, split: the touchpad, and the scroll strip,
+                        // split where the keyboard and switch buttons below meet.
+                        GeometryReader { geometry in
+                            HStack(spacing: 0) {
+                                TouchpadSurface(remote: remote)
+                                divider
+                                ScrollStrip(remote: remote)
+                                    .frame(width: Self.sixth(of: geometry.size.width) + Self.rowSpacing / 2 - 0.5)
+                                    .overlay { ridges }
+                            }
+                            .background(padBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
                 }
@@ -53,12 +58,12 @@ struct TouchpadPanel: View {
     }
 
     /// In sixths: L takes three (the most-used button) and R, the keyboard
-    /// and the switch one each. With the remote showing, mute takes L's
+    /// and the switch one each; L and R make one button, split. With the remote showing, mute takes L's
     /// place, so the keyboard and the switch don't move.
     private var bottomRow: some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 8
-            let sixth = (geometry.size.width - spacing * 3) / 6
+            let spacing = Self.rowSpacing
+            let sixth = Self.sixth(of: geometry.size.width)
             HStack(spacing: spacing) {
                 if showsYouTube {
                     button { remote.send([YouTubeShortcut.mute.command]) } label: {
@@ -68,20 +73,24 @@ struct TouchpadPanel: View {
                     .frame(width: sixth)
                     Spacer(minLength: 0)
                 } else {
-                    button { remote.click(.left) } label: {
-                        Text("L")
-                            .font(.footnote.weight(.light))
-                            .opacity(0.45)
-                            .accessibilityLabel("Left Click")
+                    HStack(spacing: 0) {
+                        button(filled: false) { remote.click(.left) } label: {
+                            Text("L")
+                                .font(.footnote.weight(.light))
+                                .opacity(0.45)
+                                .accessibilityLabel("Left Click")
+                        }
+                        .frame(width: sixth * 3 + spacing / 2)
+                        divider
+                        button(filled: false) { remote.click(.right) } label: {
+                            Text("R")
+                                .font(.footnote.weight(.light))
+                                .opacity(0.45)
+                                .accessibilityLabel("Right Click")
+                        }
                     }
-                    .frame(width: sixth * 3)
-                    button { remote.click(.right) } label: {
-                        Text("R")
-                            .font(.footnote.weight(.light))
-                            .opacity(0.45)
-                            .accessibilityLabel("Right Click")
-                    }
-                    .frame(width: sixth)
+                    .frame(width: sixth * 4 + spacing)
+                    .background(buttonBackground)
                 }
                 button(action: actions.showMacKeyboard) {
                     Image(systemName: "keyboard")
@@ -97,6 +106,24 @@ struct TouchpadPanel: View {
         }
         .frame(height: 44)
         .disabled(!isUsable)
+    }
+
+    private static let rowSpacing: CGFloat = 8
+
+    /// A sixth of the bottom row, less its gaps.
+    private static func sixth(of width: CGFloat) -> CGFloat {
+        (width - rowSpacing * 3) / 6
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(theme.terminalForeground.opacity(0.15))
+            .frame(width: 1)
+    }
+
+    private var buttonBackground: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(theme.terminalForeground.opacity(0.12))
     }
 
     private var padBackground: some View {
@@ -116,7 +143,8 @@ struct TouchpadPanel: View {
         .allowsHitTesting(false)
     }
 
-    private func button(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    /// A bottom-row button; `filled: false` for one sharing a background.
+    private func button(filled: Bool = true, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
@@ -125,8 +153,7 @@ struct TouchpadPanel: View {
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(theme.terminalForeground.opacity(0.12))
+                    if filled { buttonBackground }
                 }
                 .contentShape(Rectangle())
         }
